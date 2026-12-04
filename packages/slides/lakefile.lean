@@ -3,7 +3,7 @@ open Lake DSL
 
 require «verso-cast» from "../.."
 require «verso-slides» from git "https://github.com/leanprover/verso-slides" @
-  "2d8e2ccef9876efe8194a6818b46b64f37da515f"
+  "ad0402e4d76c6efc8a397a3782ac4f652739264e"
 
 package «verso-cast-slides» where
   leanOptions := #[⟨`experimental.module, true⟩]
