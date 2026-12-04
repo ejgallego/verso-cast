@@ -2,7 +2,7 @@
 
 Cast displays [Verso](https://github.com/leanprover/verso) documents in React.
 The renderer is written in Lean and runs through
-[VIR](https://github.com/ejgallego/lean-vir). Use it to embed a document in an
+[VIR](https://github.com/leanprover/lean-vir). Use it to embed a document in an
 interactive interface, such as a Lean infoview widget, or produce HTML through
 React server rendering.
 
@@ -10,7 +10,7 @@ Cast works with any Verso genre. You can supply React renderers for your own
 roles, directives and section metadata. Adapters are included for Manual and
 Blog documents, with a separate optional package for Slides.
 
-This is an experimental library, using Lean **4.36.0-rc1**.
+This is an experimental library, using Lean **4.37.0-rc1**.
 
 ## Try it
 

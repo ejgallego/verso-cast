@@ -119,7 +119,7 @@ it. Restart the Lean server or reopen the file after refreshing runtime assets.
 
 ## Generated document codec acceptance
 
-The generated codec test uses the SDK from the pinned VIR `v4.36.0-rc1` release.
+The generated codec test uses the SDK from the pinned VIR `v4.37.0-rc1` release.
 VIR's normal Lake acquisition downloads and verifies the matching SDK:
 
 ```sh
