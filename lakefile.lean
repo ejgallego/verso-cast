@@ -2,9 +2,9 @@ import Lake
 open Lake DSL
 
 require verso from git "https://github.com/leanprover/verso" @
-  "01a09f320122475119588526857a07d218aef600"
-require lean_vir from git "https://github.com/ejgallego/lean-vir" @
-  "aa465b873387a0bf46669031da1af99f59b0f3b9"
+  "c0fce8ca212d6a33d010c3be09bec07dfa3b9ed4"
+require lean_vir from git "https://github.com/leanprover/lean-vir" @
+  "1a7ce9a1110dcb79f175d9405fc102534d855c8f"
 
 package «verso-cast» where
   leanOptions := #[⟨`experimental.module, true⟩]
@@ -31,6 +31,11 @@ lean_exe «cast-standard-html» where
 lean_exe «cast-blog-html» where
   srcDir := "tests"
   root := `BlogComparison
+
+-- Native server-side writer fixture; no browser bindings enter its import graph.
+lean_exe «cast-codec-input» where
+  srcDir := "tests"
+  root := `JsonSafeInput
 
 -- Optional live example; the renderer library does not import Infoview.
 lean_lib VersoCastExamples where

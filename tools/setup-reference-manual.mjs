@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { pages as samplePages } from "../tests/reference-manual/pages.mjs";
 
-export const manualRevision = "349244b4dd2f284728c1dacb621cc74a32f9929b";
+export const manualRevision = "71f6cf6fd80a53b9a2341cd6445e728098b182f7";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const destination = resolve(root, ".local/reference-manual");
 const fixtures = resolve(root, "tests/reference-manual");
