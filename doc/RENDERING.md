@@ -115,7 +115,7 @@ import Manual.
 
 For an explicit server-to-VIR document boundary, the separate
 `VersoCast.Manual.Codec` import provides `Manual.Codec.encodeDocument` and a
-checked property-map construction rule. Send the encoded String, parse it in
+checked, import-wide `NameMap String` adapter. Send the encoded String, parse it in
 JavaScript, then pass it to a typed entry with public `callWith` selecting
 `argumentRepresentation: "json-safe-v1"`. This experimental format requires
 the matched VIR compiler/runtime; it is not Verso's `ToJson` schema. See the

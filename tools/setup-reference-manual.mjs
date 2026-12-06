@@ -57,8 +57,9 @@ async function setup() {
     run(destination, "git", ["fetch", "--depth=1", "origin", manualRevision]);
     run(destination, "git", ["checkout", "--detach", "FETCH_HEAD"]);
   }
+  const refreshHint = `The existing copy was left untouched. Move ${destination} aside to preserve your edits, then rerun setup.`;
   if (run(destination, "git", ["rev-parse", "HEAD"], true).trim() !== manualRevision)
-    throw Error("Existing reference copy has a different revision; it was left untouched");
+    throw Error(`The reference manual revision changed. ${refreshHint}`);
   if (await readFile(resolve(destination, "lean-toolchain"), "utf8") !==
       await readFile(resolve(root, "lean-toolchain"), "utf8"))
     throw Error("Reference manual and Cast toolchains differ");
@@ -68,7 +69,7 @@ async function setup() {
   if (await exists(marker)) {
     state = JSON.parse(await readFile(marker, "utf8"));
     if (state.dependencies && state.dependencies !== dependencies)
-      throw Error("Cast dependency pins changed; the existing reference setup was left untouched");
+      throw Error(`Cast dependency pins changed. ${refreshHint}`);
     if (state.revision !== manualRevision || hash(await readFile(resolve(destination, "lakefile.lean"))) !== state.lakefile)
       throw Error("Existing setup was changed; refusing to overwrite its configuration");
   } else {

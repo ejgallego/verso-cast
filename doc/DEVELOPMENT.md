@@ -139,7 +139,9 @@ from the typed document gate above.
 
 The opt-in `VersoCast.Manual.Codec` module supplies
 `VersoCast.Manual.Codec.encodeDocument : Part Manual → String` and registers the
-checked `NameMap String` construction rule. It uses public insertion/iteration
+checked `NameMap String` construction rule across the importing compiler
+environment, not per call. Don't combine it with a different adapter for the
+same type: VIR rejects conflicting rules. The adapter uses public insertion/iteration
 operations, preserves Name components, rejects invalid keys and keeps the last
 value for duplicate keys. Import it in the writer and typed-entry modules;
 select `argumentRepresentation: "json-safe-v1"` in the receiving public
@@ -154,6 +156,10 @@ the test widget to document pages and shares Cast's checked dependency revisions
 Its source pin is defined in [the helper](../tools/setup-reference-manual.mjs).
 It preserves page edits and refuses to overwrite edited configuration or helper
 files. First setup needs network access.
+
+After an upgrade changes the Manual revision or dependency pins, move the old
+`.local/reference-manual` directory to a new name to preserve your edits, then
+rerun setup from the Cast root. The helper won't replace the old copy for you.
 
 For an editor preview:
 
