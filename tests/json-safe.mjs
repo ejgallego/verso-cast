@@ -64,8 +64,7 @@ for (const profile of ["vir-upstream.wasm", "vir-upstream.dev.wasm"]) {
     const badInteger = structuredClone(document);
     badInteger.metadata.value.id.value.id = "0900719925474099312345";
     assert.throws(() => observe(badInteger));
-    assert.throws(() => JSON.parse("not JSON"));
-    assert.deepEqual(observe(document), expected, "recovery after each rejected input");
+    assert.deepEqual(observe(document), expected, "recovery after rejected inputs");
     console.log(`${profile}: native writer → RPC String → parse → callWith → typed Part observations PASS`);
   } finally { runtime.dispose(); }
   assert.throws(() => observe(document), /disposed/i);
