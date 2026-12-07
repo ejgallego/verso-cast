@@ -54,6 +54,12 @@ structure Values where
   unsupportedExtensionClass : Js String
   structuralExtension : Js String
   partClass : Js String
+  blockClass : Js String
+  blockChangedClass : Js String
+  blockFocusedClass : Js String
+  blockChangedFocusedClass : Js String
+  listItemClass : Js String
+  listItemFocusedClass : Js String
   documentClass : Js String
   /-- Element type and hoisting/deduplication id of the shared stylesheet. -/
   styleTag : Js String
@@ -104,6 +110,12 @@ private def createValues : RuntimeM Values := do
     unsupportedExtensionClass := ← JsValue.ofString "vir-verso-extension-unsupported"
     structuralExtension := ← JsValue.ofString "structural:extension"
     partClass := ← JsValue.ofString "vir-verso-part"
+    blockClass := ← JsValue.ofString "vir-verso-block"
+    blockChangedClass := ← JsValue.ofString "vir-verso-block vir-verso-block-changed"
+    blockFocusedClass := ← JsValue.ofString "vir-verso-block vir-verso-block-focused"
+    blockChangedFocusedClass := ← JsValue.ofString "vir-verso-block vir-verso-block-changed vir-verso-block-focused"
+    listItemClass := ← JsValue.ofString "vir-verso-list-item"
+    listItemFocusedClass := ← JsValue.ofString "vir-verso-list-item vir-verso-block-focused"
     documentClass := ← JsValue.ofString "vir-verso-document"
     styleTag := ← JsValue.ofString "style"
     -- Versioned: React keeps the first sheet with a given id on the page.
