@@ -62,6 +62,15 @@ def createRenderers (styles : Renderer.Styles)
   let wrapperStyle ← Js.Object.empty
   let fragmentKey ← js#"data-fragment-index"
   let code ← Code.Styles.create
+  -- Notes are authored content for the presenter, not quotations: a dashed
+  -- frame and a "Speaker notes" caption from the shared stylesheet.
+  let notesStyle ← js%{ "display" := (← js#"grid"), "gap" := (← js#"8px"),
+    "padding" := (← js#"8px 10px"), "borderRadius" := (← js#"5px"),
+    "border" := (← JsValue.ofString ("1px dashed " ++ Renderer.Style.borderColor)),
+    "color" := (← JsValue.ofString Renderer.Style.muted) }
+  let notesLabel ← js#"Speaker notes"
+  let labelKey ← js#"data-verso-label"
+  let ariaLabelKey ← js#"aria-label"
   return {
     blockName, inlineName
     renderInline? := fun key extension children => do
@@ -99,8 +108,10 @@ def createRenderers (styles : Renderer.Styles)
     renderBlock? := fun key attributes extension children => do
       match extension with
       | .notes =>
-        let props ← attributes "notes" styles.blockquote
+        let props ← attributes "notes" notesStyle
         Renderer.appendClass props styles.strings.keys.className (← js#" notes")
+        Js.Object.set props labelKey notesLabel
+        Js.Object.set props ariaLabelKey notesLabel
         return some (← jsx%{<aside @props={props}>{Js.Array.ofArray (← children.render ())}</aside>})
       | .fragment style index =>
         let suffix ← JsValue.ofString s!" {fragmentClass style}"
@@ -149,7 +160,10 @@ def createRenderers (styles : Renderer.Styles)
         "data-slide-vertical" := (← JsValue.ofBool (metadata.vertical.getD false)) }
       if let some color := metadata.backgroundColor then
         Js.Object.set props (← js#"data-background-color") (← JsValue.ofString color)
-        Js.Object.set props styles.strings.keys.style (← js%{ "backgroundColor" := (← JsValue.ofString color) })
+        -- A swatch rather than a repaint: the theme's text colour stays readable
+        -- whatever the authored background.
+        Js.Object.set props styles.strings.keys.style (← js%{
+          "borderLeft" := (← JsValue.ofString s!"6px solid {color}"), "paddingLeft" := (← js#"10px") })
       return some (← jsx%{<div @props={props}>{renderDefault none}</div>}) }
 
 end VersoCast.Slides

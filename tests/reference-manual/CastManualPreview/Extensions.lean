@@ -32,7 +32,9 @@ def create (styles : VersoCast.Renderer.Styles) : ReactM
     (VersoCast.Renderer.Renderers Verso.Genre.Manual) := do
   let base ← VersoCast.Manual.createRenderers styles
   let highlighting ← VersoCast.Highlighting.Styles.create
-  let calloutStyle ← js%{ "border" := (← js#"1px solid var(--vscode-panel-border, #d0d7de)"),
+  -- A grid, like Cast's own containers, so the blocks it holds are spaced.
+  let calloutStyle ← js%{ "display" := (← js#"grid"), "gap" := (← js#"8px"),
+    "border" := (← JsValue.ofString (VersoCast.Renderer.Style.border VersoCast.Renderer.Style.borderColor)),
     "borderRadius" := (← js#"5px"), "padding" := (← js#"8px 10px") }
   let summaryStyle ← js%{ "fontWeight" := (← js#"600"), "cursor" := (← js#"pointer") }
   let keywordStyle ← js%{ "fontFamily" := (← js#"var(--vscode-editor-font-family, ui-monospace, monospace)"),
@@ -105,7 +107,7 @@ def create (styles : VersoCast.Renderer.Styles) : ReactM
         Js.Object.set summaryProps (← js#"style") summaryStyle
         let props ← attributes "syntax" calloutStyle
         return some (← jsx%{<section @props={props}>
-          <div @props={summaryProps}><span>{ProofWidgets.Html.text label}</span> {Js.Array.ofArray title}</div>
+          <div @props={summaryProps}><span>{ProofWidgets.Html.text (label ++ " ")}</span>{Js.Array.ofArray title}</div>
           {Js.Array.ofArray (← body ())}</section>})
       else if ext.name == `Manual.grammar then
         let .ok ((_, bnf, _) : Lean.Name × Lean.Widget.TaggedText Manual.GrammarTag × Lean.Json) :=

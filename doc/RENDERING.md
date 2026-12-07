@@ -32,7 +32,10 @@ clamped to h1–h6), sized relative to the surrounding font.
 Ordinary blocks are spaced by their container's grid gap, not their own margins.
 An extension wrapper that holds several blocks should be a grid as well, for
 example by reusing `styles.part`. List items, description values and table
-cells are spaced by the stylesheet instead. `Highlighting` code blocks follow the
+cells are spaced by the stylesheet instead. `styles.aside` sets off primary
+content, such as docstrings, without muting it as `styles.blockquote` does.
+A `data-verso-label` attribute on a container shows its value as a small
+caption, which stays out of the document's text. `Highlighting` code blocks follow the
 same rule: outside a Cast document they keep the browser's `pre` margins.
 
 ## Genre extensions
@@ -204,9 +207,12 @@ def createSlidesView (document : Verso.Doc.Part VersoSlides.Slides) :
     Renderer.render styles document (renderers := handlers)
 ```
 
-The adapter shows the whole deck with notes and fragments visible. It supports
+The adapter shows the whole deck with notes and fragments visible. Notes are a
+dashed, captioned container rather than a quotation. It supports
 class roles/directives, nested decorations, code and compiler output, images,
-and basic column-header tables. Vertical/background metadata is annotated;
+and basic column-header tables. Vertical/background metadata is annotated; a
+background colour is shown as a swatch beside the slide, so theme text stays
+readable;
 navigation and Reveal.js grouping are left to the client. Arbitrary HTML/CSS,
 diagrams, animations and richer tables remain named fallbacks. Row headers,
 striped tables and separator/custom-padding flags are declined; supported
