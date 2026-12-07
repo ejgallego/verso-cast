@@ -35,10 +35,18 @@ try {
   assert.doesNotMatch(html, /hidden index term|hidden source|hidden target/,
     "index metadata does not become visible document text");
   for (const name of ["index", "see"]) {
-    assert.equal((html.match(new RegExp(`\\[inline extension: Verso.Genre.Manual.${name}\\]`, "g")) ?? []).length, 1,
-      "only malformed annotation data keeps a placeholder");
+    assert.equal((html.match(new RegExp(`data-verso-extension="Verso.Genre.Manual.${name}"`, "g")) ?? []).length, 1,
+      "only malformed annotation data keeps a fallback");
     assert.equal((html.match(new RegExp(`invalid ${name} child`, "g")) ?? []).length, 1);
   }
+  assert.doesNotMatch(html, /\[inline extension: Verso\.Genre\.Manual\.(index|see)\]/,
+    "an inline fallback with visible children does not interrupt the sentence with its name");
+  assert.match(html, /\[inline extension: Unknown\.inline\]/,
+    "an inline fallback without children keeps its visible marker");
+  const fallback = debug => renderToStaticMarkup(runtime.call("VersoCastTests.Manual.renderFallback", debug));
+  assert.match(fallback(false), /Before <span[^>]*data-verso-extension="Unknown.inline"[^>]*>fallback child<\/span> after/);
+  assert.doesNotMatch(fallback(false), /title=|\[inline extension:/, "no Cast tooltip unless debugging");
+  assert.match(fallback(true), /title="unsupported inline extension: Unknown.inline"/);
   for (const text of ["Internal.name : Nat", "private field : Nat", "internal documentation",
     "field documentation", "Inherited from", "Parent", "stdin", "input &lt;text&gt;", "File: Example.lean"])
     assert.ok(html.includes(text), text);

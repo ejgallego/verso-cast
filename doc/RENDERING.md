@@ -62,7 +62,10 @@ def createMarkedView {genre : Verso.Doc.Genre} (document : Verso.Doc.Part genre)
 
 In an adapter, match the genre's extension values and return `none` for cases
 you do not handle. Cast then displays an extension placeholder with its stored
-children. `inlineName` and `blockName` supply names for those placeholders.
+children. `inlineName` and `blockName` supply names for those placeholders. An
+inline extension with children shows only those children, dotted-underlined, so
+its name does not interrupt the sentence; the name stays in
+`data-verso-extension` and, with `debug`, in a tooltip.
 Invalid extension data can use the same fallback.
 
 Callbacks receive lazy children, so a replacement can omit content without
@@ -332,7 +335,7 @@ Focus and change markers are independent.
 
 `Options.debug` defaults to `false`. Source addresses, node kinds, focus/change
 markers and visible fallbacks remain available; debug adds identity labels,
-generated path tooltips and root inspection summaries. It does not change keys
+generated path tooltips, inline fallback names and root inspection summaries. It does not change keys
 or run an extra tree traversal. Client-owned tooltips remain under client control.
 
 Root/math attributes are immutable arrays of `Renderer.Attribute` pairs.

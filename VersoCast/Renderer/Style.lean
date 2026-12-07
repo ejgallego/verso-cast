@@ -187,6 +187,15 @@ def unsupportedMarker : ReactM (Js Props) :=
     "fontFamily" := (← JsValue.ofString monoFamily),
     "fontSize" := (← js#"0.78em")
   }
+/-- Visible children of an unsupported inline extension: a quiet dotted
+underline marks them without interrupting the sentence. -/
+def unsupportedInline : ReactM (Js Props) :=
+  js%{
+    "textDecorationLine" := (← js#"underline"),
+    "textDecorationStyle" := (← js#"dotted"),
+    "textDecorationColor" := (← JsValue.ofString muted),
+    "textUnderlineOffset" := (← js#"0.2em")
+  }
 def image : ReactM (Js Props) :=
   js%{
     "maxWidth" := (← js#"100%")
@@ -227,6 +236,7 @@ structure Styles where
   image : Js Props
   unsupported : Js Props
   unsupportedMarker : Js Props
+  unsupportedInline : Js Props
 
 def Styles.create : ReactM Styles := do
   return {
@@ -242,6 +252,7 @@ def Styles.create : ReactM Styles := do
     aside := ← Style.aside, footnote := ← Style.footnote
     image := ← Style.image, unsupported := ← Style.unsupported
     unsupportedMarker := ← Style.unsupportedMarker
+    unsupportedInline := ← Style.unsupportedInline
   }
 
 /-- The style for a heading level, clamped to h1–h6. -/

@@ -55,8 +55,10 @@ export function checkManualExtensions(runtime, documents) {
       "valid annotations preserve explicitly supplied children");
     assert.match(renderToStaticMarkup(inline(annotation)), /<em[^>]*>Annotation child &lt;escaped&gt;<\/em>/);
     annotation.container.data = true;
-    assert.equal(text(inline(annotation)), `[inline extension: ${name}]Annotation child <escaped>`,
-      "malformed metadata keeps its marker and children once");
+    assert.equal(text(inline(annotation)), "Annotation child <escaped>",
+      "malformed metadata keeps its children once");
+    assert.match(renderToStaticMarkup(inline(annotation)), new RegExp(`data-verso-extension="${name}"`),
+      "the fallback stays identifiable without interrupting the text");
   }
 
   const todo = source("Manual.TODO");
@@ -79,9 +81,9 @@ export function checkManualExtensions(runtime, documents) {
     const invalid = structuredClone(extension);
     invalid.container.data = true;
     const node = inline(invalid);
-    const marker = `[inline extension: ${invalid.container.name}]`;
     const fallback = extension === todo ? "Pending <work> & detail" : extension.content[0].code;
-    assert.equal(text(node), marker + fallback, "malformed data keeps its source children exactly once");
+    assert.equal(text(node), fallback, "malformed data keeps its source children exactly once");
+    assert.match(renderToStaticMarkup(node), new RegExp(`data-verso-extension="${invalid.container.name}"`));
   }
   const invalidBlock = structuredClone(todoBlock);
   invalidBlock.container.data = true;
