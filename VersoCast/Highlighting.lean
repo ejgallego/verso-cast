@@ -32,16 +32,20 @@ def Styles.create : ReactM Styles := do
     "borderLeft" := (← JsValue.ofString s!"3px solid {value}"), "paddingLeft" := (← js#"10px"),
     "whiteSpace" := (← js#"pre-wrap") }
   let background ← JsValue.ofString VersoCast.Renderer.Style.codeBackground
+  let family ← JsValue.ofString VersoCast.Renderer.Style.monoFamily
   return {
     -- Block margins belong to the document stylesheet, so list items can space them.
+    -- The explicit colour keeps message bodies readable inside severity-coloured frames.
     block := ← js%{ "padding" := (← js#"10px 12px"),
       "background" := background,
+      "color" := (← JsValue.ofString VersoCast.Renderer.Style.foreground),
       "borderRadius" := (← js#"5px"), "overflowX" := (← js#"auto"),
-      "fontFamily" := (← js#"var(--vscode-editor-font-family, ui-monospace, monospace)"),
-      "fontSize" := (← js#"var(--vscode-editor-font-size, 0.88rem)"),
+      "fontFamily" := family,
+      "fontSize" := (← JsValue.ofString VersoCast.Renderer.Style.codeBlockSize),
       "lineHeight" := (← js#"1.5"), "whiteSpace" := (← js#"pre") }
-    inlineCode := ← js%{ "fontFamily" := (← js#"var(--vscode-editor-font-family, ui-monospace, monospace)"),
-      "fontSize" := (← js#"0.95em"), "padding" := (← js#"0.08em 0.25em"),
+    inlineCode := ← js%{ "fontFamily" := family,
+      "fontSize" := (← JsValue.ofString VersoCast.Renderer.Style.inlineCodeSize),
+      "padding" := (← js#"0.08em 0.25em"),
       "whiteSpace" := (← js#"pre-wrap"),
       "borderRadius" := (← js#"3px"),
       "background" := background }

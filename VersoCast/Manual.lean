@@ -115,7 +115,7 @@ def createRenderers (styles : Renderer.Styles) : ReactM (Renderer.Renderers Vers
           | .stdin => "stdin" | .stdout => "stdout" | .stderr => "stderr"
           | .input file => s!"Input: {file}" | .output file => s!"Output: {file}" | .other file => s!"File: {file}"
         let .ok label := label? | return none
-        let props ← attributes "example-file" styles.blockquote
+        let props ← attributes "example-file" styles.aside
         return some (← jsx%{<section @props={props}><strong>{ProofWidgets.Html.text label}</strong>
           {Js.Array.ofArray (← children.render ())}</section>})
       else if ext.name == `Verso.Genre.Manual.InlineLean.Block.lean then
@@ -149,7 +149,7 @@ def createRenderers (styles : Renderer.Styles) : ReactM (Renderer.Renderers Vers
         -- variant and traversal/reference metadata need not be decoded here.
         let .ok (signature : SubVerso.Highlighting.Highlighted) :=
           signature.getObjValAs? SubVerso.Highlighting.Highlighted "narrow" | return none
-        let props ← attributes "docstring" styles.blockquote
+        let props ← attributes "docstring" styles.aside
         Js.Object.set props (← js#"aria-label") (← JsValue.ofString name)
         return some (← jsx%{<section @props={props}>
           <pre style={highlighting.block}><code>{Highlighting.render highlighting signature}</code></pre>

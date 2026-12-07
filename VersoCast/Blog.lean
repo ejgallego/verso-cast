@@ -86,7 +86,7 @@ def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles
         Renderer.appendClass props styles.strings.keys.className (← JsValue.ofString s!" {classes}")
         return some (← jsx%{<div @props={props}>{Js.Array.ofArray (← children.render ())}</div>})
       | .docstring _ _ =>
-        let props ← attributes "docstring" styles.blockquote
+        let props ← attributes "docstring" styles.aside
         return some (← jsx%{<section @props={props}>{Js.Array.ofArray (← children.render ())}</section>})
       | .docstringSection level =>
         if level > 5 then return none

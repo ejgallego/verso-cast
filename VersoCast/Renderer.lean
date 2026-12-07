@@ -137,7 +137,7 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g)
       -- Footnotes are inline values: details/summary would make a paragraph
       -- invalid and cause the HTML parser to relocate its children during SSR.
       return ← jsx%{<span key={← JsValue.ofString key} className="vir-verso-footnote" role="note">
-        {pure label}<span key="structural:body">{Js.Array.ofArray children}</span>
+        {pure label}<span key="structural:body" style={styles.footnote}>{Js.Array.ofArray children}</span>
       </span>}
   | .image alt destination => do
       return ← jsx%{<img key={← JsValue.ofString key} src={← JsValue.ofString destination}
@@ -150,9 +150,8 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g)
       match ← renderers.renderInline? key extension (fun _ => renderInlines styles renderers content) with
       | some rendered => pure rendered
       | none =>
-          let style := styles.inlineCode
           let props ← Js.Object.empty
-          Js.Object.set props styles.strings.keys.style style
+          Js.Object.set props styles.strings.keys.style styles.unsupportedMarker
           Js.Object.set props styles.strings.keys.key styles.strings.values.structuralExtension
           Js.Object.set props styles.strings.keys.className styles.strings.values.unsupportedExtensionClass
           Js.Object.set props styles.strings.keys.dataVersoExtension (← JsValue.ofString (renderers.inlineName extension))
@@ -272,9 +271,8 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
       match ← renderers.renderBlock? identity.reactKey attributes extension children with
       | some rendered => pure rendered
       | none =>
-          let markerStyle := styles.inlineCode
           let markerProps ← Js.Object.empty
-          Js.Object.set markerProps styles.strings.keys.style markerStyle
+          Js.Object.set markerProps styles.strings.keys.style styles.unsupportedMarker
           let marker ← jsx%{<code @props={markerProps}>{Lean.Vir.React.Node.text (← JsValue.ofString s!"[block extension: {renderers.blockName extension}]")}</code>}
           let props ← attributes "unsupported-extension" (styles.unsupported)
           Js.Object.set props styles.strings.keys.dataVersoExtension (← JsValue.ofString (renderers.blockName extension))

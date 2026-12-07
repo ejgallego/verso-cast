@@ -34,6 +34,10 @@ def linkColor : String := "var(--vscode-textLink-foreground, LinkText)"
 def linkActiveColor : String := "var(--vscode-textLink-activeForeground, LinkText)"
 def focusColor : String := vscodeColor "focusBorder" "#0969da" "#4493f8"
 def changeColor : String := vscodeColor "editorGutter-modifiedBackground" "#bf8700" "#d29922"
+/-- Monospace family and sizes shared by plain and highlighted code. -/
+def monoFamily : String := "var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)"
+def codeBlockSize : String := "var(--vscode-editor-font-size, 0.88em)"
+def inlineCodeSize : String := "0.92em"
 
 /-- Rules that inline styles cannot express: block spacing that depends on
 siblings, element resets, link states and focus/change markers. Every rule is
@@ -49,7 +53,12 @@ def sheet : String := String.intercalate "\n" [
   ".vir-verso-document .vir-verso-block-focused { outline: 2px solid " ++ focusColor ++
     "; outline-offset: 2px; }",
   -- A gutter bar just left of the block, outside its own background.
-  ".vir-verso-document .vir-verso-block-changed { box-shadow: -7px 0 0 -4px " ++ changeColor ++ "; }"
+  ".vir-verso-document .vir-verso-block-changed { box-shadow: -7px 0 0 -4px " ++ changeColor ++ "; }",
+  -- A small caption naming a container, e.g. speaker notes. Generated content
+  -- keeps the label out of the document's text while assistive technology reads it.
+  ".vir-verso-document [data-verso-label]::before { content: attr(data-verso-label); display: block; " ++
+    "font-size: 0.75em; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: " ++
+    muted ++ "; }"
 ]
 
 def document : ReactM (Js Props) :=
@@ -106,7 +115,8 @@ def blockquote : ReactM (Js Props) :=
 def descriptionList : ReactM (Js Props) :=
   js%{
     "display" := (← js#"grid"),
-    "gridTemplateColumns" := (← js#"max-content minmax(0, 1fr)"),
+    -- Long terms wrap instead of squeezing the descriptions in a narrow pane.
+    "gridTemplateColumns" := (← js#"fit-content(40%) minmax(0, 1fr)"),
     "gap" := (← js#"6px 10px")
   }
 def descriptionTerm : ReactM (Js Props) :=
@@ -119,8 +129,8 @@ def inlineCode : ReactM (Js Props) :=
     "padding" := (← js#"0.08em 0.3em"),
     "borderRadius" := (← js#"3px"),
     "background" := (← JsValue.ofString codeBackground),
-    "fontFamily" := (← js#"ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"),
-    "fontSize" := (← js#"0.92em")
+    "fontFamily" := (← JsValue.ofString monoFamily),
+    "fontSize" := (← JsValue.ofString inlineCodeSize)
   }
 def codeBlock : ReactM (Js Props) :=
   js%{
@@ -128,8 +138,8 @@ def codeBlock : ReactM (Js Props) :=
     "overflow" := (← js#"auto"),
     "borderRadius" := (← js#"5px"),
     "background" := (← JsValue.ofString codeBackground),
-    "fontFamily" := (← js#"ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"),
-    "fontSize" := (← js#"0.78rem"),
+    "fontFamily" := (← JsValue.ofString monoFamily),
+    "fontSize" := (← JsValue.ofString codeBlockSize),
     "lineHeight" := (← js#"1.45"),
     "whiteSpace" := (← js#"pre")
   }
@@ -152,6 +162,30 @@ def mathDisplay : ReactM (Js Props) :=
     "lineHeight" := (← js#"1.5"),
     "textAlign" := (← js#"center"),
     "whiteSpace" := (← js#"pre-wrap")
+  }
+/-- A set-off container for primary content, such as docstrings and example
+files: a side rule like a blockquote, but without muting its text. -/
+def aside : ReactM (Js Props) :=
+  js%{
+    "display" := (← js#"grid"),
+    "gap" := (← js#"8px"),
+    "padding" := (← js#"2px 0 2px 12px"),
+    "borderLeft" := (← JsValue.ofString ("3px solid " ++ borderColor))
+  }
+/-- Footnote text runs inside its paragraph; set it apart from the sentence. -/
+def footnote : ReactM (Js Props) :=
+  js%{
+    "marginInline" := (← js#"0.25em"),
+    "color" := (← JsValue.ofString muted),
+    "fontSize" := (← js#"0.9em")
+  }
+/-- The name of an unsupported extension: present, but quieter than content. -/
+def unsupportedMarker : ReactM (Js Props) :=
+  js%{
+    "marginInline" := (← js#"0.2em"),
+    "color" := (← JsValue.ofString muted),
+    "fontFamily" := (← JsValue.ofString monoFamily),
+    "fontSize" := (← js#"0.78em")
   }
 def image : ReactM (Js Props) :=
   js%{
@@ -188,8 +222,11 @@ structure Styles where
   codeBlock : Js Props
   mathInline : Js Props
   mathDisplay : Js Props
+  aside : Js Props
+  footnote : Js Props
   image : Js Props
   unsupported : Js Props
+  unsupportedMarker : Js Props
 
 def Styles.create : ReactM Styles := do
   return {
@@ -202,7 +239,9 @@ def Styles.create : ReactM Styles := do
     descriptionTerm := ← Style.descriptionTerm, descriptionValue := ← Style.descriptionValue
     inlineCode := ← Style.inlineCode, codeBlock := ← Style.codeBlock
     mathInline := ← Style.mathInline, mathDisplay := ← Style.mathDisplay
+    aside := ← Style.aside, footnote := ← Style.footnote
     image := ← Style.image, unsupported := ← Style.unsupported
+    unsupportedMarker := ← Style.unsupportedMarker
   }
 
 /-- The style for a heading level, clamped to h1–h6. -/
