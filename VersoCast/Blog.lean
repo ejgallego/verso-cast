@@ -94,7 +94,7 @@ def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles
         let props ← attributes "docstring-section" styles.part
         let (headingProps, inlines) ← title ()
         -- Reuse the title paragraph's key/source/focus/change attributes.
-        Js.Object.set headingProps styles.strings.keys.style styles.heading
+        Js.Object.set headingProps styles.strings.keys.style (styles.heading (level + 1))
         Js.Object.set headingProps styles.strings.keys.dataVersoKind (← js#"docstring-heading")
         let heading ← Node.createElement
           (← ElementType.tag (← JsValue.ofString s!"h{level + 1}")) headingProps

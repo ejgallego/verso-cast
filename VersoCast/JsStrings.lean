@@ -22,6 +22,8 @@ structure Keys where
   title : Js String
   source : Js String
   start : Js String
+  href : Js String
+  precedence : Js String
   dataLanguage : Js String
   dataVersoMathMode : Js String
   dataVersoBlock : Js String
@@ -53,6 +55,9 @@ structure Values where
   structuralExtension : Js String
   partClass : Js String
   documentClass : Js String
+  /-- Element type and hoisting/deduplication id of the shared stylesheet. -/
+  styleTag : Js String
+  stylesheetId : Js String
 
 structure Fixed where
   keys : Keys
@@ -66,6 +71,8 @@ private def createKeys : RuntimeM Keys := do
     title := ← JsValue.ofString "title"
     source := ← JsValue.ofString "source"
     start := ← JsValue.ofString "start"
+    href := ← JsValue.ofString "href"
+    precedence := ← JsValue.ofString "precedence"
     dataLanguage := ← JsValue.ofString "data-language"
     dataVersoMathMode := ← JsValue.ofString "data-verso-math-mode"
     dataVersoBlock := ← JsValue.ofString "data-verso-block"
@@ -98,6 +105,9 @@ private def createValues : RuntimeM Values := do
     structuralExtension := ← JsValue.ofString "structural:extension"
     partClass := ← JsValue.ofString "vir-verso-part"
     documentClass := ← JsValue.ofString "vir-verso-document"
+    styleTag := ← JsValue.ofString "style"
+    -- Versioned: React keeps the first sheet with a given id on the page.
+    stylesheetId := ← JsValue.ofString "vir-verso-cast-1"
   }
 
 /-- Construct once after opening a runtime; all renderer calls borrow these handles. -/

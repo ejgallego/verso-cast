@@ -92,6 +92,12 @@ try {
     function summary(id) {
       const root = document.getElementById(id);
       const text = element => element.textContent.replace(/\s+/g, "");
+      // SSR markup carries the shared stylesheet ahead of the document; it is not content.
+      const visibleText = element => {
+        const copy = element.cloneNode(true);
+        for (const sheet of copy.querySelectorAll("style")) sheet.remove();
+        return text(copy);
+      };
       const collect = (selector, project = text) => [...root.querySelectorAll(selector)].map(project);
       // Whitelist semantic observations; deliberately not a DOM/layout snapshot.
       return {
@@ -112,8 +118,8 @@ try {
         math: collect("code[data-verso-math-mode],code.math", e => [
           e.getAttribute("data-verso-math-mode") || (e.classList.contains("inline") ? "inline" : "display"),
           text(e)]),
-        content: text(root).replace(/\[(?:inlineextension:unknown|blockextension:unknown|unsupportedinline|unsupportedblock)\]/g, ""),
-        unsupportedChildren: ["Unsupportedinlinechild", "Unsupportedblockchild"].map(t => text(root).includes(t)),
+        content: visibleText(root).replace(/\[(?:inlineextension:unknown|blockextension:unknown|unsupportedinline|unsupportedblock)\]/g, ""),
+        unsupportedChildren: ["Unsupportedinlinechild", "Unsupportedblockchild"].map(t => visibleText(root).includes(t)),
       };
     }
     return { live: summary("live"), cast: summary("cast"), verso: summary("verso") };

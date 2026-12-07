@@ -12,6 +12,29 @@ props. Native styles, attributes and component handles belong to the VIR
 runtime that created them. For live rendering, unmount the React tree before
 disposing that runtime. Do not share its handles with another runtime.
 
+## Presentation and theming
+
+Most presentation is inline styles on each node. A small shared stylesheet adds
+what inline styles cannot express: block margins and spacing between blocks in
+list items, description values and table cells, link colours, and the focus and
+change markers. The document renders it as a React `<style>` element with
+`href`/`precedence`. React 19 moves it into the page head and keeps one copy per
+page; React SSR emits it once ahead of the markup. Under React 18, such as the
+Lean infoview, it stays inside the document, where it is not displayed. Every
+rule is scoped to `.vir-verso-document`, so a page stylesheet can override it.
+
+Colours use VS Code theme variables. Outside VS Code they fall back to light or
+dark values through CSS `light-dark()`, following the document's
+`color-scheme: light dark`. `Renderer.Style.vscodeColor` builds such a value for
+extension styles. Headings use one style per level (`styles.heading level`,
+clamped to h1–h6), sized relative to the surrounding font.
+
+Ordinary blocks are spaced by their container's grid gap, not their own margins.
+An extension wrapper that holds several blocks should be a grid as well, for
+example by reusing `styles.part`. List items, description values and table
+cells are spaced by the stylesheet instead. `Highlighting` code blocks follow the
+same rule: outside a Cast document they keep the browser's `pre` margins.
+
 ## Genre extensions
 
 Pass a `Renderer.Renderers genre` record to `Renderer.render` to handle your
@@ -277,7 +300,9 @@ including zero and negative values.
 ## Focus and change highlighting
 
 `Options.focus` marks a source-navigation address. It does not move keyboard
-focus or scroll. Blocks, headings and list items select their matching nodes;
+focus or scroll. The shared stylesheet outlines focused nodes
+(`.vir-verso-block-focused`) and draws a gutter bar beside changed blocks
+(`.vir-verso-block-changed`); override either class to restyle them. Blocks, headings and list items select their matching nodes;
 fragments mark visible child roots. A description-item address marks both term
 and value, while `-term` and `-description` addresses select them separately.
 Hidden, empty or missing addresses do not select a substitute.
