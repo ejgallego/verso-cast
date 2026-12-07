@@ -104,7 +104,7 @@ try {
   for (const name of ["Manual.keywordOf", "Verso.Genre.Manual.InlineLean.Inline.lean",
     "Verso.Genre.Manual.tacticInline", "Verso.Genre.Manual.leanFromMarkdown",
     "Verso.Genre.Manual.deftech", "Verso.Genre.Manual.tech"])
-    assert.equal((await page.locator("#app").textContent()).includes(`[inline extension: ${name}]`), false, name);
+    assert.equal(await page.locator(`#app [data-verso-extension="${name}"]`).count(), 0, name);
   const token = page.locator('[data-verso-token="true"]').first();
   assert.ok(await token.count());
   const tokenColor = await token.evaluate(node => getComputedStyle(node).color);
@@ -188,7 +188,7 @@ try {
   await heading("The Empty Type").waitFor();
   assert.equal(await page.evaluate(() => window.manualPreview.abortedCount), 1,
     "switching pages aborts the held request, whose reply deliberately ignores abort");
-  assert.equal((await page.locator("#app").textContent()).includes("[inline extension: Verso.Genre.Manual.InlineLean.Inline.name]"), false);
+  assert.equal(await page.locator('#app [data-verso-extension="Verso.Genre.Manual.InlineLean.Inline.name"]').count(), 0);
   assert.equal(await page.evaluate(() => window.manualPreview.release()), 1,
     "the stale reply is delivered and its React work drained before checking the page");
   assert.equal(await page.evaluate(() => window.manualPreview.pendingCount), 0);
@@ -215,8 +215,8 @@ try {
     };
     const live = document.querySelector("#app article"), ssr = document.querySelector("#ssr article");
     return { live: shape(live), ssr: shape(ssr),
-      fallbacks: [...live.querySelectorAll("code")].map(node => node.textContent)
-        .filter(text => /^\[(inline|block) extension:/.test(text)) };
+      // Every inline and block fallback names its extension in this attribute.
+      fallbacks: [...live.querySelectorAll("[data-verso-extension]")].map(node => node.dataset.versoExtension) };
   });
   for (const [index, sample] of pages.entries()) {
     await page.evaluate(index => window.manualPreview.select(index), index);
@@ -226,8 +226,7 @@ try {
     assert.deepEqual(comparison.live, comparison.ssr, `${sample.module}: live/SSR without parser repair`);
     inventory[index].fallbacks = comparison.fallbacks;
     for (const name of handledExtensions)
-      assert.equal(comparison.fallbacks.some(text => text === `[block extension: ${name}]` ||
-        text === `[inline extension: ${name}]`), false, `${sample.module}: handled ${name}`);
+      assert.equal(comparison.fallbacks.includes(name), false, `${sample.module}: handled ${name}`);
     if (sample.name === "products") {
       assert.equal(await page.locator("#app table thead th").count(), 5);
       assert.equal(await page.locator("#app table tbody tr").count(), 5);

@@ -41,7 +41,8 @@ private def table (columns : Nat) : Block Genre.Manual := .other {
     #[code, output .error false, output .warning true, output .info false, malformed,
       .para #[.other {
         name := `Verso.Genre.Manual.InlineLean.Inline.lean
-        data := .arr #[toJson (Highlighted.text "<inline>"), .arr #[]] } #[]],
+        data := .arr #[toJson (Highlighted.text "<inline>"), .arr #[]] } #[],
+        .other { name := `Unknown.inline, data := .null } #[]],
       .other { name := `Verso.Genre.Manual.Block.docstringSection, data := toJson "Fields" }
         #[.para #[.text "documentation children"]],
       .other {
@@ -87,6 +88,15 @@ private def table (columns : Nat) : Block Genre.Manual := .other {
       .concat #[para]] #[.mk #[.text "Child section"] "Child section" none #[para] #[]]
   VersoCast.Renderer.render styles doc {
     debug, focus := some "part-root-block-0", changedIds := #["part-root-block-0"] }
+
+/-- Unsupported inline extensions with children name themselves only in the
+data attribute, plus a tooltip when debugging. -/
+@[vir_export] def renderFallback (debug : Bool) : ReactM (Js Node) := do
+  let styles ← VersoCast.Renderer.Styles.create
+  let doc : Part Genre.Manual := .mk #[] "" none
+    #[.para #[.text "Before ", .other { name := `Unknown.inline, data := .null } #[.text "fallback child"],
+      .text " after"]] #[]
+  VersoCast.Renderer.render styles doc { debug } VersoCast.Manual.renderers
 
 /-- Invalid table shapes must not consume cells before delegating to fallback. -/
 @[vir_export] def tableWork (count columns : Nat) : ReactM Nat := do

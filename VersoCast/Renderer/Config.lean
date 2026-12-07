@@ -65,7 +65,8 @@ structure Renderers (g : Doc.Genre) where
   blockIdentity? : g.Block → Option String := fun _ => none
   /-- Optional content identities; basic rendering uses positional keys. -/
   fingerprint : Fingerprint.Value g → Option String := fun _ => none
-  /-- Names used only in visible unsupported-extension placeholders. -/
+  /-- Names for unsupported-extension fallbacks: the visible marker of a block or
+  childless inline, otherwise `data-verso-extension` (and a debug tooltip). -/
   inlineName : g.Inline → String := fun _ => "unknown"
   blockName : g.Block → String := fun _ => "unknown"
   /-- Customize metadata-bearing parts without copying section traversal.
