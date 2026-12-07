@@ -63,6 +63,8 @@ try {
   assert.deepEqual(initial.filter(node => /^H\d$/.test(node.tag)).map(node => node.tag),
     ["H1", "H2", "H3", "H4", "H5", "H6", "H6", "H6"], "custom heading levels clamp at h6");
   assert.match(renderToStaticMarkup(render("")), /id="nav-leaf"/);
+  assert.equal(renderToStaticMarkup(render("")).match(/<style\b/g)?.length, 1,
+    "SSR emits the shared stylesheet once, outside the document element");
   for (const [path, expected] of cases) {
     const nodes = collect(render(path));
     assert.deepEqual(nodes.filter(node => node.focused).map(node => [node.tag, node.path]).sort(),
@@ -122,10 +124,45 @@ try {
     assert.deepEqual(await page.locator('#app [data-verso-change="changed"]').evaluateAll(nodes =>
       nodes.map(node => node.dataset.versoBlock)), [changed]);
   }
+  // Presentation supplied by the shared stylesheet and per-level styles.
+  const focusedPath = b(0);
+  await page.evaluate(path => window.castNavigation.update(path), focusedPath);
+  await page.locator(`#app [data-verso-block="${focusedPath}"][data-verso-focus="cursor"]`).waitFor();
+  const presentation = await page.evaluate(path => {
+    const app = document.getElementById("app");
+    const style = node => getComputedStyle(node);
+    const [first, second] = app.querySelector('[data-verso-list-item="part-root-block-2-item-0"]').children;
+    return {
+      sheets: document.querySelectorAll("style[data-precedence]").length,
+      sheetInsideDocument: !!app.querySelector("article style"),
+      listItemGap: second.getBoundingClientRect().top - first.getBoundingClientRect().bottom,
+      gridGap: app.querySelector(`[data-verso-block="part-root-block-1-block-1-block-0"]`).getBoundingClientRect().top -
+        app.querySelector(`[data-verso-block="${path}"]`).getBoundingClientRect().bottom,
+      headingSizes: [...app.querySelectorAll("h1,h2,h3,h4,h5,h6")].map(node => parseFloat(style(node).fontSize)),
+      focusOutline: style(app.querySelector('[data-verso-focus="cursor"]')).outlineStyle,
+      changeMarker: style(app.querySelector('[data-verso-change="changed"]')).boxShadow,
+    };
+  }, focusedPath);
+  assert.equal(presentation.sheets, 1, "one hoisted stylesheet for the page");
+  assert.equal(presentation.sheetInsideDocument, false, "React 19 hoists the stylesheet out of the document");
+  assert.ok(presentation.listItemGap > 0, `blocks inside a list item are spaced (${presentation.listItemGap}px)`);
+  assert.ok(presentation.gridGap > 0 && presentation.gridGap < 16, `grid gaps are not doubled (${presentation.gridGap}px)`);
+  const sizes = presentation.headingSizes;
+  assert.equal(sizes.length, 8);
+  for (let level = 1; level < 6; level++) assert.ok(sizes[level] < sizes[level - 1], `h${level + 1} is smaller than h${level}`);
+  assert.deepEqual(sizes.slice(5), [sizes[5], sizes[5], sizes[5]], "levels past h6 reuse the h6 style");
+  assert.equal(presentation.focusOutline, "solid", "the focused block is visibly marked");
+  assert.notEqual(presentation.changeMarker, "none", "the changed block is visibly marked");
+  const background = async () => page.locator("#app article").evaluate(node => getComputedStyle(node).backgroundColor);
+  const luminance = color => color.match(/\d+/g).slice(0, 3).map(Number).reduce((sum, value) => sum + value, 0);
+  assert.ok(luminance(await background()) > 600, "light scheme keeps a light surface");
+  await page.emulateMedia({ colorScheme: "dark" });
+  assert.ok(luminance(await background()) < 150, "dark scheme fallbacks follow the user's preference");
+  await page.emulateMedia({ colorScheme: "light" });
   await page.evaluate(() => window.castNavigation.dispose());
   assert.equal(await page.locator("#app").textContent(), "");
   assert.deepEqual(errors, []);
-  console.log(`Navigation Chromium: ${cases.length} focus cases, marker clearing, DOM retention and disposal PASS`);
+  console.log(`Navigation Chromium: ${cases.length} focus cases, marker clearing, DOM retention, presentation and disposal PASS`);
 } finally {
   try { await browser?.close(); }
   finally { await new Promise(resolve => server.close(resolve)); }

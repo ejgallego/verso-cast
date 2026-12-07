@@ -21,13 +21,12 @@ structure Styles where
   column : Js String
 
 def Styles.create : ReactM Styles := do
+  let border ← JsValue.ofString (Style.border Style.borderColor)
   let cell ← js%{ "padding" := (← js#"6px 10px"), "textAlign" := (← js#"left"),
-    "verticalAlign" := (← js#"top"),
-    "border" := (← js#"1px solid var(--vscode-panel-border, #d0d7de)") }
+    "verticalAlign" := (← js#"top"), "border" := border }
   let header ← js%{ "padding" := (← js#"6px 10px"), "textAlign" := (← js#"left"),
     "verticalAlign" := (← js#"top"), "fontWeight" := (← js#"600"),
-    "background" := (← js#"var(--vscode-textCodeBlock-background, #f6f8fa)"),
-    "border" := (← js#"1px solid var(--vscode-panel-border, #d0d7de)") }
+    "background" := (← JsValue.ofString Style.codeBackground), "border" := border }
   let table ← js%{ "borderCollapse" := (← js#"collapse"),
     "margin" := (← js#"12px auto"), "maxWidth" := (← js#"100%") }
   let left ← js%{ "borderCollapse" := (← js#"collapse"),

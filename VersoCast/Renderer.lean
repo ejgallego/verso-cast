@@ -139,7 +139,9 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g)
       return ← jsx%{<span key={← JsValue.ofString key} className="vir-verso-footnote" role="note">
         {pure label}<span key="structural:body">{Js.Array.ofArray children}</span>
       </span>}
-  | .image alt destination => do return ← jsx%{<img key={← JsValue.ofString key} src={← JsValue.ofString destination} alt={← JsValue.ofString alt}/>}
+  | .image alt destination => do
+      return ← jsx%{<img key={← JsValue.ofString key} src={← JsValue.ofString destination}
+        alt={← JsValue.ofString alt} style={styles.image}/>}
   | .concat content => do
       let props ← Js.Object.empty
       Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
@@ -177,7 +179,7 @@ private def headingNode
     (content : Array (Lean.Vir.Js Node))
     (changed focused : Bool)
     (header? : Option HeaderRenderer := none) : ReactM (Lean.Vir.Js Node) := do
-  let props ← blockProps styles debug identity "heading" (styles.heading) changed focused
+  let props ← blockProps styles debug identity "heading" (styles.heading level) changed focused
   if let some header := header? then return ← header (min level 6) props content
   match level with
   | 1 => jsx%{<h1 @props={props}>{Js.Array.ofArray content}</h1>}
@@ -367,6 +369,15 @@ private partial def renderPart (styles : Styles) (renderers : Renderers g) (fing
     Js.Object.set props styles.strings.keys.title (← JsValue.ofString s!"render path: {identity.debugPath}\nidentity: {identity.friendlyId} ({identity.origin.label})")
   return ← jsx%{<section @props={props}>{pure heading}{Js.Array.ofArray content}{Js.Array.ofArray subParts}</section>}
 
+/-- The shared document stylesheet. React 19 hoists it into the document head
+and keeps one copy per page; older hosts keep it in place, where it is not displayed. -/
+private def stylesheet (styles : Styles) : ReactM (Lean.Vir.Js Node) := do
+  let props ← Js.Object.empty
+  Js.Object.set props styles.strings.keys.href styles.strings.values.stylesheetId
+  Js.Object.set props styles.strings.keys.precedence styles.strings.values.stylesheetId
+  Node.createElement (← ElementType.tag styles.strings.values.styleTag) props
+    (← Js.Array.ofArray #[← Node.text styles.sheet])
+
 /-- Construct a native React subtree for any Verso genre. No JSON or equality instances are required. -/
 def render (styles : Styles) (input : Doc.Part g) (options : Options g := {})
     (renderers : Renderers g := {}) : ReactM (Lean.Vir.Js Node) := do
@@ -379,6 +390,6 @@ def render (styles : Styles) (input : Doc.Part g) (options : Options g := {})
   if options.debug then
     Js.Object.set props styles.strings.keys.dataVersoChangedBlockCount (← JsValue.ofString (toString options.changedIds.size))
     Js.Object.set props styles.strings.keys.dataVersoFocusBlock (← JsValue.ofString (options.focus.getD ""))
-  return ← jsx%{<article @props={props}>{pure rootPart}</article>}
+  return ← jsx%{<article @props={props}>{stylesheet styles}{pure rootPart}</article>}
 
 end VersoCast.Renderer

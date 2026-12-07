@@ -17,17 +17,40 @@ open scoped Lean.Vir.Js
 
 namespace Style
 
-private def vscodeColor (name fallback : String) : String :=
-  "var(--vscode-" ++ name ++ ", " ++ fallback ++ ")"
+/-- A VS Code theme variable whose browser fallback follows the document's
+used color scheme. The document root declares `color-scheme: light dark`. -/
+def vscodeColor (name light dark : String) : String :=
+  "var(--vscode-" ++ name ++ ", light-dark(" ++ light ++ ", " ++ dark ++ "))"
 
-private def border (color : String) : String :=
+def border (color : String) : String :=
   "1px solid " ++ color
 
-def foreground : String := vscodeColor "editor-foreground" "#24292f"
-def muted : String := vscodeColor "descriptionForeground" "#57606a"
-def background : String := vscodeColor "editor-background" "#ffffff"
-def codeBackground : String := vscodeColor "textCodeBlock-background" "#f6f8fa"
-def borderColor : String := vscodeColor "panel-border" "#d0d7de"
+def foreground : String := vscodeColor "editor-foreground" "#24292f" "#e6edf3"
+def muted : String := vscodeColor "descriptionForeground" "#57606a" "#9198a1"
+def background : String := vscodeColor "editor-background" "#ffffff" "#0d1117"
+def codeBackground : String := vscodeColor "textCodeBlock-background" "#f6f8fa" "#161b22"
+def borderColor : String := vscodeColor "panel-border" "#d0d7de" "#3d444d"
+def linkColor : String := "var(--vscode-textLink-foreground, LinkText)"
+def linkActiveColor : String := "var(--vscode-textLink-activeForeground, LinkText)"
+def focusColor : String := vscodeColor "focusBorder" "#0969da" "#4493f8"
+def changeColor : String := vscodeColor "editorGutter-modifiedBackground" "#bf8700" "#d29922"
+
+/-- Rules that inline styles cannot express: block spacing that depends on
+siblings, element resets, link states and focus/change markers. Every rule is
+scoped to the document class with low specificity, so client CSS can override
+it. Rendered once per page through React's hoisted `<style>`. -/
+def sheet : String := String.intercalate "\n" [
+  -- Cast blocks are spaced by their grid containers, so own the margins here
+  -- instead of inline: list items, descriptions and cells then space their blocks.
+  ".vir-verso-document :is(p, pre, ul, ol, dl, dd, blockquote, figure, h1, h2, h3, h4, h5, h6) { margin: 0; }",
+  ".vir-verso-document :is(li, dd, th, td) > * + * { margin-top: 0.5em; }",
+  ".vir-verso-document a { color: " ++ linkColor ++ "; }",
+  ".vir-verso-document a:hover { color: " ++ linkActiveColor ++ "; }",
+  ".vir-verso-document .vir-verso-block-focused { outline: 2px solid " ++ focusColor ++
+    "; outline-offset: 2px; }",
+  -- A gutter bar just left of the block, outside its own background.
+  ".vir-verso-document .vir-verso-block-changed { box-shadow: -7px 0 0 -4px " ++ changeColor ++ "; }"
+]
 
 def document : ReactM (Js Props) :=
   js%{
@@ -49,22 +72,23 @@ def part : ReactM (Js Props) :=
     "gap" := (← js#"10px"),
     "minWidth" := (← js#"0")
   }
-def heading : ReactM (Js Props) :=
+/-- Relative sizes for h1–h6, so sections keep a visible hierarchy and
+scale with the host's font size. -/
+def headingSizes : Array String := #["1.45em", "1.25em", "1.1em", "1em", "0.92em", "0.85em"]
+
+def heading (fontSize : String) : ReactM (Js Props) :=
   js%{
-    "margin" := (← js#"0"),
-    "fontSize" := (← js#"1.12rem"),
+    "fontSize" := (← JsValue.ofString fontSize),
     "lineHeight" := (← js#"1.3")
   }
 def paragraph : ReactM (Js Props) :=
   js%{
-    "margin" := (← js#"0"),
     "lineHeight" := (← js#"1.5")
   }
 def list : ReactM (Js Props) :=
   js%{
     "display" := (← js#"grid"),
     "gap" := (← js#"6px"),
-    "margin" := (← js#"0"),
     "paddingLeft" := (← js#"1.5rem")
   }
 def listItem : ReactM (Js Props) :=
@@ -75,7 +99,6 @@ def blockquote : ReactM (Js Props) :=
   js%{
     "display" := (← js#"grid"),
     "gap" := (← js#"8px"),
-    "margin" := (← js#"0"),
     "padding" := (← js#"2px 0 2px 12px"),
     "borderLeft" := (← JsValue.ofString (border borderColor)),
     "color" := (← JsValue.ofString muted)
@@ -84,17 +107,13 @@ def descriptionList : ReactM (Js Props) :=
   js%{
     "display" := (← js#"grid"),
     "gridTemplateColumns" := (← js#"max-content minmax(0, 1fr)"),
-    "gap" := (← js#"6px 10px"),
-    "margin" := (← js#"0")
+    "gap" := (← js#"6px 10px")
   }
 def descriptionTerm : ReactM (Js Props) :=
   js%{
     "fontWeight" := (← js#"700")
   }
-def descriptionValue : ReactM (Js Props) :=
-  js%{
-    "margin" := (← js#"0")
-  }
+def descriptionValue : ReactM (Js Props) := Js.Object.empty
 def inlineCode : ReactM (Js Props) :=
   js%{
     "padding" := (← js#"0.08em 0.3em"),
@@ -105,7 +124,6 @@ def inlineCode : ReactM (Js Props) :=
   }
 def codeBlock : ReactM (Js Props) :=
   js%{
-    "margin" := (← js#"0"),
     "padding" := (← js#"9px 10px"),
     "overflow" := (← js#"auto"),
     "borderRadius" := (← js#"5px"),
@@ -135,6 +153,10 @@ def mathDisplay : ReactM (Js Props) :=
     "textAlign" := (← js#"center"),
     "whiteSpace" := (← js#"pre-wrap")
   }
+def image : ReactM (Js Props) :=
+  js%{
+    "maxWidth" := (← js#"100%")
+  }
 def unsupported : ReactM (Js Props) :=
   js%{
     "padding" := (← js#"7px 9px"),
@@ -149,9 +171,12 @@ end Style
 node attributes remain fresh. CSS variables keep theme changes independent of React updates. -/
 structure Styles where
   strings : JsStrings.Fixed
+  /-- The shared stylesheet text, see `Style.sheet`. -/
+  sheet : Js String
   document : Js Props
   part : Js Props
-  heading : Js Props
+  /-- Heading styles for h1–h6; use `Styles.heading`. -/
+  headings : Array (Js Props)
   paragraph : Js Props
   list : Js Props
   listItem : Js Props
@@ -163,18 +188,25 @@ structure Styles where
   codeBlock : Js Props
   mathInline : Js Props
   mathDisplay : Js Props
+  image : Js Props
   unsupported : Js Props
 
 def Styles.create : ReactM Styles := do
   return {
     strings := ← JsStrings.Fixed.create
-    document := ← Style.document, part := ← Style.part, heading := ← Style.heading
+    sheet := ← JsValue.ofString Style.sheet
+    document := ← Style.document, part := ← Style.part
+    headings := ← Style.headingSizes.mapM Style.heading
     paragraph := ← Style.paragraph, list := ← Style.list, listItem := ← Style.listItem
     blockquote := ← Style.blockquote, descriptionList := ← Style.descriptionList
     descriptionTerm := ← Style.descriptionTerm, descriptionValue := ← Style.descriptionValue
     inlineCode := ← Style.inlineCode, codeBlock := ← Style.codeBlock
     mathInline := ← Style.mathInline, mathDisplay := ← Style.mathDisplay
-    unsupported := ← Style.unsupported
+    image := ← Style.image, unsupported := ← Style.unsupported
   }
+
+/-- The style for a heading level, clamped to h1–h6. -/
+def Styles.heading (styles : Styles) (level : Nat) : Js Props :=
+  styles.headings.getD ((min (max level 1) 6) - 1) styles.part
 
 end VersoCast.Renderer

@@ -4,6 +4,7 @@ module
 public import Vir.React
 public import Vir.ProofWidgets.Jsx
 public import SubVerso.Highlighting
+public import VersoCast.Renderer.Style
 
 public section
 namespace VersoCast.Highlighting
@@ -24,12 +25,17 @@ structure Styles where
   info : Js Props
 
 def Styles.create : ReactM Styles := do
+  let themed := VersoCast.Renderer.Style.vscodeColor
   let color := fun value => do js%{ "color" := (← JsValue.ofString value) }
+  -- Messages keep their own line breaks, including several joined diagnostics.
   let message := fun value => do js%{ "color" := (← JsValue.ofString value),
-    "borderLeft" := (← JsValue.ofString s!"3px solid {value}"), "paddingLeft" := (← js#"10px") }
+    "borderLeft" := (← JsValue.ofString s!"3px solid {value}"), "paddingLeft" := (← js#"10px"),
+    "whiteSpace" := (← js#"pre-wrap") }
+  let background ← JsValue.ofString VersoCast.Renderer.Style.codeBackground
   return {
-    block := ← js%{ "margin" := (← js#"0"), "padding" := (← js#"10px 12px"),
-      "background" := (← js#"var(--vscode-textCodeBlock-background, #f6f8fa)"),
+    -- Block margins belong to the document stylesheet, so list items can space them.
+    block := ← js%{ "padding" := (← js#"10px 12px"),
+      "background" := background,
       "borderRadius" := (← js#"5px"), "overflowX" := (← js#"auto"),
       "fontFamily" := (← js#"var(--vscode-editor-font-family, ui-monospace, monospace)"),
       "fontSize" := (← js#"var(--vscode-editor-font-size, 0.88rem)"),
@@ -38,15 +44,15 @@ def Styles.create : ReactM Styles := do
       "fontSize" := (← js#"0.95em"), "padding" := (← js#"0.08em 0.25em"),
       "whiteSpace" := (← js#"pre-wrap"),
       "borderRadius" := (← js#"3px"),
-      "background" := (← js#"var(--vscode-textCodeBlock-background, #f6f8fa)") }
-    keyword := ← color "var(--vscode-symbolIcon-keywordForeground, #8250df)"
-    name := ← color "var(--vscode-symbolIcon-functionForeground, #0969da)"
-    literal := ← color "var(--vscode-symbolIcon-stringForeground, #0a7a48)"
-    comment := ← color "var(--vscode-descriptionForeground, #57606a)"
+      "background" := background }
+    keyword := ← color (themed "symbolIcon-keywordForeground" "#8250df" "#d2a8ff")
+    name := ← color (themed "symbolIcon-functionForeground" "#0969da" "#79c0ff")
+    literal := ← color (themed "symbolIcon-stringForeground" "#0a7a48" "#7ee787")
+    comment := ← color VersoCast.Renderer.Style.muted
     plain := ← Js.Object.empty
-    error := ← message "var(--vscode-errorForeground, #cf222e)"
-    warning := ← message "var(--vscode-editorWarning-foreground, #9a6700)"
-    info := ← message "var(--vscode-editorInfo-foreground, #0969da)"
+    error := ← message (themed "errorForeground" "#cf222e" "#ff7b72")
+    warning := ← message (themed "editorWarning-foreground" "#9a6700" "#d29922")
+    info := ← message (themed "editorInfo-foreground" "#0969da" "#58a6ff")
   }
 
 def Styles.message (styles : Styles) : Highlighted.Span.Kind → Js Props
