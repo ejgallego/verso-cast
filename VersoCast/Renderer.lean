@@ -8,6 +8,7 @@ module
 
 public import VersoCast.Renderer.Changes
 import VersoCast.Renderer.Identity
+import Std.Data.HashSet
 public import Vir.ProofWidgets.Jsx
 public import VersoCast.RenderPath
 public meta import VersoCast.RenderPath
@@ -48,11 +49,12 @@ private def blockProps
     (decorate : Option (Js Props → ReactM Unit) := none) : ReactM (Js Props) := do
   let props ← Js.Object.empty
   Js.Object.set props styles.strings.keys.style style
-  let classes := if focused then
-    if changed then "vir-verso-block vir-verso-block-changed vir-verso-block-focused"
-    else "vir-verso-block vir-verso-block-focused"
-  else if changed then "vir-verso-block vir-verso-block-changed" else "vir-verso-block"
-  Js.Object.set props styles.strings.keys.className (← JsValue.ofString classes)
+  let classes := styles.strings.values
+  Js.Object.set props styles.strings.keys.className <| match changed, focused with
+    | false, false => classes.blockClass
+    | true, false => classes.blockChangedClass
+    | false, true => classes.blockFocusedClass
+    | true, true => classes.blockChangedFocusedClass
   if let some decorate := decorate then decorate props
   Js.Object.set props styles.strings.keys.key (← JsValue.ofString identity.reactKey)
   Js.Object.set props styles.strings.keys.dataVersoBlock (← JsValue.ofString identity.debugPath)
@@ -74,7 +76,8 @@ private def listItemProps
   let props ← Js.Object.empty
   Js.Object.set props styles.strings.keys.style style
   Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
-  Js.Object.set props styles.strings.keys.className (← JsValue.ofString (if focused then "vir-verso-list-item vir-verso-block-focused" else "vir-verso-list-item"))
+  Js.Object.set props styles.strings.keys.className
+    (if focused then styles.strings.values.listItemFocusedClass else styles.strings.values.listItemClass)
   Js.Object.set props styles.strings.keys.dataVersoListItem (← JsValue.ofString path)
   Js.Object.set props styles.strings.keys.dataVersoKind (← JsValue.ofString kind)
   if debug then Js.Object.set props styles.strings.keys.title (← JsValue.ofString s!"source list item: {path}")
@@ -189,7 +192,7 @@ private def headingNode
   | _ => jsx%{<h6 @props={props}>{Js.Array.ofArray content}</h6>}
 
 private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fingerprint : Fingerprint.Value g → Option String)
-    (changedIds : Array String)
+    (changedIds : Std.HashSet String)
     (focus : Option String)
     (debug : Bool)
     (decorate : Option (Js Props → ReactM Unit))
@@ -200,9 +203,7 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
       return ← jsx%{<p @props={props}>{Js.Array.ofArray children}</p>}
   | .code source => do
       let text ← Node.text (← JsValue.ofString source)
-      let codeProps ← Js.Object.empty
-      Js.Object.set codeProps styles.strings.keys.dataLanguage styles.strings.values.empty
-      let code ← jsx%{<code @props={codeProps}>{pure text}</code>}
+      let code ← jsx%{<code>{pure text}</code>}
       let props ← blockProps styles debug identity "code" (styles.codeBlock) (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
       return ← jsx%{<pre @props={props}>{pure code}</pre>}
   | .ul items => do
@@ -281,7 +282,7 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
 
 where
   renderListItem (styles : Styles) (renderers : Renderers g) (fingerprint : Fingerprint.Value g → Option String)
-      (changedIds : Array String)
+      (changedIds : Std.HashSet String)
       (focus : Option String)
       (debug : Bool)
       (parentSemanticKey key path : String)
@@ -294,7 +295,7 @@ where
     return ← jsx%{<li @props={props}>{Js.Array.ofArray children}</li>}
 
   renderDescItem (styles : Styles) (renderers : Renderers g) (fingerprint : Fingerprint.Value g → Option String)
-      (changedIds : Array String)
+      (changedIds : Std.HashSet String)
       (focus : Option String)
       (debug : Bool)
       (parentSemanticKey key path : String)
@@ -318,7 +319,7 @@ where
     pure #[termNode, descriptionNode]
 
   renderBlocks (styles : Styles) (renderers : Renderers g) (fingerprint : Fingerprint.Value g → Option String)
-      (changedIds : Array String)
+      (changedIds : Std.HashSet String)
       (focus : Option String)
       (debug : Bool)
       (parentSemanticKey debugParent : String)
@@ -333,7 +334,7 @@ where
         (if focusChildren then some identity.debugPath else focus) debug decorate identity block
 
 private partial def renderPart (styles : Styles) (renderers : Renderers g) (fingerprint : Fingerprint.Value g → Option String)
-    (changedIds : Array String)
+    (changedIds : Std.HashSet String)
     (focus : Option String)
     (debug : Bool)
     (identity : Identity)
@@ -380,7 +381,9 @@ private def stylesheet (styles : Styles) : ReactM (Lean.Vir.Js Node) := do
 def render (styles : Styles) (input : Doc.Part g) (options : Options g := {})
     (renderers : Renderers g := {}) : ReactM (Lean.Vir.Js Node) := do
   let fingerprint := options.fingerprint?.getD renderers.fingerprint
-  let rootPart ← renderPart styles renderers fingerprint options.changedIds options.focus options.debug rootIdentity 1 input
+  -- One membership test per rendered block: hash the supplied paths once.
+  let changedIds : Std.HashSet String := ({} : Std.HashSet String).insertMany options.changedIds
+  let rootPart ← renderPart styles renderers fingerprint changedIds options.focus options.debug rootIdentity 1 input
   let props ← Js.Object.empty
   Js.Object.set props styles.strings.keys.style styles.document
   Js.Object.set props styles.strings.keys.className styles.strings.values.documentClass
