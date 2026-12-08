@@ -42,7 +42,12 @@ function PageAtUri({ uri, decode, view, debugPanel }) {
     }
     setProcessing(busy);
   }, [uri]);
-  useEvent(editor.events.serverStopped, () => { invalidate(); setStopped(true); }, [uri]);
+  // The infoview republishes the server state often, edits included: a reason
+  // when it has stopped, undefined while it runs. Only a reason stops the preview.
+  useEvent(editor.events.serverStopped, reason => {
+    if (!reason) { setStopped(false); return; }
+    invalidate(); setStopped(true);
+  }, [uri]);
   useEvent(editor.events.serverRestarted, () => {
     invalidate(); setStopped(false); setProcessing(false); setVersion(undefined);
     setRefresh(value => value + 1);
