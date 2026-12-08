@@ -50,7 +50,7 @@ renderer without its editor/RPC shell or string decoder. -/
 private def previewInfo (value : JSL VersoCast.Manual.Preview.Snapshot) : RuntimeM Js.Object := do
   let snapshot : VersoCast.Manual.Preview.Snapshot ← LeanRef.fromJSL value
   let page := snapshot.page
-  js%{ "session" := page.session, "uri" := (← JsValue.ofString page.uri),
+  js%{ "session" := page.session, "signal" := page.signal, "uri" := (← JsValue.ofString page.uri),
     "version" := (← JsValue.ofFloat page.version.toFloat), "snapshotRef" := page.snapshotRef,
     "hasErrors" := (← JsValue.ofBool page.hasErrors) }
 

@@ -29,7 +29,7 @@ async function settle(action) {
   finally { globalThis.IS_REACT_ACT_ENVIRONMENT = previous; }
 }
 let current = 0, malformed = false, hold = false, pending = [], calls = 0, documentVersion = 1;
-let lastReply;
+let lastReply, lastRequestSignal;
 const session = { call(method, params, options) {
   if (method !== "VersoCast.Manual.Preview.Server.document" || params.expectedVersion !== documentVersion)
     throw Error(`unexpected preview request: ${method}`);
@@ -37,6 +37,7 @@ const session = { call(method, params, options) {
   const result = { uri, version: documentVersion, snapshotRef: Object.freeze({ __rpcref: calls }),
     documentJson: malformed ? "not JSON" : documents[current], hasErrors: false };
   lastReply = result;
+  lastRequestSignal = options.abortSignal;
   // Deliberately ignore abort for held replies: the native selection guard must work.
   if (hold) return new Promise(resolve => pending.push({
     signal: options.abortSignal, resolve: () => resolve(result),
@@ -106,6 +107,9 @@ window.manualPreview = {
   get loadedPage() { return loadedPage; },
   get referencePreserved() { return loadedPage?.snapshotRef === lastReply?.snapshotRef; },
   get sessionPreserved() { return loadedPage?.session === publicSession; },
+  get signalPreserved() {
+    return !!selection && loadedPage?.signal === selection.signal && loadedPage.signal !== lastRequestSignal;
+  },
   get lifecycle() { return [...lifecycle]; },
   refreshPublic: () => settle(replaceSelection),
   renderPublic: () => settle(render),

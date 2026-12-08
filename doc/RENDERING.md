@@ -189,14 +189,16 @@ components in the outer factory; select their current snapshot authority in
 the returned callbacks. `PageInfo.snapshotRef` is the exact native RPC reference;
 send it only through its captured `PageInfo.session`, not a newer cursor session.
 Never stringify, clone or reconstruct that reference, and never use a version
-as a React key.
+as a React key. `PageInfo.signal` is the exact native `AbortSignal` from the
+selection passed to `decode(session, signal, reply)`, not the preview request's
+composed signal. It is not part of the RPC reply.
 `matchesSelection` becomes false while last-good content is retained; pass it
 to interactive children to disable stale controls without changing their keys.
 It is a local display flag, not a server freshness lease.
 
 There is no precommit publication callback or stored freshness field.
 Bind execution to each rendered child's captured `PageInfo`, with native effect
-ownership tied to the selection's abort signal, rather than retargeting old
+ownership tied to `PageInfo.signal`, rather than retargeting old
 controls to a global latest reference. Last-good content
 and disclosure state remain visible during loading or failure, but that does
 not grant it current execution authority. Cursor-only renders with unchanged

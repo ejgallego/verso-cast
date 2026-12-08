@@ -8,7 +8,7 @@ export async function checkEditorOwner() {
   const act = action => React.act(async () => { await action(); });
   const uri = "file:///Page.lean";
   let version = 1;
-  const calls = [];
+  const calls = [], selectionSignals = [];
   peer.session = { call(_method, params, options) {
     check(params.expectedVersion === undefined || params.expectedVersion === version, "selected version");
     let resolve;
@@ -17,7 +17,12 @@ export async function checkEditorOwner() {
     calls.push({ signal: options.abortSignal, resolve: () => resolve(reply) });
     return promise;
   } };
-  const decode = (_session, reply) => ({ ok: true, value: reply.documentJson });
+  const decode = (_session, signal, reply) => {
+    check(signal instanceof AbortSignal && signal !== calls.at(-1).signal,
+      "widget gives the decoder a selection signal distinct from the composed RPC signal");
+    selectionSignals.push(signal);
+    return { ok: true, value: reply.documentJson };
+  };
   const view = ({ data }) => React.createElement("article", null, data);
   const root = createRoot(document.getElementById("app"));
   const render = () => root.render(React.createElement(React.StrictMode, null,
@@ -27,12 +32,14 @@ export async function checkEditorOwner() {
   try {
     await act(render);
     await act(() => calls.at(-1).resolve());
-    check(calls.length === 1 && current(), "initial checked page");
+    check(calls.length === 1 && current() && !selectionSignals[0].aborted, "initial checked page");
     await act(() => { progress([{}]); progress([]); });
     check(calls.length === 2 && calls[0].signal.aborted && !current(),
       "batched busy/finished replaces a same-version selection exactly once");
     await act(() => calls.at(-1).resolve());
     check(current(), "same-version preview recovers");
+    check(selectionSignals[0].aborted && !selectionSignals[1].aborted,
+      "same-version replacement aborts the old selection and passes a fresh signal");
     await act(() => { progress([]); progress([]); render(); });
     check(calls.length === 2 && current(), "idle/cursor-only updates do not refetch");
     await act(() => { progress([{}]); progress([{}]); });
@@ -60,5 +67,6 @@ export async function checkEditorOwner() {
     check(current(), "restarted page accepted");
   } finally { await act(() => root.unmount()); }
   check(peer.subscriptions === 0 && calls.at(-1).signal.aborted, "native owner unsubscribes and aborts on unmount");
+  check(selectionSignals.at(-1).aborted, "unmount also aborts the selection observed by the decoder");
   return "Editor owner: batched/duplicate progress, edits, late replies and restart/unmount PASS";
 }

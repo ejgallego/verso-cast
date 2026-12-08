@@ -11,7 +11,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 window.checkPreview = async () => {
   const container = document.getElementById("app");
-  let root, selected, state, calls, decoder, failure, onCommit, onRequest;
+  let root, selected, state, calls, decoder, decodedSignal, failure, onCommit, onRequest;
   const reply = (selection, documentJson = "good") => ({ uri: selection.uri, version: 1,
     snapshotRef: Object.freeze({ __rpcref: 1 }), hasErrors: false, documentJson });
   const makeSelection = () => {
@@ -42,8 +42,11 @@ window.checkPreview = async () => {
   const settle = action => React.act(async () => { await action(); });
   const mount = async () => {
     calls = []; failure = false;
-    decoder = (_session, value) => value.documentJson === "bad" ?
-      { ok: false, error: "bad input" } : { ok: true, value: value.documentJson };
+    decoder = (_session, signal, value) => {
+      decodedSignal = signal;
+      return value.documentJson === "bad" ?
+        { ok: false, error: "bad input" } : { ok: true, value: value.documentJson };
+    };
     selected = makeSelection();
     root = createRoot(container);
     await settle(render);
@@ -55,6 +58,8 @@ window.checkPreview = async () => {
   check(!state.lastGood, "ignored reply after StrictMode cleanup");
   await settle(() => calls[1].resolve(reply(selected)));
   check(state.matchesSelection && state.lastGood.value === "good", "accepted current reply");
+  check(decodedSignal === selected.signal && decodedSignal !== calls[1].signal,
+    "decoder receives the original selection signal, not the composed RPC signal");
   const count = calls.length;
   await settle(render);
   check(calls.length === count, "stable props do not refetch");
@@ -81,6 +86,8 @@ window.checkPreview = async () => {
     "decoder-only replacement rejects the old reply and does not mark old data current");
   await settle(() => calls.at(-1).resolve(reply(selected)));
   check(state.matchesSelection, "replacement decoder accepts its own response");
+  check(decodedSignal === selected.signal && !decodedSignal.aborted && obsoleteRequest.signal.aborted,
+    "replacing only the decoder cancels its request without aborting the selection");
   const old = selected;
   await settle(replace);
   check(old.signal.aborted && !state.matchesSelection && state.lastGood.value === "good",

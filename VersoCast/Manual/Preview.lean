@@ -2,6 +2,7 @@
 Author: Emilio J. Gallego Arias -/
 module
 public import VersoCast.Manual
+public import Vir.Browser.Types
 public import Vir.Infoview.Client.Types
 public meta import VersoCast.Manual.Preview.Server
 
@@ -11,9 +12,11 @@ open Lean.Vir Lean.Vir.React
 open scoped Lean.Vir.Js
 
 /-- Immutable provenance of a rendered page, not permission to execute it.
-Keep snapshotRef on the ordinary RPC path and use only its captured session. -/
+Keep snapshotRef on the ordinary RPC path and use only its captured session.
+The signal belongs to the originating selection, not the preview request. -/
 structure PageInfo where
   session : Js Infoview.RpcSession
+  signal : Js Browser.AbortSignal
   uri : String
   version : Nat
   snapshotRef : Js.Any
@@ -37,7 +40,7 @@ structure Config where
 decode returns an explicit parse result; unexpected runtime failures propagate.
 view expects data, matchesSelection and debug props supplied by renderPage. -/
 structure Bridge where
-  decode : Js.Function2 (Js Infoview.RpcSession) Js.Object Js.Object
+  decode : Js.Function3 (Js Infoview.RpcSession) (Js Browser.AbortSignal) Js.Object Js.Object
   view : FunctionComponent (Props.WithData Snapshot)
 
 /-- Prepare the Lean decoder and renderer once per runtime. Request ownership and
@@ -45,7 +48,8 @@ UI chrome stay in the native host, so cleanup does not need a healthy interprete
 def create (config : Config := {}) : RuntimeM Bridge := do
   let styles ← Renderer.Styles.create
   let renderers ← config.createRenderers styles
-  let decode ← Js.Function.ofLean2 fun (session : Js Infoview.RpcSession) (reply : Js.Object) => do
+  let decode ← Js.Function.ofLean3 fun (session : Js Infoview.RpcSession)
+      (signal : Js Browser.AbortSignal) (reply : Js.Object) => do
     let encoded ← JsValue.toString (← Js.String.fromAny (← Js.Object.get reply (← js#"documentJson")))
     match Lean.Json.parse encoded >>= Lean.fromJson? with
     | .error error =>
@@ -55,7 +59,7 @@ def create (config : Config := {}) : RuntimeM Bridge := do
       let version ← JsValue.toFloat (← Js.Number.fromAny (← Js.Object.get reply (← js#"version")))
       let hasErrors ← JsValue.toBool (← Js.Boolean.fromAny (← Js.Object.get reply (← js#"hasErrors")))
       let page : PageInfo := {
-        session, uri, version := version.toUInt64.toNat
+        session, signal, uri, version := version.toUInt64.toNat
         snapshotRef := ← Js.Object.get reply (← js#"snapshotRef")
         hasErrors }
       let value ← LeanRef.toJSL ({ document, page } : Snapshot)
