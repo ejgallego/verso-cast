@@ -3,9 +3,10 @@
 //   npm run bench:render -- [--runs 15] [--warmup 3] [--profile out.cpuprofile]
 //
 // Times the compiled widget's code, the same Wasm and React used by the infoview
-// preview, in three separately timed calls: decoding the page JSON in Lean,
-// building the React element tree in Lean from the held page, and React
-// server rendering. A scaling series repeats one
+// preview, in separately timed calls: decoding the page JSON in Lean; the typed
+// alternative, JavaScript parsing of the generated writer's output converted by
+// VIR's compiler-emitted codec through `callWith`; building the React element
+// tree in Lean from the held page; and React server rendering. A scaling series repeats one
 // page's content to check that cost grows linearly with document size.
 // Workstation evidence, not a regression threshold: compare runs from one machine.
 import { execFileSync } from "node:child_process";
@@ -37,17 +38,22 @@ run(manual, "lake", ["build", "CastManualPreview", ...pages.map(page => `+${page
 const exported = name => resolve(manual, `.cast-preview/${name}.json`);
 try { await Promise.all(pages.map(({ name }) => access(exported(name)))); }
 catch { run(manual, "lake", ["env", "lean", "--run", "cast-preview/ExportPages.lean"]); }
-const documents = await Promise.all(pages.map(async page =>
-  ({ ...page, json: await readFile(exported(page.name), "utf8") })));
+const typedExport = name => resolve(manual, `.cast-preview/${name}.typed.json`);
+const documents = await Promise.all(pages.map(async page => ({ ...page,
+  json: await readFile(exported(page.name), "utf8"), typed: await readFile(typedExport(page.name), "utf8") })));
 
 const { runtime, identity } = await openTestRuntime("+CastManualPreview:vir", { cwd: manual });
 const time = action => { const start = performance.now(); const result = action(); return [performance.now() - start, result]; };
-function measure(json) {
+const jsonSafe = { argumentRepresentation: "json-safe-v1" };
+function measure(json, typed) {
   const [decode, held] = time(() => runtime.call("CastManualPreview.decodeHeld", json));
+  // The generated codec path: the same page from the generated writer, parsed
+  // by JavaScript and converted by VIR's compiler-emitted codec, without Lean JSON.
+  const [typedDecode] = time(() => runtime.callWith(jsonSafe, "CastManualPreview.holdPart", JSON.parse(typed)));
   const [render, tree] = time(() => runtime.call("CastManualPreview.renderHeld", held));
   if (tree === null) throw Error("benchmark page failed to decode");
   const [ssr] = time(() => renderToStaticMarkup(tree));
-  return { decode, render, ssr };
+  return { decode, typed: typedDecode, render, ssr };
 }
 const quantile = (sorted, q) => {
   const index = (sorted.length - 1) * q, low = Math.floor(index);
@@ -57,7 +63,7 @@ const summarize = samples => {
   const sorted = [...samples].sort((a, b) => a - b);
   return { median: quantile(sorted, 0.5), p25: quantile(sorted, 0.25), p75: quantile(sorted, 0.75), min: sorted[0] };
 };
-const phases = ["decode", "render", "ssr"];
+const phases = ["decode", "typed", "render", "ssr"];
 
 // One page's content repeated k times: same blocks, growing size.
 const base = documents.reduce((a, b) => (a.json.length >= b.json.length ? a : b));
@@ -67,12 +73,19 @@ const repeated = factor => {
   part.subParts = Array.from({ length: factor }, () => part.subParts).flat();
   return JSON.stringify(part);
 };
-const scaling = [1, 2, 4, 8].map(factor => ({ name: `${base.name}×${factor}`, factor, json: repeated(factor) }));
+const repeatedTyped = factor => {
+  const part = JSON.parse(base.typed);
+  part.content = Array.from({ length: factor }, () => part.content).flat();
+  part.subParts = Array.from({ length: factor }, () => part.subParts).flat();
+  return JSON.stringify(part);
+};
+const scaling = [1, 2, 4, 8].map(factor => ({ name: `${base.name}×${factor}`, factor,
+  json: repeated(factor), typed: repeatedTyped(factor) }));
 const cases = [...documents, ...scaling];
 
 let profiler;
 try {
-  for (let round = 0; round < warmup; round++) for (const { json } of cases) measure(json);
+  for (let round = 0; round < warmup; round++) for (const { json, typed } of cases) measure(json, typed);
   if (options.profile) {
     profiler = new Session(); profiler.connect();
     await profiler.post("Profiler.enable");
@@ -83,8 +96,8 @@ try {
   // Rotate the starting case each round so no case always runs first.
   for (let round = 0; round < runs; round++)
     for (let offset = 0; offset < cases.length; offset++) {
-      const { name, json } = cases[(round + offset) % cases.length];
-      const result = measure(json);
+      const { name, json, typed } = cases[(round + offset) % cases.length];
+      const result = measure(json, typed);
       for (const phase of phases) samples.get(name)[phase].push(result[phase]);
     }
   if (profiler) {
