@@ -24,7 +24,8 @@ export function checkManualExtensions(runtime, documents) {
   const block = extension => render([{ other: extension }]);
   function text(node) {
     if (typeof node === "string") return node;
-    if (!isValidElement(node)) return "";
+    // The shared document stylesheet is not prose.
+    if (!isValidElement(node) || node.type === "style") return "";
     let result = "";
     Children.forEach(node.props.children, child => { result += text(child); });
     return result;
