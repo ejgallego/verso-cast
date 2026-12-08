@@ -3,7 +3,8 @@ import { renderPage, usePage } from "../../js/preview.mjs";
 
 // Demo chrome, not part of the headless acquisition API.
 const headerStyle = { display: "flex", alignItems: "center", gap: "1em", position: "sticky",
-  top: 0, zIndex: 1, background: "var(--vscode-editor-background, white)", padding: ".5em 0" };
+  top: 0, zIndex: 1, colorScheme: "light dark",
+  background: "var(--vscode-editor-background, light-dark(#ffffff, #0d1117))", padding: ".5em 0" };
 const statusStyle = { margin: 0, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
 
 export function PanelView({ bridge, state }) {

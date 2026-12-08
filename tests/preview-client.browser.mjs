@@ -20,9 +20,9 @@ window.checkPreview = async () => {
       session: { call(method, params, options) {
         check(method === "VersoCast.Manual.Preview.Server.document", "method");
         check(params.expectedVersion === 1, "version expectation");
-        let resolve;
-        const promise = new Promise(accept => { resolve = accept; });
-        calls.push({ resolve, signal: options.abortSignal });
+        let resolve, reject;
+        const promise = new Promise((accept, refuse) => { resolve = accept; reject = refuse; });
+        calls.push({ resolve, reject, signal: options.abortSignal });
         onRequest?.();
         if (failure) throw Error("synchronous setup failure");
         return promise;
@@ -58,6 +58,7 @@ window.checkPreview = async () => {
   check(!state.lastGood, "ignored reply after StrictMode cleanup");
   await settle(() => calls[1].resolve(reply(selected)));
   check(state.matchesSelection && state.lastGood.value === "good", "accepted current reply");
+  check(!("reply" in state.lastGood), "last-good state does not retain the raw reply");
   check(decodedSignal === selected.signal && decodedSignal !== calls[1].signal,
     "decoder receives the original selection signal, not the composed RPC signal");
   const count = calls.length;
@@ -100,6 +101,18 @@ window.checkPreview = async () => {
   await settle(replace);
   await settle(() => calls.at(-1).resolve(reply(selected, "bad")));
   check(state.status.kind === "error" && /bad input/.test(state.status.message), "explicit decode failure");
+  const lastGood = state.lastGood;
+  const genericError = "Could not load this page. Showing the last successful preview, if any.";
+  for (const [error, message] of [
+    [{ code: -32602, message: "  This module has no Verso document  " }, "This module has no Verso document"],
+    [{ code: -32602, message: "  " }, genericError],
+    [new Error("connection failed"), genericError],
+  ]) {
+    await settle(replace);
+    await settle(() => calls.at(-1).reject(error));
+    check(state.status.kind === "error" && state.status.message === message && state.lastGood === lastGood,
+      `RPC rejection reports "${message}" without discarding the last-good page`);
+  }
   failure = true;
   await settle(replace);
   check(calls.at(-1).signal.aborted && state.status.kind === "error",
@@ -136,5 +149,5 @@ window.checkPreview = async () => {
   await settle(() => fatalRequest.resolve(reply(selected)));
   check(caught === fatal && fatalRequest.signal.aborted, "fatal error boundary retains error identity and cleans up");
   await settle(() => root.unmount());
-  return "StrictMode, stale/reentrant replies, setup rollback, native cleanup and fatal recovery boundary PASS";
+  return "StrictMode, stale/reentrant replies, RPC errors, setup rollback, native cleanup and fatal recovery boundary PASS";
 };
