@@ -42,6 +42,12 @@ rendering are timed by separate calls. Decoding is strict: the result is whole. 
     RuntimeM (JSL (Option (Verso.Doc.Part Verso.Genre.Manual))) :=
   LeanRef.toJSL (decodeDocument encoded).toOption
 
+/-- Benchmark-only: hold a page received through VIR's typed `callWith` codec,
+for timing that path against `decodeHeld`. -/
+@[vir_export] def holdPart (document : Verso.Doc.Part Verso.Genre.Manual) :
+    RuntimeM (JSL (Option (Verso.Doc.Part Verso.Genre.Manual))) :=
+  LeanRef.toJSL (some document)
+
 /-- Benchmark-only: render a page held by `decodeHeld`; `none` if it did not decode. -/
 @[vir_export] def renderHeld (held : JSL (Option (Verso.Doc.Part Verso.Genre.Manual))) :
     ReactM (Js.Nullable Node) := do
