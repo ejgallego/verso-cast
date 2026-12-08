@@ -89,6 +89,12 @@ try {
     throw error;
   }
   await page.getByText("Typographical Conventions", { exact: true }).first().waitFor();
+  const toolbar = page.locator("[data-cast-preview-shell]");
+  const toolbarBackground = () => toolbar.evaluate(node => getComputedStyle(node).backgroundColor);
+  await page.emulateMedia({ colorScheme: "dark" });
+  assert.equal(await toolbarBackground(), "rgb(13, 17, 23)", "sticky toolbar uses the dark fallback");
+  await page.emulateMedia({ colorScheme: "light" });
+  assert.equal(await toolbarBackground(), "rgb(255, 255, 255)", "sticky toolbar uses the light fallback");
   const debug = page.getByRole("checkbox", { name: "Debug", exact: true });
   assert.equal(await debug.isChecked(), false);
   assert.equal(await page.locator('article [data-verso-render-id]').count(), 0);

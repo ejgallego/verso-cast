@@ -22,7 +22,8 @@ export function usePage(selection, decode) {
     const current = () => live && !controller.signal.aborted &&
       !selection.signal.aborted && committed.current?.selection === selection && committed.current.decode === decode;
     const publish = update => {
-      if (current()) setState(previous => ({ ...update(previous), selection, decode }));
+      if (!current()) return;
+      setState(previous => current() ? { ...update(previous), selection, decode } : previous);
     };
     const failed = message => publish(previous => ({ ...previous,
       status: { kind: "error", message } }));
@@ -47,8 +48,11 @@ export function usePage(selection, decode) {
         // Decoding may call foreign code; invalidation/reentry must still win.
         if (!current()) return;
         if (!result.ok) { failed(`Invalid manual preview: ${result.error}`); return; }
-        publish(() => ({ lastGood: { selection, reply, value: result.value }, status: { kind: "ready" } }));
-      }, () => failed("Could not load this page. Showing the last successful preview, if any."))
+        publish(() => ({ lastGood: { selection, value: result.value }, status: { kind: "ready" } }));
+      }, error => {
+        const message = error?.code === -32602 && typeof error.message === "string" ? error.message.trim() : "";
+        failed(message || "Could not load this page. Showing the last successful preview, if any.");
+      })
         .catch(error => {
           // A thrown decoder/runtime error is not malformed document input.
           publish(previous => ({ ...previous, status: { kind: "fatal", error } }));

@@ -182,6 +182,9 @@ cannot become current. A bridge and its opaque snapshots belong to their owning
 runtime: unmount the preview before disposing that runtime.
 Toolbar, status presentation and editor event mapping belong to the host;
 the reference-manual demo illustrates them without making them library policy.
+The hook preserves non-blank `invalidParams` messages from the preview RPC
+(for example, when a file has no Verso document) and uses a generic message
+for other request failures.
 
 `Config.createRenderers` runs once with cached styles and returns a function
 from the displayed `PageInfo` and `matchesSelection : Bool` to extension handlers. Create stable extension

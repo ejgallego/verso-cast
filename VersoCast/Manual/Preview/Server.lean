@@ -66,7 +66,7 @@ def withPage (consume : Page → RequestM α)
           checkCancelled
           let errors := (← doc.collectCurrentDiagnostics).any
             (fun diagnostic => diagnostic.severity? == some .error)
-          let options := snap.cmdState.scopes.head!.opts
+          let options := (snap.cmdState.scopes.head?.map (·.opts)).getD {}
           let part ← match evalDocument snap.env options (Verso.Doc.docName doc.meta.mod) with
             | .ok part => pure part
             | .error message => throw ⟨.invalidParams, message⟩
