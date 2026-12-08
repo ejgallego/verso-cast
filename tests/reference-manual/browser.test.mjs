@@ -134,6 +134,23 @@ try {
   await page.waitForFunction(() => document.querySelector('article [data-verso-identity-origin]'));
   assert.equal(await example.evaluate(node => node === window.retainedExample && node.open), true);
   assert.equal(await page.evaluate(() => window.manualPreview.calls), callsBeforeDebug, "debug changes do not request the document again");
+  // Timings were kept while Debug was off: the panel shows them without a request.
+  const timing = page.locator("[data-verso-debug-panel]");
+  const rows = () => timing.locator('[role="img"]');
+  assert.equal(await rows().count(), Math.min(callsBeforeDebug, 6), "one row per accepted update");
+  assert.equal(await rows().first().locator('[data-verso-phase="snapshot-wait"]').getAttribute("data-verso-nanos"),
+    String(callsBeforeDebug * 1e6), "newest update first, with the server's phases");
+  assert.ok(Number(await rows().first().locator('[data-verso-phase="decode"]').getAttribute("data-verso-nanos")) >= 0,
+    "browser decode phase is measured natively");
+  assert.match(await timing.textContent(), /payload \d+\.\d kB/);
+  await timing.locator("select").selectOption("1");
+  await page.evaluate(() => window.manualPreview.edit());
+  await page.waitForFunction(count => window.manualPreview.calls === count + 1, callsBeforeDebug);
+  await page.waitForFunction(expected => document.querySelector('[data-verso-debug-panel] [role="img"] [data-verso-phase="snapshot-wait"]')
+    ?.getAttribute("data-verso-nanos") === expected, String((callsBeforeDebug + 1) * 1e6));
+  assert.equal(await timing.getAttribute("data-verso-tick-ms"), "1", "the chosen scale survives new updates");
+  assert.equal(await example.evaluate(node => node === window.retainedExample && node.open), true,
+    "a timed update still preserves document state");
   await debug.uncheck();
   await page.locator('[data-cast-debug]').waitFor({ state: "detached" });
   assert.equal(await page.locator('article [data-verso-render-id]').count(), 0);

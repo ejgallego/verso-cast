@@ -3,6 +3,7 @@ Author: Emilio J. Gallego Arias -/
 module
 public import VersoCast.Manual.Preview
 public import VersoCast.Manual.Codec
+public import VersoCast.Debug
 public import CastManualPreview.Extensions
 public import Vir.Infoview
 public import Vir.Infoview.Widget
@@ -17,6 +18,8 @@ meta import all VersoCast.Renderer
 meta import all VersoCast.Renderer.Style
 meta import all VersoCast.Renderer.Table
 meta import all VersoCast.JsStrings
+meta import all VersoCast.Debug
+meta import all VersoCast.Debug.Types
 meta import Vir.Attributes
 
 public section
@@ -63,13 +66,14 @@ private def pageHost (value : Js.Any) : FunctionComponent Props := by
 @[vir_export]
 def View : RuntimeM (FunctionComponent Infoview.PanelWidgetProps) := do
   let bridge ← previewFactory
+  let debugPanel ← VersoCast.Debug.PanelFromJson
   let inspect ← Js.Function.ofLean previewInfo
   FunctionComponent.ofLean fun props => do
     let pos ← Infoview.PanelWidgetProps.pos props
     let uri ← Infoview.PanelPosition.uri pos
     let host := pageHost (← Js.Object.get props (← js#"pageHost"))
     let input ← js%{ "uri" := uri, "decode" := bridge.decode, "view" := bridge.view,
-      "inspect" := inspect,
+      "debugPanel" := debugPanel, "inspect" := inspect,
       "selection" := (← Js.Object.get props (← js#"selection")) }
     Node.functionComponent host input (← Js.Array.empty)
 
