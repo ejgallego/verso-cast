@@ -48,6 +48,31 @@ for timing that path against `decodeHeld`. -/
     RuntimeM (JSL (Option (Verso.Doc.Part Verso.Genre.Manual))) :=
   LeanRef.toJSL (some document)
 
+/-- Benchmark-only: the recursive JSON shape of VIR's former `RpcJson` ABI.
+JavaScript supplies an already-parsed reply through VIR's object codec, so Lean
+builds its `Json` tree without parsing text, then runs the ordinary `FromJson`. -/
+inductive RpcJson where
+  | null
+  | bool (value : Bool)
+  | number (mantissa : Int) (exponent : Nat)
+  | string (value : String)
+  | array (items : Array RpcJson)
+  -- Parallel arrays: VIR's codec does not take pairs inside this recursion.
+  | object (keys : Array String) (values : Array RpcJson)
+
+partial def RpcJson.toJson : RpcJson → Lean.Json
+  | .null => .null
+  | .bool value => .bool value
+  | .number mantissa exponent => .num { mantissa, exponent }
+  | .string value => .str value
+  | .array items => .arr (items.map toJson)
+  | .object keys values => .mkObj ((keys.zip (values.map toJson)).toList)
+
+/-- Benchmark-only: decode through `RpcJson` and hold the page, as `decodeHeld`. -/
+@[vir_export] def decodeRpcJsonHeld (value : RpcJson) :
+    RuntimeM (JSL (Option (Verso.Doc.Part Verso.Genre.Manual))) :=
+  LeanRef.toJSL (Lean.fromJson? value.toJson).toOption
+
 /-- Benchmark-only: render a page held by `decodeHeld`; `none` if it did not decode. -/
 @[vir_export] def renderHeld (held : JSL (Option (Verso.Doc.Part Verso.Genre.Manual))) :
     ReactM (Js.Nullable Node) := do

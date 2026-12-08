@@ -90,8 +90,10 @@ itself, and are correctness tests rather than performance benchmarks.
 
 `npm run bench:render` times the reference-manual widget's compiled code on the
 six sample pages, in separately timed calls: decoding the page JSON in Lean;
-the typed alternative (JavaScript parsing of the generated writer's output,
-converted by VIR's generated codec through `callWith`); building the React
+two alternatives through VIR's object codec: `rpcjson` (an already-parsed
+reply as VIR's former recursive `RpcJson` shape, then `FromJson`) and `typed`
+(JavaScript parsing of the generated writer's output, converted by the generated
+codec through `callWith`); building the React
 element tree in Lean from the held page; and React server rendering. A
 scaling series repeats the largest page 1, 2, 4 and 8 times; a flat cost per kB
 means linear growth. It prepares the reference manual as the validation below
