@@ -114,6 +114,16 @@ def renderMath
     return ← Node.functionComponent component props (← js#[])
   return ← jsx%{<code @props={props}>{Lean.Vir.React.Node.text (← JsValue.ofString source)}</code>}
 
+/-- Whether an inline certainly renders something visible. Extension children
+count unless they have children that show nothing: an empty one has an adapter
+rendering or its own marker. Unknown cases err towards keeping a marker. -/
+private partial def showsContent : _root_.Verso.Doc.Inline g → Bool
+  | .text value | .code value | .math _ value => value.any fun (c : Char) => !c.isWhitespace
+  | .linebreak _ => false
+  | .image .. | .footnote .. => true
+  | .emph content | .bold content | .link content _ | .concat content => content.any showsContent
+  | .other _ content => content.isEmpty || content.any showsContent
+
 private partial def renderInline (styles : Styles) (renderers : Renderers g) (debug : Bool)
     (key : String) : _root_.Verso.Doc.Inline g → ReactM (Lean.Vir.Js Node)
   | .text value | .linebreak value => do Node.text (← JsValue.ofString value)
@@ -157,7 +167,7 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g) (de
           let props ← Js.Object.empty
           Js.Object.set props styles.strings.keys.className styles.strings.values.unsupportedExtensionClass
           Js.Object.set props styles.strings.keys.dataVersoExtension (← JsValue.ofString name)
-          if !content.isEmpty then
+          if content.any showsContent then
             -- Visible children carry the content; the name would interrupt the
             -- sentence. Keep it in the data attribute, and as a debug tooltip.
             Js.Object.set props styles.strings.keys.style styles.unsupportedInline
@@ -166,7 +176,7 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g) (de
               Js.Object.set props styles.strings.keys.title
                 (← JsValue.ofString s!"unsupported inline extension: {name}")
             return ← jsx%{<span @props={props}>{Js.Array.ofArray (← renderInlines styles renderers debug content)}</span>}
-          -- Without children, the marker is the only visible trace of the extension.
+          -- Without visible children, the marker is the only visible trace of the extension.
           Js.Object.set props styles.strings.keys.style styles.unsupportedMarker
           Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
           return ← jsx%{<code @props={props}>{Lean.Vir.React.Node.text (← JsValue.ofString s!"[inline extension: {name}]")}</code>}
@@ -210,7 +220,9 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
       return ← jsx%{<p @props={props}>{Js.Array.ofArray children}</p>}
   | .code source => do
       let text ← Node.text (← JsValue.ofString source)
-      let code ← jsx%{<code>{pure text}</code>}
+      let codeProps ← Js.Object.empty
+      Js.Object.set codeProps styles.strings.keys.dataLanguage styles.strings.values.empty
+      let code ← jsx%{<code @props={codeProps}>{pure text}</code>}
       let props ← blockProps styles debug identity "code" (styles.codeBlock) (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
       return ← jsx%{<pre @props={props}>{pure code}</pre>}
   | .ul items => do
@@ -379,8 +391,8 @@ private partial def renderPart (styles : Styles) (renderers : Renderers g) (fing
 and keeps one copy per page; older hosts keep it in place, where it is not displayed. -/
 private def stylesheet (styles : Styles) : ReactM (Lean.Vir.Js Node) := do
   let props ← Js.Object.empty
-  Js.Object.set props styles.strings.keys.href styles.strings.values.stylesheetId
-  Js.Object.set props styles.strings.keys.precedence styles.strings.values.stylesheetId
+  Js.Object.set props styles.strings.keys.href styles.sheetId
+  Js.Object.set props styles.strings.keys.precedence styles.sheetId
   Node.createElement (← ElementType.tag styles.strings.values.styleTag) props
     (← Js.Array.ofArray #[← Node.text styles.sheet])
 
@@ -396,7 +408,7 @@ def render (styles : Styles) (input : Doc.Part g) (options : Options g := {})
   Js.Object.set props styles.strings.keys.className styles.strings.values.documentClass
   applyAttributes props options.attributes
   if options.debug then
-    Js.Object.set props styles.strings.keys.dataVersoChangedBlockCount (← JsValue.ofString (toString options.changedIds.size))
+    Js.Object.set props styles.strings.keys.dataVersoChangedBlockCount (← JsValue.ofString (toString changedIds.size))
     Js.Object.set props styles.strings.keys.dataVersoFocusBlock (← JsValue.ofString (options.focus.getD ""))
   return ← jsx%{<article @props={props}>{stylesheet styles}{pure rootPart}</article>}
 

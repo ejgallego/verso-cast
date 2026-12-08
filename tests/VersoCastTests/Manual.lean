@@ -95,8 +95,11 @@ data attribute, plus a tooltip when debugging. -/
   let styles ← VersoCast.Renderer.Styles.create
   let doc : Part Genre.Manual := .mk #[] "" none
     #[.para #[.text "Before ", .other { name := `Unknown.inline, data := .null } #[.text "fallback child"],
-      .text " after"]] #[]
-  VersoCast.Renderer.render styles doc { debug } VersoCast.Manual.renderers
+      .text " after"],
+      -- Children that render nothing visible must not hide the extension.
+      .para #[.other { name := `Unknown.blank, data := .null } #[.text "", .emph #[.text " "]]]] #[]
+  -- Duplicate changed paths count once.
+  VersoCast.Renderer.render styles doc { debug, changedIds := #["unseen", "unseen"] } VersoCast.Manual.renderers
 
 /-- Invalid table shapes must not consume cells before delegating to fallback. -/
 @[vir_export] def tableWork (count columns : Nat) : ReactM Nat := do

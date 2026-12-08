@@ -18,7 +18,7 @@ export function checkSlidesContract(runtime) {
   for (const kind of ["attr", "wrap", "styled"]) {
     for (const field of rejected) {
       const html = renderToStaticMarkup(render(kind, field));
-      assert.match(html, new RegExp(`Slides.${kind}`), `${kind}/${field}: visible fallback`);
+      assert.match(html, new RegExp(`data-verso-extension="Slides.${kind}"`), `${kind}/${field}: identifiable fallback`);
       assert.match(html, /&lt;payload&gt;/, "unsupported attributes keep escaped children");
       assert.doesNotMatch(html, /retained/, "decline atomically, not a partial attribute application");
       assert.equal(visits(kind, field), kind === "styled" ? 0n : 1n, "fallback consumes children once");
@@ -26,7 +26,7 @@ export function checkSlidesContract(runtime) {
     const valid = renderToStaticMarkup(render(kind));
     assert.match(valid, /title="value"/);
     assert.match(valid, /class="[^"]*retained/);
-    assert.doesNotMatch(valid, /extension:/);
+    assert.doesNotMatch(valid, /extension:|data-verso-extension=/);
   }
   const nested = roots(render("nested"));
   assert.equal(visits("nested"), 2n);
@@ -85,7 +85,7 @@ export function checkSlidesContract(runtime) {
     assert.match(html, /command-output error/);
     assert.match(html, /verso-message information/);
     assert.match(html, /&lt;failure&gt;/);
-    assert.doesNotMatch(html, /HIDDEN HOVER|FALLBACK SOURCE|extension:/);
+    assert.doesNotMatch(html, /HIDDEN HOVER|FALLBACK SOURCE|extension:|data-verso-extension=/);
     if (block) {
       assert.match(html, /data-slide-panel-requested="true"/);
       assert.match(html, /r-stretch/);

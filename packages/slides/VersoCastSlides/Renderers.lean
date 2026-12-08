@@ -70,7 +70,6 @@ def createRenderers (styles : Renderer.Styles)
     "color" := (← JsValue.ofString Renderer.Style.muted) }
   let notesLabel ← js#"Speaker notes"
   let labelKey ← js#"data-verso-label"
-  let ariaLabelKey ← js#"aria-label"
   return {
     blockName, inlineName
     renderInline? := fun key extension children => do
@@ -110,8 +109,8 @@ def createRenderers (styles : Renderer.Styles)
       | .notes =>
         let props ← attributes "notes" notesStyle
         Renderer.appendClass props styles.strings.keys.className (← js#" notes")
+        -- The caption names the notes; an authored aria-label is kept.
         Js.Object.set props labelKey notesLabel
-        Js.Object.set props ariaLabelKey notesLabel
         return some (← jsx%{<aside @props={props}>{Js.Array.ofArray (← children.render ())}</aside>})
       | .fragment style index =>
         let suffix ← JsValue.ofString s!" {fragmentClass style}"
