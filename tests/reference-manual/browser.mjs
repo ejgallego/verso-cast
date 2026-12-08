@@ -28,14 +28,14 @@ async function settle(action) {
   try { await React.act(async () => { await action(); }); }
   finally { globalThis.IS_REACT_ACT_ENVIRONMENT = previous; }
 }
-let current = 0, malformed = false, hold = false, pending = [], calls = 0, documentVersion = 1;
+let current = 0, malformed = false, hold = false, timed = false, pending = [], calls = 0, documentVersion = 1;
 let lastReply, lastRequestSignal;
 const session = { call(method, params, options) {
   if (method !== "VersoCast.Manual.Preview.Server.document" || params.expectedVersion !== documentVersion)
     throw Error(`unexpected preview request: ${method}`);
   calls++;
   // Deterministic server phases: call n waits n ms.
-  const timing = [["snapshot-wait", "Elaboration", calls * 1e6], ["checked-wait", "Kernel check", 2e5],
+  const timing = [["snapshot-wait", "Snapshot wait", calls * 1e6], ["checked-wait", "Check wait", 2e5],
     ["evaluate", "Evaluate", 3e5], ["encode", "Encode", 4e5]].map(([key, label, nanos]) => ({ key, label, nanos }));
   const result = { uri, version: documentVersion, snapshotRef: Object.freeze({ __rpcref: calls }),
     documentJson: malformed ? "not JSON" : documents[current], hasErrors: false, timing };
@@ -46,6 +46,9 @@ const session = { call(method, params, options) {
     signal: options.abortSignal, resolve: () => resolve(result),
   }));
   if (options.abortSignal.aborted) return Promise.reject(Error("aborted"));
+  // Timed replies take at least the server time they report, as a real one does.
+  if (timed) return new Promise((resolve, reject) => setTimeout(() =>
+    options.abortSignal.aborted ? reject(Error("aborted")) : resolve(result), calls + 2));
   return Promise.resolve(result);
 } };
 const runtime = await createVirRuntime({
@@ -74,17 +77,17 @@ function TestHost({ selection, decode, view, debugPanel, inspect }) {
 let uri = "file:///Manual/Intro.lean";
 const render = () => root.render(React.createElement(View,
   { pos: { uri, line: 35, character: 0 }, pageHost: TestHost, selection }));
-const replaceSelection = () => {
+const replaceSelection = notifiedAt => {
   if (controller) { controller.abort(); lifecycle.push("invalidated"); }
   controller = new AbortController();
   selection = Object.freeze({ session: publicSession, uri, expectedVersion: documentVersion,
-    signal: controller.signal });
+    signal: controller.signal, notifiedAt });
   render();
 };
 const edit = (target = uri) => {
   if (target !== uri) return;
   documentVersion++;
-  replaceSelection();
+  replaceSelection(performance.now());
 };
 const editExample = text => {
   const document = JSON.parse(documents[0]);
@@ -137,6 +140,7 @@ window.manualPreview = {
     showStatic(index); await settle(replaceSelection);
   },
   edit: target => settle(() => edit(target)),
+  timed(value) { timed = value; },
   editExample: text => settle(() => editExample(text)),
   render: () => settle(render),
   malformed: value => settle(() => { malformed = value; edit(); }),

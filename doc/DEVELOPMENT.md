@@ -76,7 +76,7 @@ Each named test below runs with `npm run <name>`.
 | `test:identity`, `test:navigation` | Retained state, focus addresses and change markers |
 | `test:widget`, `test:showcase` | Component state, callbacks, retained DOM and disposal |
 | `test:math`, `test:manual`, `test:blog`, `test:slides` | Math and genre adapters |
-| `test:debug` | Debug timing panel: history, scales, markup and Chromium scale changes |
+| `test:debug` | Debug timing panel: last update, auto range, fixed scales, markup and Chromium widths |
 | `test:reference-setup` | Reference-manual patching, edit-protection preflight and idempotent recovery |
 | `test:preview-server` | Actual Lean LSP/RPC references, version guards, same-version worker restart and error admission |
 | `test:preview-client` | Native React StrictMode, decoder replacement, stale replies, batched editor progress and cleanup |
@@ -238,11 +238,16 @@ syntax-kind labels and TODO notes. It is a raw-document preview: references,
 citations and generated license/index data can remain visible fallbacks.
 Math is source-only and hover information is not interactive. Browser tests
 stage the sample images; VS Code asset-URL mapping is not implemented.
-Debug enables inspection metadata and the timing panel. The server endpoint times its
-phases (waiting for elaboration and the kernel check, evaluation and encoding) with
-monotonic clock reads, `usePage` times client decoding with `performance.now()`, and
-the preview keeps the last six updates whether or not Debug is shown. React render/commit
-time is excluded from the live panel; use `npm run bench:render` for renderer costs.
+Debug enables inspection metadata and the timing panel, which shows the last
+completed update as one bar, from the edit notification to React's commit of the
+new page: Lean processing (until Lean reports the file processed and the page is
+requested), the endpoint's own waits, evaluation and encoding, transport, decoding
+and render/commit. The total is measured on its own and the phases partition it;
+an inconsistent sample shows the server phases only. Keystroke-to-notification
+and paint are not measured. The endpoint's waits are not elaboration time: this
+host requests after Lean finishes, so they stay near zero. The auto scale fits
+the bar to a 1–2–5 range; fixed scales keep successive edits comparable. Use
+`npm run bench:render` for renderer costs in isolation.
 
 Fixtures and the Lake patch live in [tests/reference-manual](../tests/reference-manual).
 Changes to captured renderer bodies must invalidate the widget package; its

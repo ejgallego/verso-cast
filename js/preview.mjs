@@ -6,6 +6,9 @@ import { createElement, useEffect, useLayoutEffect, useRef, useState } from "rea
  * This hook owns only the request; its cleanup works without a live Lean runtime.
  * decode(session, signal, reply) receives the original selection signal, not the
  * composed request signal, and returns {ok, value?, error?}; value is opaque Lean data.
+ * An optional selection.notifiedAt is the host's performance.now() reading of the
+ * edit that produced the selection; lastUpdate.times carries it with this hook's
+ * request, reply and decode readings, so a host can time edit → content.
  */
 let nextUpdateId = 0;
 
@@ -46,12 +49,15 @@ export function usePage(selection, decode) {
     try {
       const requestSignal = AbortSignal.any([selection.signal, controller.signal]);
       publish(previous => ({ ...previous, status: { kind: "loading" } }));
+      const notified = Number.isFinite(selection.notifiedAt) ? selection.notifiedAt : undefined;
+      const requested = performance.now();
       const params = selection.expectedVersion === undefined ? {} :
         { expectedVersion: selection.expectedVersion };
       const request = selection.session.call("VersoCast.Manual.Preview.Server.document", params,
         { abortSignal: requestSignal });
       Promise.resolve(request).then(reply => {
         if (!current()) return;
+        const received = performance.now();
         if (reply?.uri !== selection.uri || !Number.isSafeInteger(reply.version) || reply.version < 0 ||
             typeof reply.documentJson !== "string" || typeof reply.hasErrors !== "boolean" ||
             !reply.snapshotRef || typeof reply.snapshotRef !== "object" ||
@@ -59,15 +65,16 @@ export function usePage(selection, decode) {
           failed("Preview reply does not match the requested page/version", "invalid");
           return;
         }
-        const decodeStart = performance.now();
         const result = decode(selection.session, selection.signal, reply);
-        const decodeMs = Math.max(0, performance.now() - decodeStart);
+        const decoded = performance.now();
+        const decodeMs = Math.max(0, decoded - received);
         // Decoding may call foreign code; invalidation/reentry must still win.
         if (!current()) return;
         if (!result.ok) { failed(`Invalid manual preview: ${result.error}`, "invalid"); return; }
         const phases = [...serverTiming(reply),
           { key: "decode", label: "Decode", nanos: Math.round(decodeMs * 1e6) }];
-        const lastUpdate = { id: ++nextUpdateId, ok: true, bytes: utf8Bytes(reply.documentJson), phases };
+        const lastUpdate = { id: ++nextUpdateId, ok: true, version: reply.version,
+          bytes: utf8Bytes(reply.documentJson), phases, times: { notified, requested, received, decoded } };
         publish(() => ({ lastGood: { selection, value: result.value }, lastUpdate, status: { kind: "ready" } }));
       }, error => {
         const message = error?.code === -32602 && typeof error.message === "string" ? error.message.trim() : "";

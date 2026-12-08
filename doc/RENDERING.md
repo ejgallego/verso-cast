@@ -419,13 +419,14 @@ markers and visible fallbacks remain available; debug adds identity labels,
 generated path tooltips, inline fallback names and root inspection summaries. It does not change keys
 or run an extra tree traversal. Client-owned tooltips remain under client control.
 
-`VersoCast.Debug.Panel` displays a preview's timings: recent updates as stacked
-phase bars on one shared scale, newest first, so successive edits compare at a
-glance. A preview supplies a `Debug.Report` of `Sample`s, each a list of named
-`Phase` durations; a sample without phases is shown as unavailable rather than
-zero. The automatic scale is the finest on which every displayed update fits ten
-ticks; a fixed scale (1–1000 ms per tick) keeps widths proportional across
-updates, and long bars scroll. The panel measures nothing itself.
+`VersoCast.Debug.Panel` displays a preview's timing: the last completed update
+as one bar of consecutive phases, with each value in the legend. A preview
+supplies a `Debug.Report` whose `Measurement` names what was measured and the
+span it covers, lists named `Phase` durations and may carry the span's total
+measured on its own; a measurement without phases is shown as unavailable rather
+than zero. The automatic scale fits the bar to the smallest 1–2–5 range that
+holds it, in ten ticks; a fixed scale (1–1000 ms per tick) keeps widths
+comparable across updates, and long bars scroll. The panel measures nothing itself.
 
 Root/math attributes are immutable arrays of `Renderer.Attribute` pairs.
 `Attribute.of nativeKey nativeValue` widens only the value's phantom type, without

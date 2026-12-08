@@ -10,31 +10,37 @@ open Lean.Vir Lean.Vir.React VersoCast.Debug
 
 private def ms (value : Nat) : Nat := value * 1000000
 
-/-- Newest first: two measured updates and one without timing. -/
-def report : Report :=
-  let phases (wait check : Nat) : Array Phase := #[
-    { key := "snapshot-wait", label := "Elaboration", nanos := ms wait },
-    { key := "checked-wait", label := "Kernel check", nanos := ms check },
-    { key := "evaluate", label := "Evaluate", nanos := 1200000 },
-    { key := "encode", label := "Encode", nanos := 800000 }]
-  let notes := #["Browser phases need a monotonic clock in the VIR runtime."]
-  let start : Report := { details := #[("payload", "12.0 kB")], notes }
-  start |>.push { label := "initial" } |>.push { label := "edit 1", phases := phases 40 3 }
-    |>.push { label := "edit 2", phases := phases 120 3 }
+/-- One edit: 130 ms of phases inside a 131 ms span measured on its own. -/
+def report : Report where
+  measurement? := some {
+    label := "Last edit · v3", span := "edit → content committed", total? := some (ms 131),
+    phases := #[
+      { key := "lean", label := "Lean processing", nanos := ms 120 },
+      { key := "snapshot-wait", label := "Snapshot wait", nanos := 300000 },
+      { key := "checked-wait", label := "Check wait", nanos := 200000 },
+      { key := "evaluate", label := "Evaluate", nanos := 1200000 },
+      { key := "encode", label := "Encode", nanos := 800000 },
+      { key := "transport", label := "Transport", nanos := ms 2 },
+      { key := "decode", label := "Decode", nanos := ms 3 },
+      { key := "render", label := "Render / commit", nanos := 2500000 }] }
+  details := #[("payload", "12.0 kB")]
+  notes := #["Keystroke-to-notification and paint are not measured."]
 
-/-- The panel with the fixed report, for SSR and Chromium. -/
-@[vir_export] def View : RuntimeM (FunctionComponent Props) := do
+private def mount (report : Report) : RuntimeM (FunctionComponent Props) := do
   let panel ← Panel
   FunctionComponent.ofLean fun _ => do
     Node.functionComponent panel (← Props.WithData.make (← LeanRef.toJSL report)) (← Js.Array.empty)
 
-/-- History keeps the newest `historyLength` updates. -/
-@[vir_export] def historyLabels (count : Nat) : Array String :=
-  ((List.range count).foldl (fun report index => report.push { label := s!"u{index}" }) ({} : Report)).samples.map (·.label)
+/-- The panel with the fixed report, for SSR and Chromium. -/
+@[vir_export] def View : RuntimeM (FunctionComponent Props) := mount report
+/-- Before any update completes. -/
+@[vir_export] def EmptyView : RuntimeM (FunctionComponent Props) := mount {}
+/-- An update whose timing was unavailable. -/
+@[vir_export] def UnavailableView : RuntimeM (FunctionComponent Props) :=
+  mount { measurement? := some { label := "Initial preview · v1" } }
 
-@[vir_export] def autoScaleFor (totalsMs : Array Nat) : Nat :=
-  autoScale (totalsMs.map fun total => { label := "", phases := #[{ key := "k", label := "", nanos := ms total }] })
-
+@[vir_export] def autoRangeFor (totalNanos : Nat) : Nat := autoRange totalNanos
+@[vir_export] def percent (range nanos : Nat) : String := percentCss range nanos
 @[vir_export] def width (tickMs nanos : Nat) : String := widthCss tickMs nanos
 @[vir_export] def format (nanos : Nat) : String := formatMs nanos
 

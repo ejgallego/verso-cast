@@ -27,50 +27,65 @@ structure Phase where
   nanos : Nat
   deriving Lean.ToJson, Lean.FromJson, Inhabited
 
-/-- One update. No phases means timing was unavailable for it. -/
-structure Sample where
+/-- One completed update, from where the host started timing it (an edit
+notification, or a request) to where it stopped (typically the React commit). -/
+structure Measurement where
+  /-- What was measured, e.g. `Last edit · v14`. -/
   label : String
+  /-- The span the total covers, e.g. `Edit → content committed`. -/
+  span : String := ""
+  /-- Consecutive phases. No phases means timing was unavailable. -/
   phases : Array Phase := #[]
+  /-- The span measured on its own clock; the phases' sum when absent. -/
+  total? : Option Nat := none
   deriving Lean.ToJson, Lean.FromJson, Inhabited
 
-def Sample.total (sample : Sample) : Nat :=
-  sample.phases.foldl (· + ·.nanos) 0
+def Measurement.total (measurement : Measurement) : Nat :=
+  measurement.total?.getD (measurement.phases.foldl (· + ·.nanos) 0)
 
-/-- What the panel displays: recent samples, newest first, plus context. -/
+/-- What the panel displays: the last completed update, plus context. -/
 structure Report where
-  samples : Array Sample := #[]
-  /-- Short facts about the latest update, such as its payload size. -/
+  measurement? : Option Measurement := none
+  /-- Short facts, such as the update's payload size. -/
   details : Array (String × String) := #[]
-  /-- Caveats, such as phases not measured by this host. -/
+  /-- What the measurement does not cover. -/
   notes : Array String := #[]
   deriving Lean.ToJson, Lean.FromJson, Inhabited
 
-/-- How many updates the panel keeps. -/
-def historyLength : Nat := 6
-
-/-- Record a new update, keeping the most recent `historyLength`. -/
-def Report.push (report : Report) (sample : Sample) : Report :=
-  { report with samples := (#[sample] ++ report.samples).extract 0 historyLength }
-
-/-- Milliseconds with one decimal, e.g. `12.3 ms`. -/
+/-- Milliseconds with one decimal, e.g. `12.3 ms`; seconds with two from 1 s. -/
 def formatMs (nanos : Nat) : String :=
-  let tenths := (nanos + 50000) / 100000
-  s!"{tenths / 10}.{tenths % 10} ms"
+  if nanos ≥ 1000000000 then
+    let hundredths := (nanos + 5000000) / 10000000
+    let fraction := hundredths % 100
+    s!"{hundredths / 100}.{if fraction < 10 then "0" else ""}{fraction} s"
+  else
+    let tenths := (nanos + 50000) / 100000
+    s!"{tenths / 10}.{tenths % 10} ms"
 
-/-- Selectable scales, in milliseconds per tick. A fixed scale keeps bars from
-different updates comparable: doubling a duration doubles its width. -/
+/-- Fixed scales, in milliseconds per tick. A fixed scale keeps successive
+updates comparable: doubling a duration doubles its width. -/
 def scales : Array Nat := #[1, 10, 100, 1000]
 
-/-- Width of one tick, in CSS pixels. -/
+/-- Width of one tick on a fixed scale, in CSS pixels. -/
 def tickPixels : Nat := 40
 
-/-- The automatic scale: the finest one on which every displayed update fits in
-ten ticks. It changes only when the slowest displayed update crosses a step. -/
-def autoScale (samples : Array Sample) : Nat :=
-  let slowest := samples.foldl (fun acc sample => max acc sample.total) 0
-  (scales.find? fun tick => slowest ≤ tick * 10 * 1000000).getD 1000
+/-- The automatic range: the smallest 1–2–5 step at least `total`, from 0.1 ms.
+Ten ticks span it, and the bar fills 40–100% of the width. -/
+def autoRange (total : Nat) : Nat := Id.run do
+  let mut unit := 100000
+  for _ in [:20] do
+    for factor in #[1, 2, 5] do
+      if total ≤ factor * unit then return factor * unit
+    unit := unit * 10
+  return max total unit
 
-/-- A bar width in CSS pixels, with two decimals. -/
+/-- A share of `range` as a CSS percentage, with two decimals. -/
+def percentCss (range nanos : Nat) : String :=
+  let hundredths := if range == 0 then 0 else nanos * 10000 / range
+  let fraction := hundredths % 100
+  s!"{hundredths / 100}.{if fraction < 10 then "0" else ""}{fraction}%"
+
+/-- A width on a fixed scale in CSS pixels, with two decimals. -/
 def widthCss (tickMs nanos : Nat) : String :=
   let hundredths := nanos * tickPixels * 100 / (tickMs * 1000000)
   let fraction := hundredths % 100
@@ -80,7 +95,8 @@ def widthCss (tickMs nanos : Nat) : String :=
 def palette : Array String := #[
   "light-dark(#0969da, #4493f8)", "light-dark(#bf8700, #d29922)",
   "light-dark(#1a7f37, #3fb950)", "light-dark(#8250df, #a371f7)",
-  "light-dark(#cf222e, #f85149)", "light-dark(#57606a, #9198a1)"]
+  "light-dark(#cf222e, #f85149)", "light-dark(#57606a, #9198a1)",
+  "light-dark(#1b7c83, #39c5cf)", "light-dark(#bc4c00, #f0883e)", "light-dark(#bf3989, #db61a2)"]
 
 def colorAt (index : Nat) : String :=
   palette.getD (index % palette.size) "light-dark(#57606a, #9198a1)"

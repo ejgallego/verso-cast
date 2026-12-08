@@ -136,19 +136,32 @@ try {
   assert.equal(await page.evaluate(() => window.manualPreview.calls), callsBeforeDebug, "debug changes do not request the document again");
   // Timings were kept while Debug was off: the panel shows them without a request.
   const timing = page.locator("[data-verso-debug-panel]");
-  const rows = () => timing.locator('[role="img"]');
-  assert.equal(await rows().count(), Math.min(callsBeforeDebug, 6), "one row per accepted update");
-  assert.equal(await rows().first().locator('[data-verso-phase="snapshot-wait"]').getAttribute("data-verso-nanos"),
-    String(callsBeforeDebug * 1e6), "newest update first, with the server's phases");
-  assert.ok(Number(await rows().first().locator('[data-verso-phase="decode"]').getAttribute("data-verso-nanos")) >= 0,
-    "browser decode phase is measured natively");
+  const bar = timing.locator('[role="img"]');
+  assert.equal(await bar.count(), 1, "one bar: the last completed update");
+  assert.match(await timing.textContent(), /Last edit · v\d+/);
+  assert.equal(await bar.locator('[data-verso-phase="snapshot-wait"]').getAttribute("data-verso-nanos"),
+    String(callsBeforeDebug * 1e6), "the latest update, with the server's phases");
   assert.match(await timing.textContent(), /payload \d+\.\d kB/);
   await timing.locator("select").selectOption("1");
+  // A reply that takes its reported server time partitions edit → commit fully.
+  await page.evaluate(() => window.manualPreview.timed(true));
   await page.evaluate(() => window.manualPreview.edit());
   await page.waitForFunction(count => window.manualPreview.calls === count + 1, callsBeforeDebug);
   await page.waitForFunction(expected => document.querySelector('[data-verso-debug-panel] [role="img"] [data-verso-phase="snapshot-wait"]')
-    ?.getAttribute("data-verso-nanos") === expected, String((callsBeforeDebug + 1) * 1e6));
-  assert.equal(await timing.getAttribute("data-verso-tick-ms"), "1", "the chosen scale survives new updates");
+    ?.getAttribute("data-verso-nanos") === expected && document.querySelector('[data-verso-phase="render"]'),
+    String((callsBeforeDebug + 1) * 1e6));
+  await page.evaluate(() => window.manualPreview.timed(false));
+  const phases = await bar.locator("[data-verso-phase]").evaluateAll(nodes =>
+    nodes.map(node => [node.dataset.versoPhase, Number(node.dataset.versoNanos)]));
+  assert.deepEqual(phases.map(([key]) => key), ["lean", "snapshot-wait", "checked-wait", "evaluate", "encode",
+    "transport", "decode", "render"], "edit → commit as consecutive phases");
+  assert.ok(phases.every(([, nanos]) => Number.isSafeInteger(nanos) && nanos >= 0), "no negative phase");
+  const total = Number(await bar.getAttribute("data-verso-total-nanos"));
+  const sum = phases.reduce((acc, [, nanos]) => acc + nanos, 0);
+  assert.ok(Math.abs(total - sum) <= 4, `phases partition the measured span (${sum} vs ${total} ns)`);
+  assert.ok(total >= (callsBeforeDebug + 1) * 1e6 + 9e5, "the span covers the server time");
+  assert.match(await timing.textContent(), /edit → content committed/);
+  assert.equal(await timing.getAttribute("data-verso-scale"), "1", "the chosen scale survives new updates");
   assert.equal(await example.evaluate(node => node === window.retainedExample && node.open), true,
     "a timed update still preserves document state");
   await debug.uncheck();
