@@ -36,6 +36,19 @@ renderer without its editor/RPC shell or string decoder. -/
   let styles ← VersoCast.Renderer.Styles.create
   VersoCast.Renderer.render styles document (renderers := (← Extensions.create styles))
 
+/-- Benchmark-only: decode once and hold the page in Lean, so decoding and
+rendering are timed by separate calls. Decoding is strict: the result is whole. -/
+@[vir_export] def decodeHeld (encoded : String) :
+    RuntimeM (JSL (Option (Verso.Doc.Part Verso.Genre.Manual))) :=
+  LeanRef.toJSL (decodeDocument encoded).toOption
+
+/-- Benchmark-only: render a page held by `decodeHeld`; `none` if it did not decode. -/
+@[vir_export] def renderHeld (held : JSL (Option (Verso.Doc.Part Verso.Genre.Manual))) :
+    ReactM (Js.Nullable Node) := do
+  match ← LeanRef.fromJSL held with
+  | none => Js.Nullable.null
+  | some document => Js.Nullable.ofJs (← renderPart document)
+
 @[vir_export] def renderDocument (encoded : String) : ReactM (Js Node) := do
   match decodeDocument encoded with
   | .error error => jsx%{<p role="alert">{ProofWidgets.Html.text error}</p>}

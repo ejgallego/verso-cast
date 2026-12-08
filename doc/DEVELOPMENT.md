@@ -86,6 +86,19 @@ Each named test below runs with `npm run <name>`.
 Browser tests use real React and Chromium. They check components, not VS Code
 itself, and are correctness tests rather than performance benchmarks.
 
+### Renderer benchmark
+
+`npm run bench:render` times the reference-manual widget's compiled code on the
+six sample pages, in three separately timed calls: decoding the page JSON in
+Lean, building the React element tree in Lean, and React server rendering. A
+scaling series repeats the largest page 1, 2, 4 and 8 times; a flat cost per kB
+means linear growth. It prepares the reference manual as the validation below
+does. Options: `--runs`, `--warmup`, `--output` (default
+`_out/bench/render.json`, with raw samples and the Cast, manual and runtime
+identities) and `--profile file.cpuprofile` for a sampled V8 profile, which opens
+in Chrome DevTools. Results are workstation evidence: compare runs from one
+machine and identity, not across machines.
+
 ## Demos
 
 After setup, these commands print a local URL. Stop the server with Ctrl-C:
@@ -225,7 +238,7 @@ Debug enables inspection metadata and the timing panel. The server endpoint time
 phases (waiting for elaboration and the kernel check, evaluation and encoding) with
 monotonic clock reads, `usePage` times client decoding with `performance.now()`, and
 the preview keeps the last six updates whether or not Debug is shown. React render/commit
-time is excluded from the live panel.
+time is excluded from the live panel; use `npm run bench:render` for renderer costs.
 
 Fixtures and the Lake patch live in [tests/reference-manual](../tests/reference-manual).
 Changes to captured renderer bodies must invalidate the widget package; its
