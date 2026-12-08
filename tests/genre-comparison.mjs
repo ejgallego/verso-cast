@@ -100,6 +100,8 @@ for (const name of selected.length ? selected : ["blog", "slides"]) {
     assert.deepEqual(observations.live, observations.cast, "live/SSR semantic observations");
     assert.deepEqual(observations.live, observations.verso, "illustrative fixture essentials survive both backends");
     assert.doesNotMatch(await page.locator("#live").textContent(), /\[(inline|block) extension:/);
+    // Inline fallbacks with children show only the children; the attribute still marks them.
+    assert.equal(await page.locator("#live [data-verso-extension]").count(), 0, "every extension is handled");
     const ids = await page.locator("[id]").evaluateAll(nodes => nodes.map(node => node.id));
     assert.equal(new Set(ids).size, ids.length, "comparison instances have distinct DOM ids");
     if (name === "blog") {

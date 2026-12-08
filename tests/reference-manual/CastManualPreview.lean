@@ -14,7 +14,9 @@ meta import all CastManualPreview.Extensions
 meta import all VersoCast.Manual
 meta import all VersoCast.Highlighting
 meta import all VersoCast.Renderer
+meta import all VersoCast.Renderer.Style
 meta import all VersoCast.Renderer.Table
+meta import all VersoCast.JsStrings
 meta import Vir.Attributes
 
 public section
