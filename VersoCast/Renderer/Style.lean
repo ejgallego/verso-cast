@@ -61,6 +61,13 @@ def sheet : String := String.intercalate "\n" [
     muted ++ "; }"
 ]
 
+/-- The stylesheet's hoisting/deduplication id. React keeps the first sheet with
+a given id on a page, so the id follows the content (FNV-1a over its characters):
+two Cast builds with different sheets never share an id. -/
+def sheetId : String :=
+  let hash := sheet.foldl (fun (h : UInt32) c => (h ^^^ c.val) * 16777619) 2166136261
+  "vir-verso-cast-" ++ String.ofList (Nat.toDigits 16 hash.toNat)
+
 def document : ReactM (Js Props) :=
   js%{
     "display" := (← js#"grid"),
@@ -202,6 +209,8 @@ def image : ReactM (Js Props) :=
   }
 def unsupported : ReactM (Js Props) :=
   js%{
+    "display" := (← js#"grid"),
+    "gap" := (← js#"8px"),
     "padding" := (← js#"7px 9px"),
     "border" := (← JsValue.ofString (border borderColor)),
     "borderRadius" := (← js#"5px"),
@@ -216,6 +225,7 @@ structure Styles where
   strings : JsStrings.Fixed
   /-- The shared stylesheet text, see `Style.sheet`. -/
   sheet : Js String
+  sheetId : Js String
   document : Js Props
   part : Js Props
   /-- Heading styles for h1–h6; use `Styles.heading`. -/
@@ -242,6 +252,7 @@ def Styles.create : ReactM Styles := do
   return {
     strings := ← JsStrings.Fixed.create
     sheet := ← JsValue.ofString Style.sheet
+    sheetId := ← JsValue.ofString Style.sheetId
     document := ← Style.document, part := ← Style.part
     headings := ← Style.headingSizes.mapM Style.heading
     paragraph := ← Style.paragraph, list := ← Style.list, listItem := ← Style.listItem

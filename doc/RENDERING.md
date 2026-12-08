@@ -19,7 +19,9 @@ what inline styles cannot express: block margins and spacing between blocks in
 list items, description values and table cells, link colours, and the focus and
 change markers. The document renders it as a React `<style>` element with
 `href`/`precedence`. React 19 moves it into the page head and keeps one copy per
-page; React SSR emits it once ahead of the markup. Under React 18, such as the
+page; React SSR emits it once ahead of the markup. Its id is derived from the
+sheet's content, so documents from Cast builds with different sheets each keep
+their own. Under React 18, such as the
 Lean infoview, it stays inside the document, where it is not displayed. Every
 rule is scoped to `.vir-verso-document`, so a page stylesheet can override it.
 
@@ -63,9 +65,10 @@ def createMarkedView {genre : Verso.Doc.Genre} (document : Verso.Doc.Part genre)
 In an adapter, match the genre's extension values and return `none` for cases
 you do not handle. Cast then displays an extension placeholder with its stored
 children. `inlineName` and `blockName` supply names for those placeholders. An
-inline extension with children shows only those children, dotted-underlined, so
-its name does not interrupt the sentence; the name stays in
-`data-verso-extension` and, with `debug`, in a tooltip.
+inline extension whose children show content renders only those children,
+dotted-underlined, so its name does not interrupt the sentence; the name stays
+in `data-verso-extension` and, with `debug`, in a tooltip. Without visible
+children, the name marker remains.
 Invalid extension data can use the same fallback.
 
 Callbacks receive lazy children, so a replacement can omit content without
@@ -326,7 +329,8 @@ Neither comparison nor retained content hashing guarantees linear cost over
 the whole document.
 
 `changedBlockIdsAndCount` returns a comparison-snapshot count, not a visible DOM
-count. The root's `data-verso-changed-block-count` counts supplied changed paths.
+count. The root's `data-verso-changed-block-count` counts distinct supplied changed
+paths.
 `renderBlockIds` returns initial comparison paths without equality/hash/JSON
 instances. For finer highlighting, supply paths directly in `Options.changedIds`.
 Focus and change markers are independent.

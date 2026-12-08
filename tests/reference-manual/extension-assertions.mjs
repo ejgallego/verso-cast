@@ -40,7 +40,7 @@ export function checkManualExtensions(runtime, documents) {
     assert.equal(text(node), attributeText, "highlighted source replaces, not duplicates, fallback children");
     const html = renderToStaticMarkup(node);
     assert.match(html, /data-verso-token="true"/);
-    assert.doesNotMatch(html, /extension:/);
+    assert.doesNotMatch(html, /extension:|data-verso-extension=/);
   }
   const syntax = source("Manual.syntaxKind");
   syntax.container.data[1][0] = "authored <kind>";

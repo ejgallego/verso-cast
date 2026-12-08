@@ -61,9 +61,8 @@ structure Values where
   listItemClass : Js String
   listItemFocusedClass : Js String
   documentClass : Js String
-  /-- Element type and hoisting/deduplication id of the shared stylesheet. -/
+  /-- Element type of the shared stylesheet. -/
   styleTag : Js String
-  stylesheetId : Js String
 
 structure Fixed where
   keys : Keys
@@ -118,8 +117,6 @@ private def createValues : RuntimeM Values := do
     listItemFocusedClass := ← JsValue.ofString "vir-verso-list-item vir-verso-block-focused"
     documentClass := ← JsValue.ofString "vir-verso-document"
     styleTag := ← JsValue.ofString "style"
-    -- Versioned: React keeps the first sheet with a given id on the page.
-    stylesheetId := ← JsValue.ofString "vir-verso-cast-1"
   }
 
 /-- Construct once after opening a runtime; all renderer calls borrow these handles. -/

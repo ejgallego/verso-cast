@@ -45,8 +45,12 @@ try {
     "an inline fallback without children keeps its visible marker");
   const fallback = debug => renderToStaticMarkup(runtime.call("VersoCastTests.Manual.renderFallback", debug));
   assert.match(fallback(false), /Before <span[^>]*data-verso-extension="Unknown.inline"[^>]*>fallback child<\/span> after/);
-  assert.doesNotMatch(fallback(false), /title=|\[inline extension:/, "no Cast tooltip unless debugging");
+  assert.doesNotMatch(fallback(false), /title=|\[inline extension: Unknown\.inline\]/,
+    "no Cast tooltip unless debugging, and no name marker beside visible children");
   assert.match(fallback(true), /title="unsupported inline extension: Unknown.inline"/);
+  assert.match(fallback(false), /\[inline extension: Unknown\.blank\]/,
+    "children that show nothing keep the visible marker");
+  assert.match(fallback(true), /data-verso-changed-block-count="1"/, "changed paths are counted once");
   for (const text of ["Internal.name : Nat", "private field : Nat", "internal documentation",
     "field documentation", "Inherited from", "Parent", "stdin", "input &lt;text&gt;", "File: Example.lean"])
     assert.ok(html.includes(text), text);
