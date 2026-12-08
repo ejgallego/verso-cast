@@ -4,7 +4,8 @@ import { createElement, useEffect, useLayoutEffect, useRef, useState } from "rea
 /** The host owns selection.signal: abort it before replacing a selection or
  * stopping its execution owners. Selection is immutable and cursor-independent.
  * This hook owns only the request; its cleanup works without a live Lean runtime.
- * decode(session, reply) returns {ok, value?, error?}; value is opaque Lean data.
+ * decode(session, signal, reply) receives the original selection signal, not the
+ * composed request signal, and returns {ok, value?, error?}; value is opaque Lean data.
  */
 export function usePage(selection, decode) {
   const committed = useRef(null);
@@ -27,11 +28,12 @@ export function usePage(selection, decode) {
       status: { kind: "error", message } }));
     const cleanup = () => { live = false; controller.abort(); };
     try {
-      const signal = AbortSignal.any([selection.signal, controller.signal]);
+      const requestSignal = AbortSignal.any([selection.signal, controller.signal]);
       publish(previous => ({ ...previous, status: { kind: "loading" } }));
       const params = selection.expectedVersion === undefined ? {} :
         { expectedVersion: selection.expectedVersion };
-      const request = selection.session.call("VersoCast.Manual.Preview.Server.document", params, { abortSignal: signal });
+      const request = selection.session.call("VersoCast.Manual.Preview.Server.document", params,
+        { abortSignal: requestSignal });
       Promise.resolve(request).then(reply => {
         if (!current()) return;
         if (reply?.uri !== selection.uri || !Number.isSafeInteger(reply.version) || reply.version < 0 ||
@@ -41,7 +43,7 @@ export function usePage(selection, decode) {
           failed("Preview reply does not match the requested page/version");
           return;
         }
-        const result = decode(selection.session, reply);
+        const result = decode(selection.session, selection.signal, reply);
         // Decoding may call foreign code; invalidation/reentry must still win.
         if (!current()) return;
         if (!result.ok) { failed(`Invalid manual preview: ${result.error}`); return; }

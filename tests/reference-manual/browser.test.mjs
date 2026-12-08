@@ -247,6 +247,8 @@ try {
   assert.equal(await page.evaluate(() => window.manualPreview.referencePreserved), true,
     "the ordinary RPC snapshot reference is retained by identity, not decoded or cloned");
   assert.equal(await page.evaluate(() => window.manualPreview.sessionPreserved), true);
+  assert.equal(await page.evaluate(() => window.manualPreview.signalPreserved), true,
+    "Lean PageInfo retains the exact originating selection signal, not the composed RPC signal");
   const beforeStable = await page.evaluate(() => window.manualPreview.calls);
   await page.evaluate(() => window.manualPreview.renderPublic());
   assert.equal(await page.evaluate(() => window.manualPreview.calls), beforeStable,
@@ -264,16 +266,22 @@ try {
   assert.equal(await page.evaluate(() => window.manualPreview.referencePreserved), true);
   assert.equal(await page.evaluate(() => window.manualPreview.sessionPreserved), true,
     "a newly accepted reference retains its own session, not the previous or a cursor session");
+  assert.equal(await page.evaluate(() => window.manualPreview.signalPreserved), true,
+    "a replacement session's page retains the new selection's signal");
   const beforeEdit = await page.evaluate(() => window.manualPreview.lifecycle.length);
   await page.evaluate(() => window.manualPreview.hold(true));
   await page.evaluate(() => window.manualPreview.edit());
   await page.locator('[data-cast-preview-current="false"]').waitFor();
   await heading(pages.at(-1).title).waitFor();
+  assert.equal(await page.evaluate(() => window.manualPreview.loadedPage.signal.aborted), true,
+    "retained last-good content keeps its now-aborted selection signal");
   assert.deepEqual(await page.evaluate(n => window.manualPreview.lifecycle.slice(n), beforeEdit), ["invalidated"]);
   await page.evaluate(() => { window.manualPreview.hold(false); return window.manualPreview.release(); });
   assert.deepEqual(await page.evaluate(n => window.manualPreview.lifecycle.slice(n), beforeEdit),
     ["invalidated", "committed"], "source edit cancellation invalidates once, before the reply");
   await page.locator('[data-cast-preview-current="true"]').waitFor();
+  assert.equal(await page.evaluate(() => window.manualPreview.signalPreserved), true,
+    "the refreshed page retains the new selection's signal");
   // The generated path constructs Part directly through the public typed call.
   // Keep it separate from the retained widget's controlled RPC lifecycle gate.
   for (const [index, sample] of pages.entries()) {
