@@ -21,12 +21,15 @@ function PageAtUri({ uri, decode, view, debugPanel }) {
   const [refresh, setRefresh] = React.useState(0);
   const [stopped, setStopped] = React.useState(false);
   const [selection, setSelection] = React.useState(null);
+  // When the latest edit was observed, for timing edit → content.
+  const editedAt = React.useRef(undefined);
   const invalidate = () => {
     owner.current?.abort();
     setSelection(null);
   };
   useClientNotificationEffect("textDocument/didChange", event => {
     if (event.textDocument.uri !== uri || event.contentChanges.length === 0) return;
+    editedAt.current = performance.now();
     invalidate();
     setVersion(event.textDocument.version);
     setProcessing(true);
@@ -56,7 +59,9 @@ function PageAtUri({ uri, decode, view, debugPanel }) {
     if (processing || stopped) return;
     const controller = new AbortController();
     owner.current = controller;
-    setSelection(Object.freeze({ session, uri, expectedVersion: version, signal: controller.signal }));
+    const notifiedAt = editedAt.current;
+    editedAt.current = undefined;
+    setSelection(Object.freeze({ session, uri, expectedVersion: version, signal: controller.signal, notifiedAt }));
     return () => { controller.abort(); owner.current = null; };
   }, [session, uri, version, processing, stopped, refresh]);
   return React.createElement(PreviewPanel, { selection, decode, view, debugPanel });

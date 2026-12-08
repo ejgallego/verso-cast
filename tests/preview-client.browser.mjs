@@ -17,6 +17,7 @@ window.checkPreview = async () => {
   const makeSelection = () => {
     const controller = new AbortController();
     return { controller, uri: "file:///Page.lean", expectedVersion: 1, signal: controller.signal,
+      notifiedAt: performance.now(),
       session: { call(method, params, options) {
         check(method === "VersoCast.Manual.Preview.Server.document", "method");
         check(params.expectedVersion === 1, "version expectation");
@@ -62,6 +63,10 @@ window.checkPreview = async () => {
   check(state.lastUpdate?.ok && state.lastUpdate.bytes === 4 &&
     state.lastUpdate.phases.some(phase => phase.key === "decode" && phase.nanos >= 0),
     "accepted update records payload size and browser decode timing");
+  const times = state.lastUpdate.times;
+  check(state.lastUpdate.version === 1 && times.notified === selected.notifiedAt &&
+    times.notified <= times.requested && times.requested <= times.received && times.received <= times.decoded,
+    "accepted update carries the edit time and ordered request/reply/decode readings");
   check(decodedSignal === selected.signal && decodedSignal !== calls[1].signal,
     "decoder receives the original selection signal, not the composed RPC signal");
   const count = calls.length;
