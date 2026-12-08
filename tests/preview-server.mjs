@@ -45,6 +45,9 @@ try {
   assert.equal(first.version, 1);
   assert.equal(typeof first.documentJson, "string");
   assert.ok(Object.hasOwn(first.snapshotRef, "__rpcref"), "native RPC reference, not a stringified handle");
+  assert.deepEqual(first.timing.map(phase => phase.key), ["snapshot-wait", "checked-wait", "evaluate", "encode"],
+    "server reports its four monotonic phase timings");
+  assert.ok(first.timing.every(phase => Number.isInteger(phase.nanos) && phase.nanos >= 0));
   const anchored = await connection.sendRequest("$/lean/rpc/call", {
     textDocument: { uri }, position: { line: 0, character: 0 }, sessionId,
     method: "VersoCast.Manual.Preview.Server.document", params: { expectedVersion: 1 },

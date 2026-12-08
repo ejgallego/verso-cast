@@ -34,8 +34,11 @@ const session = { call(method, params, options) {
   if (method !== "VersoCast.Manual.Preview.Server.document" || params.expectedVersion !== documentVersion)
     throw Error(`unexpected preview request: ${method}`);
   calls++;
+  // Deterministic server phases: call n waits n ms.
+  const timing = [["snapshot-wait", "Elaboration", calls * 1e6], ["checked-wait", "Kernel check", 2e5],
+    ["evaluate", "Evaluate", 3e5], ["encode", "Encode", 4e5]].map(([key, label, nanos]) => ({ key, label, nanos }));
   const result = { uri, version: documentVersion, snapshotRef: Object.freeze({ __rpcref: calls }),
-    documentJson: malformed ? "not JSON" : documents[current], hasErrors: false };
+    documentJson: malformed ? "not JSON" : documents[current], hasErrors: false, timing };
   lastReply = result;
   lastRequestSignal = options.abortSignal;
   // Deliberately ignore abort for held replies: the native selection guard must work.
@@ -59,14 +62,14 @@ let publicSession = session, loadedPage, selection, controller;
 const lifecycle = [];
 // Observe committed state in a test-only layout effect, never a precommit
 // publication callback. Production request and presentation code are unchanged.
-function TestHost({ selection, decode, view, inspect }) {
+function TestHost({ selection, decode, view, debugPanel, inspect }) {
   const state = usePage(selection, decode);
   React.useLayoutEffect(() => {
     if (!state.matchesSelection) return;
     loadedPage = inspect(state.lastGood.value);
     lifecycle.push("committed");
   }, [state.lastGood, state.matchesSelection, inspect]);
-  return React.createElement(PanelView, { bridge: { view }, state });
+  return React.createElement(PanelView, { bridge: { view, debugPanel }, state });
 }
 let uri = "file:///Manual/Intro.lean";
 const render = () => root.render(React.createElement(View,

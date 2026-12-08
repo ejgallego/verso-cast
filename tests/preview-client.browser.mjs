@@ -59,6 +59,9 @@ window.checkPreview = async () => {
   await settle(() => calls[1].resolve(reply(selected)));
   check(state.matchesSelection && state.lastGood.value === "good", "accepted current reply");
   check(!("reply" in state.lastGood), "last-good state does not retain the raw reply");
+  check(state.lastUpdate?.ok && state.lastUpdate.bytes === 4 &&
+    state.lastUpdate.phases.some(phase => phase.key === "decode" && phase.nanos >= 0),
+    "accepted update records payload size and browser decode timing");
   check(decodedSignal === selected.signal && decodedSignal !== calls[1].signal,
     "decoder receives the original selection signal, not the composed RPC signal");
   const count = calls.length;

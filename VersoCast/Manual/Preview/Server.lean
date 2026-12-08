@@ -4,6 +4,7 @@ module
 public meta import VersoManual.Basic
 public meta import Verso.Doc.Name
 public meta import Lean.Server.Rpc.RequestHandling
+public meta import VersoCast.Debug.Types
 
 public meta section
 namespace VersoCast.Manual.Preview.Server
@@ -47,22 +48,21 @@ def requireMatchingVersion (page : Page) : RequestM Unit := do
   unless page.meta.uri == current.meta.uri && page.meta.version == current.meta.version do
     throw .fileChanged
 
-/-- Select and evaluate one final, checked page. Return its
-reported diagnostics as facts, without deciding whether an entry may execute.
-Diagnostic reporting is awaited so hasErrors is complete for this snapshot.
-No frontend restart, traversal, website generation or saved-IR lookup occurs. -/
-def withPage (consume : Page → RequestM α)
+private def withPageTimed (consume : Page → Array VersoCast.Debug.Phase → RequestM α)
     (expectedVersion? : Option Nat := none) :
     RequestM (RequestTask α) := do
   let doc ← RequestM.readDoc
   if let some version := expectedVersion? then
     unless version == doc.meta.version do throw .fileChanged
+  let started ← IO.monoNanosNow
   RequestM.bindWaitFindSnap doc (·.isAtEnd)
     (notFoundX := throw ⟨.invalidParams, "The Manual page has no final snapshot"⟩)
     (x := fun snap => do
+      let elaborated ← IO.monoNanosNow
       RequestM.bindTaskCostly doc.reporter fun _ => do
         let checked : ServerTask Kernel.Environment := snap.env.checked
         RequestM.mapTaskCostly checked fun _ => do
+          let kernelChecked ← IO.monoNanosNow
           checkCancelled
           let errors := (← doc.collectCurrentDiagnostics).any
             (fun diagnostic => diagnostic.severity? == some .error)
@@ -70,16 +70,30 @@ def withPage (consume : Page → RequestM α)
           let part ← match evalDocument snap.env options (Verso.Doc.docName doc.meta.mod) with
             | .ok part => pure part
             | .error message => throw ⟨.invalidParams, message⟩
+          let evaluated ← IO.monoNanosNow
           let page : Page := {
             «meta» := doc.meta
             env := snap.env
             options
             document := part
             hasErrors := errors }
+          let phases : Array VersoCast.Debug.Phase := #[
+            { key := "snapshot-wait", label := "Elaboration", nanos := elaborated - started },
+            { key := "checked-wait", label := "Kernel check", nanos := kernelChecked - elaborated },
+            { key := "evaluate", label := "Evaluate", nanos := evaluated - kernelChecked }]
           requireMatchingVersion page
-          let result ← consume page
+          let result ← consume page phases
           requireMatchingVersion page
           pure result)
+
+/-- Select and evaluate one final, checked page. Return its
+reported diagnostics as facts, without deciding whether an entry may execute.
+Diagnostic reporting is awaited so hasErrors is complete for this snapshot.
+No frontend restart, traversal, website generation or saved-IR lookup occurs. -/
+def withPage (consume : Page → RequestM α)
+    (expectedVersion? : Option Nat := none) :
+    RequestM (RequestTask α) :=
+  withPageTimed (fun page _ => consume page) expectedVersion?
 
 /-- An execution consumer may choose whole-page error-free admission. Preview
 availability is independent: a recovered document can still be displayed. -/
@@ -101,18 +115,25 @@ structure DocumentReply where
   snapshotRef : WithRpcRef Page
   documentJson : String
   hasErrors : Bool
+  timing : Array VersoCast.Debug.Phase := #[]
   deriving RpcEncodable
 
 /-- A complete checked Manual page and a reference for consumer RPCs.
-This initial API deliberately uses Verso's existing JSON schema. -/
+This initial API deliberately uses Verso's existing JSON schema. Five monotonic
+clock reads time the server phases without adding extra traversal. -/
 @[server_rpc_method]
 def document (params : DocumentParams) : RequestM (RequestTask DocumentReply) :=
-  withPage (expectedVersion? := params.expectedVersion?) fun page => do
+  withPageTimed (expectedVersion? := params.expectedVersion?) fun page phases => do
+    let encodeStart ← IO.monoNanosNow
+    let documentJson := (toJson page.document).compress
+    let encodeEnd ← IO.monoNanosNow
+    let timing := phases.push { key := "encode", label := "Encode", nanos := encodeEnd - encodeStart }
     pure {
       uri := page.meta.uri
       version := page.meta.version
       snapshotRef := ← WithRpcRef.mk page
-      documentJson := (toJson page.document).compress
-      hasErrors := page.hasErrors }
+      documentJson
+      hasErrors := page.hasErrors
+      timing }
 
 end VersoCast.Manual.Preview.Server

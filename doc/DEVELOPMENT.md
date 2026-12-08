@@ -76,6 +76,7 @@ Each named test below runs with `npm run <name>`.
 | `test:identity`, `test:navigation` | Retained state, focus addresses and change markers |
 | `test:widget`, `test:showcase` | Component state, callbacks, retained DOM and disposal |
 | `test:math`, `test:manual`, `test:blog`, `test:slides` | Math and genre adapters |
+| `test:debug` | Debug timing panel: history, scales, markup and Chromium scale changes |
 | `test:reference-setup` | Reference-manual patching, edit-protection preflight and idempotent recovery |
 | `test:preview-server` | Actual Lean LSP/RPC references, version guards, same-version worker restart and error admission |
 | `test:preview-client` | Native React StrictMode, decoder replacement, stale replies, batched editor progress and cleanup |
@@ -220,8 +221,11 @@ syntax-kind labels and TODO notes. It is a raw-document preview: references,
 citations and generated license/index data can remain visible fallbacks.
 Math is source-only and hover information is not interactive. Browser tests
 stage the sample images; VS Code asset-URL mapping is not implemented.
-Debug enables inspection metadata, not timings. Neither decoding path is a
-renderer performance baseline.
+Debug enables inspection metadata and the timing panel. The server endpoint times its
+phases (waiting for elaboration and the kernel check, evaluation and encoding) with
+monotonic clock reads, `usePage` times client decoding with `performance.now()`, and
+the preview keeps the last six updates whether or not Debug is shown. React render/commit
+time is excluded from the live panel.
 
 Fixtures and the Lake patch live in [tests/reference-manual](../tests/reference-manual).
 Changes to captured renderer bodies must invalidate the widget package; its

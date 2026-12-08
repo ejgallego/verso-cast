@@ -7,9 +7,23 @@ import { createElement, useEffect, useLayoutEffect, useRef, useState } from "rea
  * decode(session, signal, reply) receives the original selection signal, not the
  * composed request signal, and returns {ok, value?, error?}; value is opaque Lean data.
  */
+let nextUpdateId = 0;
+
+function serverTiming(reply) {
+  if (!Array.isArray(reply?.timing)) return [];
+  return reply.timing.filter(phase => phase && typeof phase.key === "string" &&
+    typeof phase.label === "string" && Number.isFinite(phase.nanos) && phase.nanos >= 0)
+    .map(phase => ({ key: phase.key, label: phase.label, nanos: Math.round(phase.nanos) }));
+}
+
+function utf8Bytes(text) {
+  return new Blob([text]).size;
+}
+
 export function usePage(selection, decode) {
   const committed = useRef(null);
-  const [state, setState] = useState({ selection: null, decode: null, lastGood: null, status: { kind: "idle" } });
+  const [state, setState] = useState({ selection: null, decode: null, lastGood: null,
+    lastUpdate: null, status: { kind: "idle" } });
   useLayoutEffect(() => {
     committed.current = { selection, decode };
     return () => { committed.current = null; };
@@ -25,7 +39,8 @@ export function usePage(selection, decode) {
       if (!current()) return;
       setState(previous => current() ? { ...update(previous), selection, decode } : previous);
     };
-    const failed = message => publish(previous => ({ ...previous,
+    const failed = (message, kind = "failed") => publish(previous => ({ ...previous,
+      lastUpdate: { id: ++nextUpdateId, ok: false, kind, phases: [] },
       status: { kind: "error", message } }));
     const cleanup = () => { live = false; controller.abort(); };
     try {
@@ -41,14 +56,19 @@ export function usePage(selection, decode) {
             typeof reply.documentJson !== "string" || typeof reply.hasErrors !== "boolean" ||
             !reply.snapshotRef || typeof reply.snapshotRef !== "object" ||
             (selection.expectedVersion !== undefined && reply.version !== selection.expectedVersion)) {
-          failed("Preview reply does not match the requested page/version");
+          failed("Preview reply does not match the requested page/version", "invalid");
           return;
         }
+        const decodeStart = performance.now();
         const result = decode(selection.session, selection.signal, reply);
+        const decodeMs = Math.max(0, performance.now() - decodeStart);
         // Decoding may call foreign code; invalidation/reentry must still win.
         if (!current()) return;
-        if (!result.ok) { failed(`Invalid manual preview: ${result.error}`); return; }
-        publish(() => ({ lastGood: { selection, value: result.value }, status: { kind: "ready" } }));
+        if (!result.ok) { failed(`Invalid manual preview: ${result.error}`, "invalid"); return; }
+        const phases = [...serverTiming(reply),
+          { key: "decode", label: "Decode", nanos: Math.round(decodeMs * 1e6) }];
+        const lastUpdate = { id: ++nextUpdateId, ok: true, bytes: utf8Bytes(reply.documentJson), phases };
+        publish(() => ({ lastGood: { selection, value: result.value }, lastUpdate, status: { kind: "ready" } }));
       }, error => {
         const message = error?.code === -32602 && typeof error.message === "string" ? error.message.trim() : "";
         failed(message || "Could not load this page. Showing the last successful preview, if any.");
@@ -71,7 +91,7 @@ export function usePage(selection, decode) {
   const matchesSelection = !!selection && !selection.signal.aborted && matchesRequest &&
     state.lastGood?.selection === selection && state.status.kind === "ready";
   const status = !selection ? { kind: "idle" } : !matchesRequest ? { kind: "loading" } : state.status;
-  return { lastGood: state.lastGood, status, matchesSelection };
+  return { lastGood: state.lastGood, lastUpdate: state.lastUpdate, status, matchesSelection };
 }
 
 /** Opaque Lean data is forwarded unchanged; native React owns its reachability. */
