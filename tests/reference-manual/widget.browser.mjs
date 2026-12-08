@@ -59,10 +59,23 @@ export async function checkEditorOwner() {
     check(current(), "edited page accepted");
     await act(() => peer.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [] }));
     check(current() && calls.length === 4, "empty edits ignored like Lean's worker");
-    await act(() => peer.notify("stopped"));
+    // VS Code republishes "not stopped" as an undefined reason, edits included.
+    await act(() => { peer.notify("stopped", undefined); peer.notify("stopped", null); });
+    check(current() && !calls.at(-1).signal.aborted && calls.length === 4,
+      "running-server notifications neither abort nor refetch");
+    await act(() => {
+      version++;
+      peer.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{ text: "again" }] });
+      peer.notify("stopped", undefined);
+      progress([{}]); progress([]);
+    });
+    check(calls.length === 5, "an edit amid running-server notifications still refreshes");
+    await act(() => calls.at(-1).resolve());
+    check(current(), "that edit is accepted");
+    await act(() => peer.notify("stopped", { message: "Lean server has stopped.", reason: "test" }));
     check(calls.at(-1).signal.aborted && !current(), "server stop aborts immediately");
     await act(() => peer.notify("restarted"));
-    check(calls.length === 5, "server restart creates a fresh selection");
+    check(calls.length === 6, "server restart creates a fresh selection");
     await act(() => calls.at(-1).resolve());
     check(current(), "restarted page accepted");
   } finally { await act(() => root.unmount()); }
