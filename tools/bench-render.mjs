@@ -3,7 +3,8 @@
 //   npm run bench:render -- [--runs 15] [--warmup 3] [--profile out.cpuprofile]
 //
 // Times the compiled widget's code, the same Wasm and React used by the infoview
-// preview, in separately timed calls: decoding the page JSON in Lean; the typed
+// preview, in separately timed calls: decoding the page JSON in Lean; the
+// RpcJson alternative (see toRpcJson); the typed
 // alternative, JavaScript parsing of the generated writer's output converted by
 // VIR's compiler-emitted codec through `callWith`; building the React element
 // tree in Lean from the held page; and React server rendering. A scaling series repeats one
@@ -45,6 +46,24 @@ const documents = await Promise.all(pages.map(async page => ({ ...page,
 const { runtime, identity } = await openTestRuntime("+CastManualPreview:vir", { cwd: manual });
 const time = action => { const start = performance.now(); const result = action(); return [performance.now() - start, result]; };
 const jsonSafe = { argumentRepresentation: "json-safe-v1" };
+// VIR's former RpcJson ABI: a parsed JSON value as tagged constructors, which
+// VIR's object codec materializes directly. One-field constructors use `value`,
+// several-field ones `fields`. JSON numbers are mantissa/10^exponent.
+function toRpcJson(value) {
+  if (value === null) return { kind: "null" };
+  if (typeof value === "boolean") return { kind: "bool", value };
+  if (typeof value === "string") return { kind: "string", value };
+  if (typeof value === "number") {
+    const [digits, power = "0"] = String(value).split("e");
+    const [whole, fraction = ""] = digits.split(".");
+    let exponent = fraction.length - Number(power), mantissa = BigInt(whole + fraction);
+    if (exponent < 0) { mantissa *= 10n ** BigInt(-exponent); exponent = 0; }
+    return { kind: "number", fields: { mantissa, exponent: BigInt(exponent) } };
+  }
+  if (Array.isArray(value)) return { kind: "array", value: value.map(toRpcJson) };
+  const keys = Object.keys(value);
+  return { kind: "object", fields: { keys, values: keys.map(key => toRpcJson(value[key])) } };
+}
 function measure(json, typed) {
   const [decode, held] = time(() => runtime.call("CastManualPreview.decodeHeld", json));
   // The generated codec path: the same page from the generated writer, parsed
@@ -53,7 +72,12 @@ function measure(json, typed) {
   const [render, tree] = time(() => runtime.call("CastManualPreview.renderHeld", held));
   if (tree === null) throw Error("benchmark page failed to decode");
   const [ssr] = time(() => renderToStaticMarkup(tree));
-  return { decode, typed: typedDecode, render, ssr };
+  // The infoview has already parsed the RPC reply natively; time only the
+  // shell's conversion and VIR's codec, then the ordinary FromJson in Lean.
+  const parsed = JSON.parse(json);
+  const [rpcjson, rpcHeld] = time(() => runtime.call("CastManualPreview.decodeRpcJsonHeld", toRpcJson(parsed)));
+  if (runtime.call("CastManualPreview.renderHeld", rpcHeld) === null) throw Error("RpcJson path failed to decode");
+  return { decode, rpcjson, typed: typedDecode, render, ssr };
 }
 const quantile = (sorted, q) => {
   const index = (sorted.length - 1) * q, low = Math.floor(index);
@@ -63,7 +87,7 @@ const summarize = samples => {
   const sorted = [...samples].sort((a, b) => a - b);
   return { median: quantile(sorted, 0.5), p25: quantile(sorted, 0.25), p75: quantile(sorted, 0.75), min: sorted[0] };
 };
-const phases = ["decode", "typed", "render", "ssr"];
+const phases = ["decode", "rpcjson", "typed", "render", "ssr"];
 
 // One page's content repeated k times: same blocks, growing size.
 const base = documents.reduce((a, b) => (a.json.length >= b.json.length ? a : b));
