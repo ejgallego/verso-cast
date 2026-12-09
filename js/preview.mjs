@@ -119,10 +119,10 @@ export function usePage(selection, decode) {
 export function renderPage(bridge, state, { debug = false, cursor = null, highlightChanges = false } = {}) {
   if (!state.lastGood) return null;
   const data = state.lastGood.value;
-  const position = n => Number.isSafeInteger(n) && n >= 0 ? n : -1;
+  // The view treats a missing `previous` or cursor as none.
   return createElement(bridge.view, {
-    data, previous: highlightChanges && state.previousGood ? state.previousGood.value : data,
+    data, previous: highlightChanges ? state.previousGood?.value : undefined,
     matchesSelection: state.matchesSelection, debug,
-    cursorLine: position(cursor?.line), cursorCharacter: position(cursor?.character),
+    cursorLine: cursor?.line, cursorCharacter: cursor?.character,
   });
 }

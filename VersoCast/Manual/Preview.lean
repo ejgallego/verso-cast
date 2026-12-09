@@ -42,9 +42,10 @@ structure Config where
 /-- Native React composes these with the public usePage/renderPage helpers.
 decode reports malformed fields or document data; unexpected runtime failures propagate.
 view expects the props renderPage supplies: data; previous, an earlier snapshot
-of the same runtime to mark changes against (data itself for none);
-matchesSelection; debug; and cursorLine and cursorCharacter, an LSP position
-to follow (-1 for none). -/
+of the same runtime to mark changes against (omitted, null or data itself for
+none); matchesSelection and debug, booleans that default to false; and
+cursorLine and cursorCharacter, an LSP position to follow (none unless both
+are non-negative safe integers). -/
 structure Bridge where
   decode : Js.Function3 Infoview.RpcSession Browser.AbortSignal Js.Object Js.Object
   view : FunctionComponent (Props.WithData Snapshot)
@@ -68,10 +69,10 @@ private def changedPaths (previous current : Snapshot) : Array String :=
       previous.document current.document {}
   else #[]
 
+/-- An omitted or null JavaScript value, tested through VIR's checked wrappers. -/
 private def missing (value : Js.Any) : RuntimeM Bool := do
-  if Js.Nullable.isNull (JsHandleView.unsafeCast value : Js.Nullable Js.Any) then
-    return true
-  Js.UndefinedOr.isUndefined (JsHandleView.unsafeCast value : Js.UndefinedOr Js.Any)
+  if Js.Nullable.isNull (Js.Nullable.ofJs value) then return true
+  Js.UndefinedOr.isUndefined (Js.UndefinedOr.ofJs value)
 
 /-- `renderPage` supplies `previous` as another decoded snapshot of this runtime,
 like `data`; JavaScript props are untyped, so this restates their type. -/
