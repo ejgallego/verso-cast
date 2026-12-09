@@ -136,18 +136,25 @@ try {
   assert.equal(await page.evaluate(() => window.manualPreview.calls), callsBeforeDebug, "debug changes do not request the document again");
   // Timings were kept while Debug was off: the panel shows them without a request.
   const timing = page.locator("[data-verso-debug-panel]");
-  const bar = timing.locator('[role="img"]');
+  const bar = timing.locator('[data-verso-total-nanos]');
   assert.equal(await bar.count(), 1, "one bar: the last completed update");
+  assert.equal(await page.locator('[data-cast-preview-shell] [data-verso-debug-panel]').count(), 1,
+    "the timing is pinned with the controls");
   assert.match(await timing.textContent(), /Last edit · v\d+/);
   assert.equal(await bar.locator('[data-verso-phase="snapshot-wait"]').getAttribute("data-verso-nanos"),
     String(callsBeforeDebug * 1e6), "the latest update, with the server's phases");
-  assert.match(await timing.textContent(), /payload \d+\.\d kB/);
+  const headline = timing.locator("[data-verso-debug-headline]");
+  assert.match(await headline.textContent(), / · \d+\.\d kB$/, "the payload sits beside the total");
+  assert.match(await headline.locator("span").last().getAttribute("title"), /^payload \d+\.\d kB$/);
+  assert.match(await headline.locator("span").first().getAttribute("title"), /Keystroke-to-notification/,
+    "the span's explanation is on hover");
+  await timing.locator("summary").click();
   await timing.locator("select").selectOption("1");
   // A reply that takes its reported server time partitions edit → commit fully.
   await page.evaluate(() => window.manualPreview.timed(true));
   await page.evaluate(() => window.manualPreview.edit());
   await page.waitForFunction(count => window.manualPreview.calls === count + 1, callsBeforeDebug);
-  await page.waitForFunction(expected => document.querySelector('[data-verso-debug-panel] [role="img"] [data-verso-phase="snapshot-wait"]')
+  await page.waitForFunction(expected => document.querySelector('[data-verso-debug-panel] [data-verso-total-nanos] [data-verso-phase="snapshot-wait"]')
     ?.getAttribute("data-verso-nanos") === expected && document.querySelector('[data-verso-phase="render"]'),
     String((callsBeforeDebug + 1) * 1e6));
   await page.evaluate(() => window.manualPreview.timed(false));
@@ -160,8 +167,17 @@ try {
   const sum = phases.reduce((acc, [, nanos]) => acc + nanos, 0);
   assert.ok(Math.abs(total - sum) <= 4, `phases partition the measured span (${sum} vs ${total} ns)`);
   assert.ok(total >= (callsBeforeDebug + 1) * 1e6 + 9e5, "the span covers the server time");
-  assert.match(await timing.textContent(), /edit → content committed/);
+  assert.match(await timing.textContent(), /edit → commit/);
   assert.equal(await timing.getAttribute("data-verso-scale"), "1", "the chosen scale survives new updates");
+  assert.ok(await timing.locator("[data-verso-trend] [data-verso-sample-nanos]").count() >= 2,
+    "the summary row shows the trend of recent updates");
+  assert.equal(await timing.locator("details").evaluate(node => node.open), true, "details stay open across updates");
+  // Pinned: the timing stays in view while the document scrolls beneath it.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const pinned = await timing.evaluate(node => node.getBoundingClientRect());
+  assert.ok(pinned.top >= 0 && pinned.bottom <= await page.evaluate(() => window.innerHeight),
+    "the timing stays in the viewport");
+  await page.evaluate(() => window.scrollTo(0, 0));
   assert.equal(await example.evaluate(node => node === window.retainedExample && node.open), true,
     "a timed update still preserves document state");
   await debug.uncheck();

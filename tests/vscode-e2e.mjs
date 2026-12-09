@@ -113,8 +113,8 @@ try {
   assert.ok(context, "the preview mounts in the infoview");
   log(`preview mounted for ${pagePath}`);
   const state = () => preview.eval(`(() => {
-    const panel = document.querySelector('[data-verso-debug-panel]'), bar = panel?.querySelector('[role=img]');
-    const headline = panel?.querySelector('div > div > span')?.textContent ?? '';
+    const panel = document.querySelector('[data-verso-debug-panel]'), bar = panel?.querySelector('[data-verso-total-nanos]');
+    const headline = panel?.querySelector('[data-verso-debug-headline] span')?.textContent ?? '';
     return { status: document.querySelector('[data-cast-preview-shell] [role=status]')?.textContent ?? '',
       text: document.querySelector('article')?.innerText ?? '', headline,
       focus: document.querySelector('article .vir-verso-block-focused')?.getAttribute('data-verso-block') ?? '',
@@ -171,7 +171,7 @@ try {
     sample = await settle(word, version);
     const observed = performance.now() - started;
     log(`${word}: visible after ${observed.toFixed(0)} ms; ${describe(sample)}`);
-    assert.match(sample.headline, /Last edit · v\d+ · edit → content committed/);
+    assert.match(sample.headline, /Last edit · v\d+ · edit → commit/);
     assert.ok(partitions(sample), `${word}: phases partition the total`);
     assert.ok(sample.total / 1e6 <= observed + 100, `${word}: the measured total is bounded by the observed time`);
     assert.ok(sample.phases.find(([key]) => key === "lean")?.[1] > 0, `${word}: Lean processing is measured`);

@@ -10,8 +10,6 @@ const headerStyle = { display: "grid", gap: ".25em", position: "sticky",
 const controlsStyle = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: ".25em 1em" };
 const statusStyle = { margin: 0, minWidth: 0, height: "1.4em", lineHeight: "1.4em",
   whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
-const noteStyle = { margin: "6px 0 0", fontSize: "0.85em",
-  color: "var(--vscode-descriptionForeground, light-dark(#57606a, #9198a1))" };
 
 function kilobytes(bytes) {
   const tenths = Math.floor((bytes + 50) / 100);
@@ -22,7 +20,7 @@ const nanos = ms => Math.round(ms * 1e6);
 
 /** Partition one update from its start (the edit notification, else the request)
  * to the commit that showed it, as consecutive phases. The total is measured on
- * its own; an inconsistent sample falls back to the server phases. */
+ * its own; an inconsistent sample falls back to the server phases, with a warning. */
 export function measure(update, committed, first) {
   const { notified, requested, received, decoded } = update.times ?? {};
   const server = update.phases.filter(phase => phase.key !== "decode");
@@ -32,25 +30,28 @@ export function measure(update, committed, first) {
   const ordered = [start, requested, received, decoded, committed].every(Number.isFinite) &&
     start <= requested && requested <= received && received <= decoded && decoded <= committed;
   if (!ordered || serverNanos > nanos(received - requested))
-    return { measurement: { label, span: "server phases only", phases: server },
-      note: "The browser readings were inconsistent with the server's; showing the server phases." };
+    return { measurement: { label, span: "server only", phases: server },
+      warning: "Browser readings were inconsistent with the server's; showing the server phases." };
   const phases = [
-    ...(notified !== undefined ? [{ key: "lean", label: "Lean processing", nanos: nanos(requested - notified) }] : []),
+    ...(notified !== undefined ? [{ key: "lean", label: "Lean", nanos: nanos(requested - notified) }] : []),
     ...server,
-    { key: "transport", label: "Transport", nanos: nanos(received - requested) - serverNanos },
+    { key: "transport", label: "Transfer", nanos: nanos(received - requested) - serverNanos },
     { key: "decode", label: "Decode", nanos: nanos(decoded - received) },
-    { key: "render", label: "Render / commit", nanos: nanos(committed - decoded) }];
+    { key: "render", label: "Render", nanos: nanos(committed - decoded) }];
   return {
-    measurement: { label, span: notified !== undefined ? "edit → content committed" : "request → content committed",
-      phases, total: nanos(committed - start) },
-    note: notified !== undefined
-      ? "Lean processing runs from the edit notification until Lean reports the file processed and the page is requested: elaboration, the kernel check and progress reporting. Keystroke-to-notification and paint are not measured."
-      : "Earlier elaboration is not measured; the request waits for nothing that Lean already finished." };
+    measurement: { label, span: notified !== undefined ? "edit → commit" : "request → commit",
+      phases, total: nanos(committed - start),
+      about: notified !== undefined
+        ? "From the edit notification to the React commit that shows the page. Lean runs until Lean reports the file processed and the page is requested: elaboration, the kernel check and progress reporting. Keystroke-to-notification and paint are not measured."
+        : "From the request to the React commit that shows the page. Earlier elaboration is not measured; the request waits for nothing that Lean already finished." } };
 }
+
+// Updates shown in the trend strip.
+const trendLength = 30;
 
 // The timing outlives the page render: recording it must not re-render the document.
 function createTimingStore() {
-  let value = { measurement: null, details: [], notes: [] };
+  let value = { measurement: null, details: [], notes: [], history: [] };
   const listeners = new Set();
   return {
     get: () => value,
@@ -64,7 +65,7 @@ function TimingPanel({ store, debugPanel }) {
   return debugPanel ? React.createElement(debugPanel, { reportJson: JSON.stringify(report) }) : null;
 }
 
-const toggle = (label, checked, set) => React.createElement("label", { style: { whiteSpace: "nowrap" } },
+const toggle = (label, checked, set, title) => React.createElement("label", { style: { whiteSpace: "nowrap" }, title },
   React.createElement("input", { type: "checkbox", checked, onChange: event => set(event.target.checked) }), ` ${label}`);
 
 /** The cursor to follow. While the displayed page is current it is the editor's;
@@ -114,8 +115,10 @@ export function PanelView({ bridge, state, position }) {
         ["last update", update.kind || "failed"]] });
       return;
     }
-    const { measurement, note } = measure(update, performance.now(), recorded.current.completed++ === 0);
-    store.set({ measurement, details: [["payload", kilobytes(update.bytes)]], notes: [note] });
+    const { measurement, warning } = measure(update, performance.now(), recorded.current.completed++ === 0);
+    const total = measurement.total ?? measurement.phases.reduce((sum, phase) => sum + phase.nanos, 0);
+    store.set({ measurement, details: [["payload", kilobytes(update.bytes)]], notes: warning ? [warning] : [],
+      history: [...previous.history, { label: measurement.label, total }].slice(-trendLength) });
   }, [state.lastUpdate, store]);
   const message = state.status.kind === "loading" ? "Loading page…" :
     state.status.kind === "error" ? state.status.message :
@@ -123,17 +126,15 @@ export function PanelView({ bridge, state, position }) {
   return React.createElement("section", { ref: section, "data-cast-preview": true,
     "data-cast-preview-current": state.matchesSelection },
     React.createElement("style", null, followStyle),
+    // Debug stays pinned with the controls, so the document scrolls beneath it.
     React.createElement("header", { ref: header, "data-cast-preview-shell": true, style: headerStyle },
       React.createElement("div", { style: controlsStyle },
-        toggle("Debug", debug, setDebug),
-        toggle("Follow cursor", followCursor, setFollowCursor)),
-      React.createElement("p", { role: "status", title: message, style: statusStyle }, message)),
-    debug && React.createElement("div", { "data-cast-debug": true },
-      React.createElement("div", { style: controlsStyle },
-        toggle("Highlight changes", highlightChanges, setHighlightChanges)),
-      React.createElement("p", { style: noteStyle },
-        "Whole checked page · raw document · no website traversal"),
-      React.createElement(TimingPanel, { store, debugPanel: bridge.debugPanel })),
+        toggle("Debug", debug, setDebug, "Timing of the whole checked page, decoded from the raw document without website traversal"),
+        toggle("Follow cursor", followCursor, setFollowCursor),
+        debug && toggle("Highlight changes", highlightChanges, setHighlightChanges)),
+      React.createElement("p", { role: "status", title: message, style: statusStyle }, message),
+      debug && React.createElement("div", { "data-cast-debug": true },
+        React.createElement(TimingPanel, { store, debugPanel: bridge.debugPanel }))),
     renderPage(bridge, state, { debug, cursor: followCursor ? cursor : null,
       highlightChanges: debug && highlightChanges }));
 }
