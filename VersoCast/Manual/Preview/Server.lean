@@ -81,8 +81,8 @@ private def withPageTimed (consume : Page → Array VersoCast.Debug.Phase → Re
           -- Waits inside this request, not elaboration time: a host that asks
           -- after Lean reports the file processed sees them near zero.
           let phases : Array VersoCast.Debug.Phase := #[
-            { key := "snapshot-wait", label := "Snapshot wait", nanos := elaborated - started },
-            { key := "checked-wait", label := "Check wait", nanos := kernelChecked - elaborated },
+            { key := "snapshot-wait", label := "Snapshot", nanos := elaborated - started },
+            { key := "checked-wait", label := "Check", nanos := kernelChecked - elaborated },
             { key := "evaluate", label := "Evaluate", nanos := evaluated - kernelChecked }]
           requireMatchingVersion page
           let result ← consume page phases

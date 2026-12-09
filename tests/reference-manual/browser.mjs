@@ -38,7 +38,7 @@ const session = { call(method, params, options) {
     throw Error(`unexpected preview request: ${method}`);
   calls++;
   // Deterministic server phases: call n waits n ms.
-  const timing = [["snapshot-wait", "Snapshot wait", calls * 1e6], ["checked-wait", "Check wait", 2e5],
+  const timing = [["snapshot-wait", "Snapshot", calls * 1e6], ["checked-wait", "Check", 2e5],
     ["evaluate", "Evaluate", 3e5], ["encode", "Encode", 4e5]].map(([key, label, nanos]) => ({ key, label, nanos }));
   const result = { uri, version: documentVersion, snapshotRef: Object.freeze({ __rpcref: calls }),
     documentJson: malformed ? "not JSON" : documents[current], sourceMapJson, hasErrors: false, timing };

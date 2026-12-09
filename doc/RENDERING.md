@@ -438,12 +438,17 @@ markers and visible fallbacks remain available; debug adds identity labels,
 generated path tooltips, inline fallback names and root inspection summaries. It does not change keys
 or run an extra tree traversal. Client-owned tooltips remain under client control.
 
-`VersoCast.Debug.Panel` displays a preview's timing: the last completed update
-as one bar of consecutive phases, with each value in the legend. A preview
-supplies a `Debug.Report` whose `Measurement` names what was measured and the
-span it covers, lists named `Phase` durations and may carry the span's total
-measured on its own; a measurement without phases is shown as unavailable rather
-than zero. The automatic scale fits the bar to the smallest 1–2–5 range that
+`VersoCast.Debug.Panel` displays a preview's timing, compactly enough to pin
+above the document: a headline, the last completed update as one bar of
+consecutive phases, and a collapsed row whose summary is a strip of recent
+totals with their median and range; expanding it lists each phase's value and
+the scale. A preview supplies a `Debug.Report` whose `Measurement` names what was
+measured and the span it covers, lists named `Phase` durations, may carry the
+span's total measured on its own, and explains the span in `about`, shown on
+hover; a measurement without phases is shown as unavailable rather than zero.
+The report's `details` values sit beside the total (their keys on hover), its
+`notes` are warnings that stay visible, and `history` holds recent totals for
+the strip. The automatic scale fits the bar to the smallest 1–2–5 range that
 holds it, in ten ticks; a fixed scale (1–1000 ms per tick) keeps widths
 comparable across updates, and long bars scroll. The panel measures nothing itself.
 

@@ -13,18 +13,21 @@ private def ms (value : Nat) : Nat := value * 1000000
 /-- One edit: 130 ms of phases inside a 131 ms span measured on its own. -/
 def report : Report where
   measurement? := some {
-    label := "Last edit · v3", span := "edit → content committed", total? := some (ms 131),
+    label := "Last edit · v3", span := "edit → commit", total? := some (ms 131),
+    about := "Keystroke-to-notification and paint are not measured.",
     phases := #[
-      { key := "lean", label := "Lean processing", nanos := ms 120 },
-      { key := "snapshot-wait", label := "Snapshot wait", nanos := 300000 },
-      { key := "checked-wait", label := "Check wait", nanos := 200000 },
+      { key := "lean", label := "Lean", nanos := ms 120 },
+      { key := "snapshot-wait", label := "Snapshot", nanos := 300000 },
+      { key := "checked-wait", label := "Check", nanos := 200000 },
       { key := "evaluate", label := "Evaluate", nanos := 1200000 },
       { key := "encode", label := "Encode", nanos := 800000 },
-      { key := "transport", label := "Transport", nanos := ms 2 },
+      { key := "transport", label := "Transfer", nanos := ms 2 },
       { key := "decode", label := "Decode", nanos := ms 3 },
-      { key := "render", label := "Render / commit", nanos := 2500000 }] }
+      { key := "render", label := "Render", nanos := 2500000 }] }
   details := #[("payload", "12.0 kB")]
-  notes := #["Keystroke-to-notification and paint are not measured."]
+  notes := #["Browser readings were inconsistent."]
+  history := #[{ label := "Initial preview · v1", total := ms 50 },
+    { label := "Last edit · v2", total := ms 200 }, { label := "Last edit · v3", total := ms 131 }]
 
 private def mount (report : Report) : RuntimeM (FunctionComponent Props) := do
   let panel ← Panel

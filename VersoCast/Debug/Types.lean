@@ -38,19 +38,39 @@ structure Measurement where
   phases : Array Phase := #[]
   /-- The span measured on its own clock; the phases' sum when absent. -/
   total? : Option Nat := none
+  /-- What the span covers and leaves out, shown on hover. -/
+  about : String := ""
   deriving Lean.ToJson, Lean.FromJson, Inhabited
 
 def Measurement.total (measurement : Measurement) : Nat :=
   measurement.total?.getD (measurement.phases.foldl (· + ·.nanos) 0)
 
+/-- An earlier update's total, for the trend strip. -/
+structure Sample where
+  /-- What was measured, e.g. `Last edit · v14`. -/
+  label : String
+  total : Nat
+  deriving Lean.ToJson, Lean.FromJson, Inhabited
+
 /-- What the panel displays: the last completed update, plus context. -/
 structure Report where
   measurement? : Option Measurement := none
-  /-- Short facts, such as the update's payload size. -/
+  /-- Short facts, such as the update's payload size: values beside the total,
+  keys on hover. -/
   details : Array (String × String) := #[]
-  /-- What the measurement does not cover. -/
+  /-- Warnings about the measurement, always shown. Explanations belong in
+  `Measurement.about`. -/
   notes : Array String := #[]
+  /-- Recent updates, oldest first, including the last one. -/
+  history : Array Sample := #[]
   deriving Lean.ToJson, Lean.FromJson, Inhabited
+
+/-- The median, minimum and maximum totals, when there are any. -/
+def trendStats (history : Array Sample) : Option (Nat × Nat × Nat) := do
+  let sorted := (history.map (·.total)).qsort (· < ·)
+  let lowest ← sorted[0]?
+  let highest ← sorted.back?
+  return (sorted[sorted.size / 2]!, lowest, highest)
 
 /-- Milliseconds with one decimal, e.g. `12.3 ms`; seconds with two from 1 s. -/
 def formatMs (nanos : Nat) : String :=
