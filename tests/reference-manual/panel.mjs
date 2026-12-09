@@ -67,35 +67,40 @@ function TimingPanel({ store, debugPanel }) {
 const toggle = (label, checked, set) => React.createElement("label", { style: { whiteSpace: "nowrap" } },
   React.createElement("input", { type: "checkbox", checked, onChange: event => set(event.target.checked) }), ` ${label}`);
 
-/** The render path at the cursor in the displayed page, or null. A stale page
- * (an edit in flight) keeps the last answer instead of querying with a cursor
- * from a newer version. */
-function useFocus(page, current, position, enabled) {
-  const [focus, setFocus] = React.useState(null);
+/** The cursor to follow. While the displayed page is current it is the editor's;
+ * during an edit it stays where it was, since newer positions address a version
+ * the page does not show. Held in state with React's adjust-during-render pattern. */
+function useFollowedCursor(position, current) {
+  const [held, setHeld] = React.useState(null);
   const line = position?.line, character = position?.character;
-  React.useEffect(() => {
-    if (!enabled) { setFocus(null); return; }
-    if (!page?.snapshotRef || !current || !Number.isInteger(line)) return;
-    const controller = new AbortController();
-    Promise.resolve(page.selection.session.call("VersoCast.Manual.Preview.Server.focus",
-      { snapshotRef: page.snapshotRef, position: { line, character } }, { abortSignal: controller.signal }))
-      .then(path => { if (!controller.signal.aborted) setFocus(typeof path === "string" ? path : null); },
-        () => {});
-    return () => controller.abort();
-  }, [enabled, page, current, line, character]);
-  return enabled ? focus : null;
+  if (current && Number.isInteger(line) && Number.isInteger(character) &&
+      (held?.line !== line || held?.character !== character)) {
+    const cursor = { line, character };
+    setHeld(cursor);
+    return cursor;
+  }
+  return held;
 }
+
+// Followed blocks scroll clear of the sticky header, whose height the panel measures.
+const followStyle = `[data-cast-preview] .vir-verso-block-focused {
+  scroll-margin-top: calc(var(--cast-shell-height, 0px) + .5em); scroll-margin-bottom: .5em; }`;
 
 export function PanelView({ bridge, state, position }) {
   const [debug, setDebug] = React.useState(false);
   const [followCursor, setFollowCursor] = React.useState(true);
   const [highlightChanges, setHighlightChanges] = React.useState(false);
-  const focus = useFocus(state.lastGood, state.matchesSelection, position, followCursor);
-  const section = React.useRef(null);
-  // Bring the block at the cursor into view when it changes, without moving focus.
+  const cursor = useFollowedCursor(position, state.matchesSelection);
+  const section = React.useRef(null), header = React.useRef(null), followed = React.useRef(null);
+  // After each commit, bring a newly outlined block into view without moving focus.
   React.useEffect(() => {
-    if (focus) section.current?.querySelector(".vir-verso-block-focused")?.scrollIntoView({ block: "nearest" });
-  }, [focus]);
+    const node = section.current?.querySelector("article .vir-verso-block-focused") ?? null;
+    if (node === followed.current) return;
+    followed.current = node;
+    if (!node) return;
+    section.current.style.setProperty("--cast-shell-height", `${header.current?.offsetHeight ?? 0}px`);
+    node.scrollIntoView({ block: "nearest" });
+  });
   const [store] = React.useState(createTimingStore);
   const recorded = React.useRef({ lastId: null, completed: 0 });
   // Runs after the commit that shows this update's page: the measurement's end.
@@ -115,19 +120,22 @@ export function PanelView({ bridge, state, position }) {
   const message = state.status.kind === "loading" ? "Loading page…" :
     state.status.kind === "error" ? state.status.message :
     state.status.kind === "idle" ? "Waiting for a page…" : "";
-  return React.createElement("section", { ref: section, "data-cast-preview-current": state.matchesSelection,
-    "data-cast-focus": focus ?? "" },
-    React.createElement("header", { "data-cast-preview-shell": true, style: headerStyle },
+  return React.createElement("section", { ref: section, "data-cast-preview": true,
+    "data-cast-preview-current": state.matchesSelection },
+    React.createElement("style", null, followStyle),
+    React.createElement("header", { ref: header, "data-cast-preview-shell": true, style: headerStyle },
       React.createElement("div", { style: controlsStyle },
         toggle("Debug", debug, setDebug),
-        toggle("Follow cursor", followCursor, setFollowCursor),
-        toggle("Highlight changes", highlightChanges, setHighlightChanges)),
+        toggle("Follow cursor", followCursor, setFollowCursor)),
       React.createElement("p", { role: "status", title: message, style: statusStyle }, message)),
     debug && React.createElement("div", { "data-cast-debug": true },
+      React.createElement("div", { style: controlsStyle },
+        toggle("Highlight changes", highlightChanges, setHighlightChanges)),
       React.createElement("p", { style: noteStyle },
         "Whole checked page · raw document · no website traversal"),
       React.createElement(TimingPanel, { store, debugPanel: bridge.debugPanel })),
-    renderPage(bridge, state, { debug, focus, highlightChanges }));
+    renderPage(bridge, state, { debug, cursor: followCursor ? cursor : null,
+      highlightChanges: debug && highlightChanges }));
 }
 
 export function PreviewPanel({ selection, position, decode, view, debugPanel }) {

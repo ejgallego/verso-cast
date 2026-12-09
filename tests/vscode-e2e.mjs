@@ -117,7 +117,7 @@ try {
     const headline = panel?.querySelector('div > div > span')?.textContent ?? '';
     return { status: document.querySelector('[data-cast-preview-shell] [role=status]')?.textContent ?? '',
       text: document.querySelector('article')?.innerText ?? '', headline,
-      focus: document.querySelector('[data-cast-focus]')?.dataset.castFocus ?? '',
+      focus: document.querySelector('article .vir-verso-block-focused')?.getAttribute('data-verso-block') ?? '',
       focused: [...document.querySelectorAll('article .vir-verso-block-focused')].map(node => node.textContent),
       changed: [...document.querySelectorAll('article .vir-verso-block-changed')].map(node => node.textContent),
       version: Number(headline.match(/· v(\\d+)/)?.[1] ?? NaN),
@@ -130,10 +130,16 @@ try {
   const partitions = sample => sample.phases.length > 0 && sample.phases.every(([, nanos]) => nanos >= 0) &&
     Math.abs(sample.phases.reduce((sum, [, nanos]) => sum + nanos, 0) - sample.total) <= 8;
 
-  // Debug on, and Highlight changes on; Follow cursor is on by default.
-  await preview.eval(`[...document.querySelectorAll('[data-cast-preview-shell] label')]
-    .filter(label => /Debug|Highlight changes/.test(label.textContent)).forEach(label => label.querySelector('input').click())`, context);
+  // Debug on, then its Highlight changes option; Follow cursor is on by default.
+  const click = label => preview.eval(`[...document.querySelectorAll('section label')]
+    .find(node => node.textContent.trim() === ${JSON.stringify(label)})?.querySelector('input').click() ?? false`, context);
+  await click("Debug");
+  await sleep(300);
+  await click("Highlight changes");
   await sleep(500);
+  assert.ok(await preview.eval(`[...document.querySelectorAll('section label')]
+    .find(node => node.textContent.trim() === "Highlight changes")?.querySelector('input').checked === true`, context),
+    "Highlight changes is on");
   let sample = await state();
   log("initial:", describe(sample));
   assert.match(sample.headline, /Initial preview · v1/, "the initial load is measured");

@@ -29,16 +29,11 @@ async function settle(action) {
   finally { globalThis.IS_REACT_ACT_ENVIRONMENT = previous; }
 }
 let current = 0, malformed = false, hold = false, timed = false, pending = [], calls = 0, documentVersion = 1;
-let lastReply, lastRequestSignal, cursorLine = 35, focusCalls = 0;
-// Follow-cursor stub: lines 1 and 2 address a block and a heading of any page.
-const focusByLine = { 1: "part-root-block-0", 2: "part-root-part-0-heading" };
+let lastReply, lastRequestSignal, cursorLine = 35;
+// Stub source map: lines 1 and 2 address a block and a heading of any page.
+const entry = (path, line) => ({ path, start: { line, character: 0 }, stop: { line: line + 1, character: 0 } });
+const sourceMapJson = JSON.stringify({ entries: [entry("part-root-block-0", 1), entry("part-root-part-0-heading", 2)] });
 const session = { call(method, params, options) {
-  if (method === "VersoCast.Manual.Preview.Server.focus") {
-    focusCalls++;
-    if (params.snapshotRef !== lastReply?.snapshotRef)
-      return Promise.reject(Object.assign(Error("content modified"), { code: -32801 }));
-    return Promise.resolve(focusByLine[params.position.line] ?? null);
-  }
   if (method !== "VersoCast.Manual.Preview.Server.document" || params.expectedVersion !== documentVersion)
     throw Error(`unexpected preview request: ${method}`);
   calls++;
@@ -46,7 +41,7 @@ const session = { call(method, params, options) {
   const timing = [["snapshot-wait", "Snapshot wait", calls * 1e6], ["checked-wait", "Check wait", 2e5],
     ["evaluate", "Evaluate", 3e5], ["encode", "Encode", 4e5]].map(([key, label, nanos]) => ({ key, label, nanos }));
   const result = { uri, version: documentVersion, snapshotRef: Object.freeze({ __rpcref: calls }),
-    documentJson: malformed ? "not JSON" : documents[current], hasErrors: false, timing };
+    documentJson: malformed ? "not JSON" : documents[current], sourceMapJson, hasErrors: false, timing };
   lastReply = result;
   lastRequestSignal = options.abortSignal;
   // Deliberately ignore abort for held replies: the native selection guard must work.
@@ -149,7 +144,6 @@ window.manualPreview = {
   },
   edit: target => settle(() => edit(target)),
   moveCursor: line => settle(() => { cursorLine = line; render(); }),
-  get focusCalls() { return focusCalls; },
   timed(value) { timed = value; },
   editExample: text => settle(() => editExample(text)),
   render: () => settle(render),

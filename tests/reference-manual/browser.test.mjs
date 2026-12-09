@@ -166,37 +166,54 @@ try {
     "a timed update still preserves document state");
   await debug.uncheck();
   await page.locator('[data-cast-debug]').waitFor({ state: "detached" });
-  // Follow cursor: the block at the cursor is outlined and kept in view; moving
-  // the cursor queries the retained page, never the document again.
+  // Follow cursor: the block at the cursor is outlined and kept in view. The
+  // page's source map answers locally: cursor moves never request anything.
   const follow = page.getByRole("checkbox", { name: "Follow cursor", exact: true });
   assert.equal(await follow.isChecked(), true, "follow cursor is on by default");
   const focused = page.locator("article .vir-verso-block-focused");
+  const outlined = path => page.locator(`article .vir-verso-block-focused[data-verso-block="${path}"]`).waitFor();
   const callsBeforeCursor = await page.evaluate(() => window.manualPreview.calls);
   await page.evaluate(() => window.manualPreview.moveCursor(1));
-  await page.waitForFunction(() => document.querySelector('[data-cast-focus="part-root-block-0"]'));
+  await outlined("part-root-block-0");
   assert.equal(await focused.count(), 1);
-  assert.equal(await focused.getAttribute("data-verso-block"), "part-root-block-0");
+  // The outline scrolls clear of the sticky header.
+  await page.evaluate(() => window.manualPreview.moveCursor(35));
+  await focused.waitFor({ state: "detached" });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  assert.ok(await page.evaluate(() => window.scrollY > 0), "the page is long enough to scroll");
+  await page.evaluate(() => window.manualPreview.moveCursor(1));
+  await outlined("part-root-block-0");
+  const [blockTop, shellBottom] = await page.evaluate(() => [
+    document.querySelector("article .vir-verso-block-focused").getBoundingClientRect().top,
+    document.querySelector("[data-cast-preview-shell]").getBoundingClientRect().bottom]);
+  assert.ok(blockTop >= shellBottom, `the followed block is below the header (${blockTop} < ${shellBottom})`);
   await page.evaluate(() => window.manualPreview.moveCursor(2));
-  await page.waitForFunction(() => document.querySelector('[data-cast-focus="part-root-part-0-heading"]'));
+  await outlined("part-root-part-0-heading");
   assert.equal(await focused.count(), 1, "the heading at the cursor replaces the block");
   assert.ok(await focused.evaluate(node => /^H\d$/.test(node.tagName)), "a heading is outlined");
-  assert.ok(await page.evaluate(() => window.manualPreview.focusCalls) >= 2);
-  assert.equal(await page.evaluate(() => window.manualPreview.calls), callsBeforeCursor, "cursor moves do not refetch");
+  assert.equal(await page.evaluate(() => window.manualPreview.calls), callsBeforeCursor, "cursor moves do not request");
+  // During an edit the displayed page is older than the cursor: the outline stays.
+  await page.evaluate(() => { window.manualPreview.hold(true); return window.manualPreview.edit(); });
+  await page.evaluate(() => window.manualPreview.moveCursor(1));
+  assert.equal(await focused.getAttribute("data-verso-block"), "part-root-part-0-heading",
+    "a cursor in a newer version is not mapped through the displayed page");
+  await page.evaluate(() => { window.manualPreview.hold(false); return window.manualPreview.release(); });
+  await outlined("part-root-block-0");
   await follow.uncheck();
-  await page.waitForFunction(() => document.querySelector('[data-cast-focus=""]'));
-  assert.equal(await focused.count(), 0, "follow cursor off clears the outline");
+  await focused.waitFor({ state: "detached" });
   await follow.check();
-  await page.waitForFunction(() => document.querySelector('[data-cast-focus="part-root-part-0-heading"]'));
+  await outlined("part-root-block-0");
   await page.evaluate(() => window.manualPreview.moveCursor(35));
-  await page.waitForFunction(() => document.querySelector('[data-cast-focus=""]'));
-  assert.equal(await focused.count(), 0, "no block at the cursor, no outline");
-  // Change highlighting is opt-in and marks what the last update changed.
+  await focused.waitFor({ state: "detached" });
+  // Change highlighting is a Debug option and marks what the last update changed.
   const highlight = page.getByRole("checkbox", { name: "Highlight changes", exact: true });
   const changed = page.locator("article .vir-verso-block-changed");
-  assert.equal(await highlight.isChecked(), false);
+  assert.equal(await highlight.count(), 0, "highlighting is offered under Debug");
   await page.evaluate(() => window.manualPreview.editExample("Highlighting is still off."));
   await example.getByText("Highlighting is still off.", { exact: true }).waitFor();
   assert.equal(await changed.count(), 0, "no change markers while highlighting is off");
+  await debug.check();
+  assert.equal(await highlight.isChecked(), false);
   await highlight.check();
   await page.evaluate(() => window.manualPreview.editExample("Highlighted edit to the example."));
   await example.getByText("Highlighted edit to the example.", { exact: true }).waitFor();
@@ -210,6 +227,8 @@ try {
   assert.equal(await changed.count(), markers, "a redraw keeps the markers of the same update");
   await highlight.uncheck();
   assert.equal(await changed.count(), 0);
+  await debug.uncheck();
+  await page.locator('[data-cast-debug]').waitFor({ state: "detached" });
   assert.equal(await example.evaluate(node => node === window.retainedExample && node.open), true,
     "focus and change markers preserve document state");
   assert.equal(await page.locator('article [data-verso-render-id]').count(), 0);

@@ -201,11 +201,11 @@ one line of its own below the controls, without moving the document; hover
 truncated feedback to read the full message.
 
 Follow cursor (on by default) outlines the block or heading at the cursor and
-scrolls it into view. Moving the cursor asks the server's `focus` method, which
-reads the displayed page's retained source syntax: no document request. While an
-edit is in flight the last outline stays. Highlight changes (off by default)
-marks the blocks the last update changed, compared with the previously displayed
-page of the same file; the comparison visits the whole document.
+scrolls it clear of the header. The page's source map answers locally, so moving
+the cursor sends no request; while an edit is in flight the outline stays where
+it was. Debug offers Highlight changes, which marks the blocks the last update
+changed, compared with the previous version of the same file; the comparison
+visits the whole document once per update.
 
 For the automated replay:
 

@@ -16,6 +16,7 @@ public import VersoCastTests.Math
 public import VersoCastTests.Manual
 public import VersoCastTests.Navigation
 public import VersoCastTests.Changes
+import VersoCastTests.SourceMap
 meta import VersoCast.Renderer
 meta import VersoCast.Manual
 meta import VersoManual.Basic

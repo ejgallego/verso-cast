@@ -7,3 +7,4 @@ Author: Emilio J. Gallego Arias
 module
 
 public import VersoCast.Renderer
+public import VersoCast.SourceMap

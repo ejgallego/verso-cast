@@ -12,15 +12,15 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 window.checkPreview = async () => {
   const container = document.getElementById("app");
   let root, selected, state, calls, decoder, decodedSignal, failure, onCommit, onRequest;
-  const reply = (selection, documentJson = "good") => ({ uri: selection.uri, version: 1,
-    snapshotRef: Object.freeze({ __rpcref: 1 }), hasErrors: false, documentJson });
-  const makeSelection = () => {
+  const reply = (selection, documentJson = "good") => ({ uri: selection.uri, version: selection.expectedVersion,
+    snapshotRef: Object.freeze({ __rpcref: 1 }), hasErrors: false, documentJson, sourceMapJson: "{}" });
+  const makeSelection = (version = 1) => {
     const controller = new AbortController();
-    return { controller, uri: "file:///Page.lean", expectedVersion: 1, signal: controller.signal,
+    return { controller, uri: "file:///Page.lean", expectedVersion: version, signal: controller.signal,
       notifiedAt: performance.now(),
       session: { call(method, params, options) {
         check(method === "VersoCast.Manual.Preview.Server.document", "method");
-        check(params.expectedVersion === 1, "version expectation");
+        check(params.expectedVersion === version, "version expectation");
         let resolve, reject;
         const promise = new Promise((accept, refuse) => { resolve = accept; reject = refuse; });
         calls.push({ resolve, reject, signal: options.abortSignal });
@@ -148,6 +148,21 @@ window.checkPreview = async () => {
     componentDidCatch(error) { caught = error; }
     render() { return this.state.error ? "failed" : this.props.children; }
   }
+  // Change marking keeps the page of the previous version of the same file.
+  calls = []; selected = makeSelection(1);
+  decoder = (_session, _signal, value) => ({ ok: true, value: `${value.documentJson}@${value.version}` });
+  root = createRoot(container);
+  await settle(render);
+  await settle(() => calls.at(-1).resolve(reply(selected, "page")));
+  check(state.lastGood.value === "page@1" && state.previousGood === null, "a first page has no predecessor");
+  for (const [version, expected] of [[2, "page@1"], [2, "page@1"], [3, "page@2"]]) {
+    selected.controller.abort(); selected = makeSelection(version);
+    await settle(render);
+    await settle(() => calls.at(-1).resolve(reply(selected, "page")));
+    check(state.lastGood.value === `page@${version}` && state.previousGood?.value === expected,
+      `version ${version} is compared with ${expected}, also when refetched`);
+  }
+  await settle(() => root.unmount());
   calls = []; selected = makeSelection();
   const fatal = Error("runtime unavailable");
   decoder = () => { throw fatal; };
@@ -157,5 +172,5 @@ window.checkPreview = async () => {
   await settle(() => fatalRequest.resolve(reply(selected)));
   check(caught === fatal && fatalRequest.signal.aborted, "fatal error boundary retains error identity and cleans up");
   await settle(() => root.unmount());
-  return "StrictMode, stale/reentrant replies, RPC errors, setup rollback, native cleanup and fatal recovery boundary PASS";
+  return "StrictMode, stale/reentrant replies, RPC errors, setup rollback, native cleanup, previous version and fatal recovery boundary PASS";
 };
