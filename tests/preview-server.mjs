@@ -58,8 +58,8 @@ try {
   const lineOf = prefix => original.split("\n").findIndex(line => line.startsWith(prefix));
   const { entries } = JSON.parse(first.sourceMapJson);
   const before = (a, b) => a.line < b.line || (a.line === b.line && a.character < b.character);
-  const focus = (line, character = 2) => entries.find(({ start, stop }) =>
-    !before({ line, character }, start) && before({ line, character }, stop))?.path ?? null;
+  const focus = (line, character = 2) => entries.find(({ range }) =>
+    !before({ line, character }, range.start) && before({ line, character }, range.end))?.path ?? null;
   assert.deepEqual(entries.map(entry => entry.path), ["part-root-heading", "part-root-block-0",
     "part-root-block-1", "part-root-part-0-heading", "part-root-part-0-block-0"], "source order");
   assert.equal(focus(lineOf("A checked page")), "part-root-block-0");

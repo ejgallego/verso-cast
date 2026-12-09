@@ -422,8 +422,8 @@ paths.
 instances. For finer highlighting, supply paths directly in `Options.changedIds`.
 Focus and change markers are independent.
 
-`VersoCast.SourceMap` gives each top-level block and heading's source range by
-render path, so a client finds the focus at a cursor locally (`find?`).
+`VersoCast.SourceMap` gives each top-level block and heading's `Lean.Lsp.Range`
+by render path, so a client finds the focus at a cursor locally (`find?`).
 `VersoCast.SourceMap.Concrete.ofEnvironment` builds one on the server from the
 source syntax Verso retains for a module's finished document; any genre can use it.
 The Manual preview supplies both markers: focus from its source map, and changes
