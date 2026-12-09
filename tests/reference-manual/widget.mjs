@@ -12,7 +12,7 @@ export function ReferencePage({ uri, ...bridge }) {
     React.createElement(PageAtUri, { key: uri, uri, ...bridge }));
 }
 
-function PageAtUri({ uri, position, decode, view, debugPanel }) {
+function PageAtUri({ uri, position, decode, view, locate, debugPanel }) {
   const session = useRpcSession();
   const editor = React.useContext(EditorContext);
   const owner = React.useRef(null);
@@ -64,7 +64,9 @@ function PageAtUri({ uri, position, decode, view, debugPanel }) {
     setSelection(Object.freeze({ session, uri, expectedVersion: version, signal: controller.signal, notifiedAt }));
     return () => { controller.abort(); owner.current = null; };
   }, [session, uri, version, processing, stopped, refresh]);
-  return React.createElement(PreviewPanel, { selection, position, decode, view, debugPanel });
+  // Highlight a block's source range in the editor, from a double-click in the preview.
+  const reveal = React.useCallback(range => { editor.revealLocation({ uri, range }).catch(() => {}); }, [editor, uri]);
+  return React.createElement(PreviewPanel, { selection, position, decode, view, locate, debugPanel, reveal });
 }
 
 export default function Widget(props) {

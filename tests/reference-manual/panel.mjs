@@ -87,7 +87,22 @@ function useFollowedCursor(position, current) {
 const followStyle = `[data-cast-preview] .vir-verso-block-focused {
   scroll-margin-top: calc(var(--cast-shell-height, 0px) + .5em); scroll-margin-bottom: .5em; }`;
 
-export function PanelView({ bridge, state, position }) {
+/** Double-click a block to reveal its source in the editor, as in VS Code's
+ * Markdown preview. Links and controls keep their own clicks; nested content
+ * reveals its enclosing top-level block. A stale page is not mapped. */
+function revealOnDoubleClick(bridge, state, reveal) {
+  return event => {
+    if (!reveal || !bridge.locate || !state.lastGood || !state.matchesSelection) return;
+    if (event.target.closest("a, button, input, select, textarea, summary")) return;
+    for (let node = event.target.closest("article [data-verso-block]"); node;
+        node = node.parentElement?.closest("article [data-verso-block]")) {
+      const located = bridge.locate(state.lastGood.value, node.getAttribute("data-verso-block"));
+      if (located.found) { reveal(located.range); return; }
+    }
+  };
+}
+
+export function PanelView({ bridge, state, position, reveal }) {
   const [debug, setDebug] = React.useState(false);
   const [followCursor, setFollowCursor] = React.useState(true);
   const [highlightChanges, setHighlightChanges] = React.useState(false);
@@ -124,7 +139,7 @@ export function PanelView({ bridge, state, position }) {
     state.status.kind === "error" ? state.status.message :
     state.status.kind === "idle" ? "Waiting for a page…" : "";
   return React.createElement("section", { ref: section, "data-cast-preview": true,
-    "data-cast-preview-current": state.matchesSelection },
+    "data-cast-preview-current": state.matchesSelection, onDoubleClick: revealOnDoubleClick(bridge, state, reveal) },
     React.createElement("style", null, followStyle),
     // Debug stays pinned with the controls, so the document scrolls beneath it.
     React.createElement("header", { ref: header, "data-cast-preview-shell": true, style: headerStyle },
@@ -139,7 +154,7 @@ export function PanelView({ bridge, state, position }) {
       highlightChanges: debug && highlightChanges }));
 }
 
-export function PreviewPanel({ selection, position, decode, view, debugPanel }) {
+export function PreviewPanel({ selection, position, decode, view, locate, debugPanel, reveal }) {
   const state = usePage(selection, decode);
-  return React.createElement(PanelView, { bridge: { view, debugPanel }, state, position });
+  return React.createElement(PanelView, { bridge: { view, locate, debugPanel }, state, position, reveal });
 }

@@ -116,7 +116,7 @@ def View : RuntimeM (FunctionComponent Infoview.PanelWidgetProps) := do
     let pos ← Infoview.PanelWidgetProps.pos props
     let uri ← Infoview.PanelPosition.uri pos
     let host := pageHost (← Js.Object.get props (← js#"pageHost"))
-    let input ← js%{ "uri" := uri, "position" := pos, "decode" := bridge.decode, "view" := bridge.view,
+    let input ← js%{ "uri" := uri, "position" := pos, "decode" := bridge.decode, "view" := bridge.view, "locate" := bridge.locate,
       "debugPanel" := debugPanel, "inspect" := inspect,
       "selection" := (← Js.Object.get props (← js#"selection")) }
     Node.functionComponent host input (← Js.Array.empty)

@@ -170,6 +170,12 @@ const state = usePage(selection, bridge.decode);
 return renderPage(bridge, state, { debug, cursor, highlightChanges });
 ```
 
+`bridge.locate(data, path)` returns `{found, range}`: the LSP range of the
+top-level block or heading at a render path in a decoded snapshot, for
+revealing it with the editor's `revealLocation`. Nested paths are not found;
+try their ancestors. Use it only while `matchesSelection` holds, since an
+older page's ranges address an older version.
+
 `cursor` is an LSP `{line, character}` in the displayed page's version, or
 `null`; the view outlines the block or heading there through the page's source
 map, without a request. While `matchesSelection` is false the editor's cursor
