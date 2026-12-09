@@ -237,6 +237,19 @@ try {
     await link.dblclick();
     assert.equal((await revealed()).length, count, "links keep their own clicks");
   }
+  await page.evaluate(() => {
+    const block = document.querySelector('article [data-verso-block="part-root-block-0"]');
+    const marker = document.createComment("non-element-target");
+    block.appendChild(marker);
+    try { marker.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); }
+    finally { marker.remove(); }
+  });
+  assert.equal((await revealed()).length, count, "non-Element dblclick targets are ignored without throwing");
+  const guards = await page.evaluate(() => window.manualPreview.checkBridgeGuards());
+  assert.deepEqual(guards.locateBad, [{ found: false }, { found: false }, { found: false }, { found: false }],
+    "bridge.locate tolerates missing data or non-string paths");
+  assert.equal(guards.omittedHeading, "Introduction", "bridge.view tolerates omitted optional props");
+  assert.equal(guards.invalidHeading, "Introduction", "bridge.view tolerates null or non-integer optional props");
   await page.evaluate(() => { window.manualPreview.hold(true); return window.manualPreview.edit(); });
   await page.locator('article [data-verso-block="part-root-block-0"]').first().dblclick({ position: { x: 2, y: 2 } });
   assert.equal((await revealed()).length, count, "a stale page is not mapped to the editor");

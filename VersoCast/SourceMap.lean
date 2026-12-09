@@ -34,7 +34,7 @@ paragraph or heading, selects that block unless another starts there. -/
 def SourceMap.find? (map : SourceMap) (position : Lsp.Position) : Option String :=
   let within := map.entries.find? fun { range, .. } =>
     compare position range.start != .lt && compare position range.end == .lt
-  let atEnd := map.entries.find? fun { range, .. } => compare position range.end == .eq
-  (within <|> atEnd).map (·.path)
+  (within.orElse fun _ =>
+    map.entries.find? fun { range, .. } => compare position range.end == .eq).map (·.path)
 
 end VersoCast

@@ -54,7 +54,8 @@ structure Bridge where
 
 /-- Highlighted code numbers its token occurrences by source offset, so text
 inserted above a code block renumbers them without changing what is shown.
-One walk over both values, skipping `occurrence` fields in place: no copies. -/
+One walk over both values, skipping `occurrence` fields in place: no copies.
+Relies on `Lean.Json.obj`'s `TreeMap.Raw.toList` being canonically key-sorted. -/
 partial def dataEqualIgnoringOccurrences : Lean.Json → Lean.Json → Bool
   | .obj left, .obj right => sameFields left.toList right.toList
   | .arr left, .arr right => left.isEqv right dataEqualIgnoringOccurrences
@@ -82,6 +83,14 @@ private def changedPaths (previous current : Snapshot) : Array String :=
     @Renderer.changedBlockIds Verso.Genre.Manual ⟨sameInline⟩ ⟨sameBlock⟩
       previous.document current.document {}
   else #[]
+
+private def native {α : Type} (value : Js.Any) : Js α := by
+  unfold Js.Any Lean.Vir.Js at *; exact value
+
+private def missing (value : Js.Any) : RuntimeM Bool := do
+  if ← JsValue.toBool (← Js.Nullable.isNull (native value : Js.Nullable Js.Any.Value)) then
+    return true
+  JsValue.toBool (← Js.UndefinedOr.isUndefined (native value : Js.UndefinedOr Js.Any.Value))
 
 /-- `renderPage` supplies `previous` as another decoded snapshot of this runtime,
 like `data`; JavaScript props are untyped, so this restates their type. -/
@@ -118,16 +127,28 @@ def create (config : Config := {}) : RuntimeM Bridge := do
   let view ← FunctionComponent.ofLean fun props => do
     let data ← Props.WithData.data props
     let snapshot : Snapshot ← LeanRef.fromJSL data
-    let matchesSelection ← JsValue.toBool (← Js.Boolean.fromAny
-      (← Js.Object.get props (← js#"matchesSelection")))
-    let debug ← JsValue.toBool (← Js.Boolean.fromAny (← Js.Object.get props (← js#"debug")))
-    let number name := do JsValue.toFloat (← Js.Number.fromAny (← Js.Object.get props (← JsValue.ofString name)))
-    let line ← number "cursorLine"
-    let character ← number "cursorCharacter"
-    let focus := if line < 0 || character < 0 then none else
-      snapshot.sourceMap.find? ({ line := line.toUInt64.toNat, character := character.toUInt64.toNat } : Lean.Lsp.Position)
+    let boolProp name : RuntimeM Bool := do
+      let raw ← Js.Object.get props (← JsValue.ofString name)
+      if ← JsValue.toBool (← Js.Boolean.isBoolean raw) then
+        JsValue.toBool (← Js.Boolean.fromAny raw)
+      else pure false
+    let matchesSelection ← boolProp "matchesSelection"
+    let debug ← boolProp "debug"
+    let coord name : RuntimeM (Option Nat) := do
+      let raw ← Js.Object.get props (← JsValue.ofString name)
+      if !(← JsValue.toBool (← Js.Number.isNumber raw)) then return none
+      let num ← Js.Number.fromAny raw
+      if !(← JsValue.toBool (← Js.Number.isInteger num)) then return none
+      let value ← JsValue.toFloat num
+      if value < 0 || value > 9007199254740991 then return none
+      return some value.toUInt64.toNat
+    let focus := match (← coord "cursorLine"), (← coord "cursorCharacter") with
+      | some line, some character => snapshot.sourceMap.find? ({ line, character } : Lean.Lsp.Position)
+      | _, _ => none
     -- Compare once per pair of pages: cursor moves and toggles reuse the result.
-    let previous := asSnapshotRef (← Js.Object.get props (← js#"previous"))
+    -- When `previous` is absent or null, compare against `data` itself (empty result).
+    let prevRaw ← Js.Object.get props (← js#"previous")
+    let previous := if ← missing prevRaw then data else asSnapshotRef prevRaw
     let compare ← Js.Function.ofLean0 do
       LeanRef.toJSL (changedPaths (← LeanRef.fromJSL previous) snapshot)
     let changedIds : Array String ← LeanRef.fromJSL
@@ -135,6 +156,8 @@ def create (config : Config := {}) : RuntimeM Bridge := do
     Renderer.render styles snapshot.document { debug, changedIds, focus }
       (renderers := renderers snapshot.page matchesSelection)
   let locate ← Js.Function.ofLean2 fun (data : Js.Any) (path : Js String) => do
+    if (← missing data) || !(← JsValue.toBool (← Js.String.isString (Js.erase path))) then
+      return ← js%{ "found" := (← JsValue.ofBool false) }
     let snapshot : Snapshot ← LeanRef.fromJSL (asSnapshotRef data)
     let path ← JsValue.toString path
     match snapshot.sourceMap.entries.find? (·.path == path) with

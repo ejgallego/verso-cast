@@ -93,6 +93,7 @@ const followStyle = `[data-cast-preview] .vir-verso-block-focused {
 function revealOnDoubleClick(bridge, state, reveal) {
   return event => {
     if (!reveal || !bridge.locate || !state.lastGood || !state.matchesSelection) return;
+    if (!(event.target instanceof Element)) return;
     if (event.target.closest("a, button, input, select, textarea, summary")) return;
     for (let node = event.target.closest("article [data-verso-block]"); node;
         node = node.parentElement?.closest("article [data-verso-block]")) {
