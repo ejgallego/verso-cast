@@ -58,8 +58,11 @@ try {
   const lineOf = prefix => original.split("\n").findIndex(line => line.startsWith(prefix));
   const { entries } = JSON.parse(first.sourceMapJson);
   const before = (a, b) => a.line < b.line || (a.line === b.line && a.character < b.character);
-  const focus = (line, character = 2) => entries.find(({ range }) =>
-    !before({ line, character }, range.start) && before({ line, character }, range.end))?.path ?? null;
+  // Mirrors SourceMap.find?: a range, else a range ending exactly here.
+  const same = (a, b) => a.line === b.line && a.character === b.character;
+  const focus = (line, character = 2) => (entries.find(({ range }) =>
+    !before({ line, character }, range.start) && before({ line, character }, range.end)) ??
+    entries.find(({ range }) => same({ line, character }, range.end)))?.path ?? null;
   assert.deepEqual(entries.map(entry => entry.path), ["part-root-heading", "part-root-block-0",
     "part-root-block-1", "part-root-part-0-heading", "part-root-part-0-block-0"], "source order");
   assert.equal(focus(lineOf("A checked page")), "part-root-block-0");
@@ -67,6 +70,12 @@ try {
   assert.equal(focus(lineOf("# A section")), "part-root-part-0-heading");
   assert.equal(focus(lineOf("Section text")), "part-root-part-0-block-0");
   assert.equal(focus(lineOf("Section text") - 1, 0), null, "blank lines select nothing");
+  // The cursor at the end of a line, as while typing there, keeps its block.
+  const endOf = prefix => original.split("\n")[lineOf(prefix)].length;
+  assert.equal(focus(lineOf("A checked page"), endOf("A checked page")), "part-root-block-0");
+  assert.equal(focus(lineOf("over two lines"), endOf("over two lines")), "part-root-block-1");
+  assert.equal(focus(lineOf("# A section"), endOf("# A section")), "part-root-part-0-heading");
+  assert.equal(focus(lineOf("Section text"), endOf("Section text")), "part-root-part-0-block-0");
   assert.equal(focus(0, 0), null, "the module header selects nothing");
   assert.equal(await rpc(sessionId, "PreviewServerProbe.title", query), "Preview original");
   await assert.rejects(document({ expectedVersion: 2 }), error => error.code === -32801);
