@@ -30,7 +30,9 @@ private meta def map : SourceMap :=
     "part-root-part-0-block-0", "part-root-part-1-heading"]
 #guard map.find? { line := 0, character := 2 } == some "part-root-heading"
 #guard map.find? { line := 1, character := 0 } == some "part-root-block-0"
-#guard map.find? { line := 1, character := 5 } == none  -- the end is exclusive
+#guard map.find? { line := 1, character := 5 } == some "part-root-block-0"  -- typing at a block's end
+#guard map.find? { line := 0, character := 5 } == some "part-root-heading"  -- and at a heading's
+#guard map.find? { line := 1, character := 6 } == none  -- past the end
 #guard map.find? { line := 2, character := 0 } == none  -- a blank line
 #guard map.find? { line := 3, character := 1 } == some "part-root-part-0-heading"
 #guard map.find? { line := 4, character := 3 } == some "part-root-part-0-block-0"

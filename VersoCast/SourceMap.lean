@@ -28,9 +28,13 @@ structure SourceMap where
   entries : Array SourceMap.Entry := #[]
   deriving BEq, Repr, Inhabited, Lean.ToJson, Lean.FromJson
 
-/-- The render path at an LSP position, or none between blocks or outside the document. -/
+/-- The render path at an LSP position, or none between blocks or outside the document.
+A position at a block's end, where the cursor sits while typing at the end of a
+paragraph or heading, selects that block unless another starts there. -/
 def SourceMap.find? (map : SourceMap) (position : Lsp.Position) : Option String :=
-  map.entries.find? (fun { range, .. } =>
-    compare position range.start != .lt && compare position range.end == .lt) |>.map (·.path)
+  let within := map.entries.find? fun { range, .. } =>
+    compare position range.start != .lt && compare position range.end == .lt
+  let atEnd := map.entries.find? fun { range, .. } => compare position range.end == .eq
+  (within <|> atEnd).map (·.path)
 
 end VersoCast
