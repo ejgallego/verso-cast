@@ -54,10 +54,22 @@ try {
   });
   assert.equal(anchored.documentJson, first.documentJson, "imported RPC works at a stable header anchor");
   const query = { snapshotRef: first.snapshotRef };
+  // Follow-cursor: positions map to render paths through retained source syntax.
+  const lineOf = prefix => original.split("\n").findIndex(line => line.startsWith(prefix));
+  const focus = (line, character = 2, snapshotRef = first.snapshotRef) =>
+    rpc(sessionId, "VersoCast.Manual.Preview.Server.focus", { snapshotRef, position: { line, character } });
+  assert.equal(await focus(lineOf("A checked page")), "part-root-block-0");
+  assert.equal(await focus(lineOf("over two lines")), "part-root-block-1", "a block's later lines select it");
+  assert.equal(await focus(lineOf("# A section")), "part-root-part-0-heading");
+  assert.equal(await focus(lineOf("Section text")), "part-root-part-0-block-0");
+  assert.equal(await focus(lineOf("Section text") - 1, 0), null, "blank lines select nothing");
+  assert.equal(await focus(0, 0), null, "the module header selects nothing");
   assert.equal(await rpc(sessionId, "PreviewServerProbe.title", query), "Preview original");
   await assert.rejects(document({ expectedVersion: 2 }), error => error.code === -32801);
   await change(2, original.replace("Preview original", "Preview edited"));
   await assert.rejects(rpc(sessionId, "PreviewServerProbe.title", query), error => error.code === -32801);
+  await assert.rejects(focus(lineOf("A checked page")), error => error.code === -32801,
+    "a cursor in a newer version is not mapped through an older page");
   const second = await document({ expectedVersion: 2 });
   assert.equal(await rpc(sessionId, "PreviewServerProbe.title", { snapshotRef: second.snapshotRef }), "Preview edited");
   await change(3, original.replace("#doc (Manual)", "#check cast_missing_declaration\n\n#doc (Manual)"));

@@ -29,8 +29,16 @@ async function settle(action) {
   finally { globalThis.IS_REACT_ACT_ENVIRONMENT = previous; }
 }
 let current = 0, malformed = false, hold = false, timed = false, pending = [], calls = 0, documentVersion = 1;
-let lastReply, lastRequestSignal;
+let lastReply, lastRequestSignal, cursorLine = 35, focusCalls = 0;
+// Follow-cursor stub: lines 1 and 2 address a block and a heading of any page.
+const focusByLine = { 1: "part-root-block-0", 2: "part-root-part-0-heading" };
 const session = { call(method, params, options) {
+  if (method === "VersoCast.Manual.Preview.Server.focus") {
+    focusCalls++;
+    if (params.snapshotRef !== lastReply?.snapshotRef)
+      return Promise.reject(Object.assign(Error("content modified"), { code: -32801 }));
+    return Promise.resolve(focusByLine[params.position.line] ?? null);
+  }
   if (method !== "VersoCast.Manual.Preview.Server.document" || params.expectedVersion !== documentVersion)
     throw Error(`unexpected preview request: ${method}`);
   calls++;
@@ -65,18 +73,18 @@ let publicSession = session, loadedPage, selection, controller;
 const lifecycle = [];
 // Observe committed state in a test-only layout effect, never a precommit
 // publication callback. Production request and presentation code are unchanged.
-function TestHost({ selection, decode, view, debugPanel, inspect }) {
+function TestHost({ selection, position, decode, view, debugPanel, inspect }) {
   const state = usePage(selection, decode);
   React.useLayoutEffect(() => {
     if (!state.matchesSelection) return;
     loadedPage = inspect(state.lastGood.value);
     lifecycle.push("committed");
   }, [state.lastGood, state.matchesSelection, inspect]);
-  return React.createElement(PanelView, { bridge: { view, debugPanel }, state });
+  return React.createElement(PanelView, { bridge: { view, debugPanel }, state, position });
 }
 let uri = "file:///Manual/Intro.lean";
 const render = () => root.render(React.createElement(View,
-  { pos: { uri, line: 35, character: 0 }, pageHost: TestHost, selection }));
+  { pos: { uri, line: cursorLine, character: 0 }, pageHost: TestHost, selection }));
 const replaceSelection = notifiedAt => {
   if (controller) { controller.abort(); lifecycle.push("invalidated"); }
   controller = new AbortController();
@@ -140,6 +148,8 @@ window.manualPreview = {
     showStatic(index); await settle(replaceSelection);
   },
   edit: target => settle(() => edit(target)),
+  moveCursor: line => settle(() => { cursorLine = line; render(); }),
+  get focusCalls() { return focusCalls; },
   timed(value) { timed = value; },
   editExample: text => settle(() => editExample(text)),
   render: () => settle(render),

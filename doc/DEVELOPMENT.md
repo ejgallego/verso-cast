@@ -196,9 +196,16 @@ checked document and refreshes on edits. Setup builds six sample pages; other
 pages may build imports when opened. To prepare every page, run `lake build Manual`
 inside the copy. Legacy pages may emit missing-`module` warnings.
 
-Refreshes retain the last successful preview. Loading and error feedback stays
-on one line beside Debug, without moving the document; hover truncated feedback
-to read the full message.
+Refreshes retain the last successful preview. Loading and error feedback keeps
+one line of its own below the controls, without moving the document; hover
+truncated feedback to read the full message.
+
+Follow cursor (on by default) outlines the block or heading at the cursor and
+scrolls it into view. Moving the cursor asks the server's `focus` method, which
+reads the displayed page's retained source syntax: no document request. While an
+edit is in flight the last outline stays. Highlight changes (off by default)
+marks the blocks the last update changed, compared with the previously displayed
+page of the same file; the comparison visits the whole document.
 
 For the automated replay:
 
@@ -252,8 +259,9 @@ the bar to a 1–2–5 range; fixed scales keep successive edits comparable. Use
 `npm run test:vscode` is the opt-in real-editor check: it prepares the copy,
 opens an isolated VS Code profile with the installed Lean extension on an Xvfb
 display (`--display current` to watch it), types edits into a sample page
-without saving, and checks that the preview follows each edit and burst and that
-the timing phases partition a total bounded by the observed delay. It needs VS
+without saving, and checks that the preview follows each edit and burst, that the
+edited block is the one outlined at the cursor and the only one highlighted, and
+that the timing phases partition a total bounded by the observed delay. It needs VS
 Code, the Lean extension and Xvfb, and writes `_out/vscode-e2e/report.json`.
 
 Fixtures and the Lake patch live in [tests/reference-manual](../tests/reference-manual).

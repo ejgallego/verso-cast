@@ -12,7 +12,7 @@ export function ReferencePage({ uri, ...bridge }) {
     React.createElement(PageAtUri, { key: uri, uri, ...bridge }));
 }
 
-function PageAtUri({ uri, decode, view, debugPanel }) {
+function PageAtUri({ uri, position, decode, view, debugPanel }) {
   const session = useRpcSession();
   const editor = React.useContext(EditorContext);
   const owner = React.useRef(null);
@@ -64,7 +64,7 @@ function PageAtUri({ uri, decode, view, debugPanel }) {
     setSelection(Object.freeze({ session, uri, expectedVersion: version, signal: controller.signal, notifiedAt }));
     return () => { controller.abort(); owner.current = null; };
   }, [session, uri, version, processing, stopped, refresh]);
-  return React.createElement(PreviewPanel, { selection, decode, view, debugPanel });
+  return React.createElement(PreviewPanel, { selection, position, decode, view, debugPanel });
 }
 
 export default function Widget(props) {

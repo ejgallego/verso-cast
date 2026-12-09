@@ -38,10 +38,52 @@ structure Config where
 
 /-- Native React composes these with the public usePage/renderPage helpers.
 decode returns an explicit parse result; unexpected runtime failures propagate.
-view expects data, matchesSelection and debug props supplied by renderPage. -/
+view expects data, matchesSelection, debug, focus (a render path, or "" for none)
+and highlightChanges props supplied by renderPage. -/
 structure Bridge where
   decode : Js.Function3 (Js Infoview.RpcSession) (Js Browser.AbortSignal) Js.Object Js.Object
   view : FunctionComponent (Props.WithData Snapshot)
+
+/-- Highlighted code numbers its token occurrences by source offset, so text
+inserted above a code block renumbers them without changing what is shown. -/
+private partial def withoutOccurrences : Lean.Json → Lean.Json
+  | .obj fields => Lean.Json.mkObj <| fields.toList.filterMap fun (key, value) =>
+      if key == "occurrence" then none else some (key, withoutOccurrences value)
+  | .arr items => .arr (items.map withoutOccurrences)
+  | json => json
+
+private def sameData (left right : Lean.Json) : Bool :=
+  left == right || withoutOccurrences left == withoutOccurrences right
+
+/-- Content equality for change highlighting: extension names and data, with
+occurrence numbering ignored. Identity and rendering are unaffected. -/
+private def sameBlock (left right : Verso.Genre.Manual.Block) : Bool :=
+  left.name == right.name && sameData left.data right.data
+private def sameInline (left right : Verso.Genre.Manual.Inline) : Bool :=
+  left.name == right.name && sameData left.data right.data
+
+/-- What the view compared last: the page it displayed and the paths that
+changed from the page before it. -/
+private structure Comparison where
+  uri : String := ""
+  version : Nat := 0
+  document? : Option (Verso.Doc.Part Verso.Genre.Manual) := none
+  changed : Array String := #[]
+
+/-- Changed paths for a newly displayed page: compared with the previously
+displayed page of the same file, and only when highlighting is on, since the
+comparison visits the whole document. A redraw of the same page reuses them. -/
+private def Comparison.next (previous : Comparison) (page : PageInfo)
+    (document : Verso.Doc.Part Verso.Genre.Manual) (highlight : Bool) : Comparison :=
+  if previous.uri == page.uri && previous.version == page.version && previous.document?.isSome then
+    previous
+  else
+    let changed := match previous.document? with
+      | some prior => if highlight && previous.uri == page.uri then
+          @Renderer.changedBlockIds Verso.Genre.Manual ⟨sameInline⟩ ⟨sameBlock⟩ prior document {}
+        else #[]
+      | none => #[]
+    { uri := page.uri, version := page.version, document? := some document, changed }
 
 /-- Prepare the Lean decoder and renderer once per runtime. Request ownership and
 UI chrome stay in the native host, so cleanup does not need a healthy interpreter. -/
@@ -69,7 +111,17 @@ def create (config : Config := {}) : RuntimeM Bridge := do
     let matchesSelection ← JsValue.toBool (← Js.Boolean.fromAny
       (← Js.Object.get props (← js#"matchesSelection")))
     let debug ← JsValue.toBool (← Js.Boolean.fromAny (← Js.Object.get props (← js#"debug")))
-    Renderer.render styles snapshot.document { debug }
+    let focus ← JsValue.toString (← Js.String.fromAny (← Js.Object.get props (← js#"focus")))
+    let highlight ← JsValue.toBool (← Js.Boolean.fromAny (← Js.Object.get props (← js#"highlightChanges")))
+    -- The ref holds the last comparison across renders without scheduling one.
+    let ref ← Hooks.useRef (α := LeanRef.Handle Comparison) (← LeanRef.toJSL ({} : Comparison))
+    let previous : Comparison ← LeanRef.fromJSL (← React.Ref.get ref)
+    let comparison := previous.next snapshot.page snapshot.document highlight
+    unless comparison.version == previous.version && comparison.uri == previous.uri do
+      React.Ref.set ref (← LeanRef.toJSL comparison)
+    let changedIds := if highlight then comparison.changed else #[]
+    Renderer.render styles snapshot.document
+      { debug, changedIds, focus := if focus.isEmpty then none else some focus }
       (renderers := renderers snapshot.page matchesSelection)
   return { decode, view }
 

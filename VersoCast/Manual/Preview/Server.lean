@@ -5,6 +5,7 @@ public meta import VersoManual.Basic
 public meta import Verso.Doc.Name
 public meta import Lean.Server.Rpc.RequestHandling
 public meta import VersoCast.Debug.Types
+public meta import VersoCast.Manual.Preview.Source
 
 public meta section
 namespace VersoCast.Manual.Preview.Server
@@ -137,5 +138,22 @@ def document (params : DocumentParams) : RequestM (RequestTask DocumentReply) :=
       documentJson
       hasErrors := page.hasErrors
       timing }
+
+/-- A cursor position in a previewed page. -/
+structure FocusParams where
+  snapshotRef : WithRpcRef Page
+  position : Lsp.Position
+  deriving RpcEncodable
+
+/-- The render path of the block or heading at `position` in a previewed page,
+for follow-cursor highlighting. It reads the page's retained source syntax
+only: no evaluation, encoding or document transfer. A position from another
+version of the file is rejected as a file change. -/
+@[server_rpc_method]
+def focus (params : FocusParams) : RequestM (RequestTask (Option String)) :=
+  RequestM.asTask do
+    let page := params.snapshotRef.val
+    requireMatchingVersion page
+    pure (Source.focusIn page.env page.meta.text params.position)
 
 end VersoCast.Manual.Preview.Server
