@@ -1,8 +1,8 @@
 /- Copyright (c) 2026 Lean FRO LLC. Released under Apache 2.0 license.
 Author: Emilio J. Gallego Arias -/
 module
-public import VersoCast.Manual.Preview
-meta import VersoCast.Manual.Preview
+public import VersoCast.Manual.Preview.Changes
+meta import VersoCast.Manual.Preview.Changes
 
 /-! Change highlighting's content equality ignores highlighted code's
 source-offset `occurrence` numbering, and nothing else. -/

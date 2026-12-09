@@ -2,6 +2,7 @@
 Author: Emilio J. Gallego Arias -/
 module
 public import VersoCast.Manual
+public import VersoCast.Manual.Preview.Changes
 public import VersoCast.SourceMap
 public import Vir.Browser.Types
 public import Vir.Infoview.Client.Types
@@ -51,23 +52,6 @@ structure Bridge where
   sits in a decoded snapshot's source, as `{found, range}` with an LSP range,
   for revealing it in the editor. Nested paths are not found: try their ancestors. -/
   locate : Js.Function2 Js.Any (Js String) Js.Object
-
-/-- Highlighted code numbers its token occurrences by source offset, so text
-inserted above a code block renumbers them without changing what is shown.
-One walk over both values, skipping `occurrence` fields in place: no copies.
-Relies on `Lean.Json.obj`'s `TreeMap.Raw.toList` being canonically key-sorted. -/
-partial def dataEqualIgnoringOccurrences : Lean.Json → Lean.Json → Bool
-  | .obj left, .obj right => sameFields left.toList right.toList
-  | .arr left, .arr right => left.isEqv right dataEqualIgnoringOccurrences
-  | left, right => left == right
-where
-  sameFields : List (String × Lean.Json) → List (String × Lean.Json) → Bool
-    | ("occurrence", _) :: left, right => sameFields left right
-    | left, ("occurrence", _) :: right => sameFields left right
-    | (key, value) :: left, (key', value') :: right =>
-      key == key' && dataEqualIgnoringOccurrences value value' && sameFields left right
-    | [], [] => true
-    | _, _ => false
 
 /-- Content equality for change highlighting: extension names and data, with
 occurrence numbering ignored. Identity and rendering are unaffected. -/
