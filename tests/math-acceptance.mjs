@@ -42,9 +42,17 @@ assert.equal(props.style, callerStyle);
 const formula = source => renderToStaticMarkup(createElement(MathFormula, { source }));
 assert.match(formula(String.raw`\gdef\castleak{Z}\castleak`), />Z</);
 assert.doesNotMatch(formula(String.raw`\castleak`), />Z</, "macros never leak to another evaluation");
+// A project prelude reaches every formula, afresh each time.
+const ProjectFormula = createMathComponent(katex, { prelude: String.raw`\newcommand{\NN}{\mathbb{N}}` });
+const project = source => renderToStaticMarkup(createElement(ProjectFormula, { source }));
+assert.match(project(String.raw`x \in \NN`), /mathbb/, "the prelude defines macros");
+assert.doesNotMatch(project(String.raw`x \in \NN`), /katex-error|#cc0000/);
+assert.match(project(String.raw`\gdef\castleak{Z}\castleak`), />Z</);
+assert.doesNotMatch(project(String.raw`\castleak`), />Z</, "a formula's definitions never reach the next one");
+assert.match(formula(String.raw`\NN`), /#cc0000|katex-error/, "a prelude belongs to its component");
 const blocked = formula(String.raw`\href{javascript:alert(1)}{unsafe}`);
 assert.doesNotMatch(blocked, /<a\b|href=/, "untrusted TeX cannot create a link");
-console.log("Math SSR: document injection, inline/display, malformed recovery, escaping, attributes and macro isolation PASS");
+console.log("Math SSR: document injection, inline/display, malformed recovery, escaping, attributes, prelude and macro isolation PASS");
 
 const directory = resolve(root, "_out/math");
 await stageProgram("+VersoCastTests.Math:vir", directory);

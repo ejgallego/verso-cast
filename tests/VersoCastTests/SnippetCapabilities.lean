@@ -85,4 +85,22 @@ def renderInlines : ReactM (Js Node) := do
   ]
   Renderer.renderInlines styles inlines {} renderers
 
+/-- A dense export: `theorem Nat.add Nat.add`, whose space and constant are
+shared nodes, then a cycle and a missing token. -/
+private def exportTokens : Array SubVerso.Highlighting.Token := #[
+  { kind := .keyword none none none, content := "theorem" },
+  { kind := .const `Nat.add "Nat → Nat → Nat" none true none, content := "Nat.add" }]
+
+private def exportCode : Array SubVerso.Highlighting.Export.Highlighted := #[
+  .token 0, .text " ", .token 1, .seq #[0, 1, 2, 1, 2],
+  .seq #[3, 4],
+  .token 7]
+
+@[vir_export]
+def renderExport (root : String) : ReactM (Js Node) := do
+  let root := match root with | "shared" => 3 | "cycle" => 4 | _ => 5
+  match ← Highlighting.renderExport exportTokens exportCode root with
+  | some node => jsx%{<code className="hl lean">{pure node}</code>}
+  | none => jsx%{<span>none</span>}
+
 end VersoCastTests.SnippetCapabilities

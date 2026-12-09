@@ -5,6 +5,7 @@ import { openTestRuntime } from "./runtime.mjs";
 
 const { runtime } = await openTestRuntime("+VersoCastTests.SnippetCapabilities:vir");
 let docHtml, bareHtml, blocksHtml, inlinesHtml;
+const exported = root => renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderExport", root));
 try {
   docHtml = renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderDocument", false));
   bareHtml = renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderDocument", true));
@@ -32,13 +33,20 @@ try {
   assert.doesNotMatch(docHtml, /<span[^>]*data-verso-token="true"[^>]*style=/, "tokens carry no inline style");
   assert.match(docHtml, /<code[^>]*class="hl lean"/, "highlighted code is wrapped in .hl.lean");
   assert.match(docHtml, /<span class="keyword token" data-verso-token="true">theorem<\/span>/);
-  assert.match(docHtml, /<span class="const token" data-verso-token="true">Nat\.add<\/span>/);
+  assert.match(docHtml, /<span class="const token" data-verso-token="true" data-binding="const-Nat\.add">Nat\.add<\/span>/);
   assert.match(docHtml, /<span class="literal string token" data-verso-token="true">&quot;ok&quot;<\/span>/);
   assert.match(docHtml, /<span class="comment line token" data-verso-token="true">-- note<\/span>/);
+
+  // renderExport draws the dedup tables directly, with the same token markup.
+  const constant = '<span class="const token" data-verso-token="true" data-binding="const-Nat.add">Nat.add</span>';
+  assert.equal(exported("shared"),
+    `<code class="hl lean"><span class="keyword token" data-verso-token="true">theorem</span> ${constant} ${constant}</code>`);
+  assert.equal(exported("cycle"), "<span>none</span>", "a cyclic table is rejected, not recursed forever");
+  assert.equal(exported("missing"), "<span>none</span>", "a missing key is rejected");
 } finally {
   runtime.dispose();
 }
-console.log("Snippet SSR: chrome, renderBlocks, renderInlines, renderLink? and Verso token classes PASS");
+console.log("Snippet SSR: chrome, renderBlocks, renderInlines, renderLink?, Verso token markup and renderExport PASS");
 
 // Chromium: color-scheme comes from the host, bare chrome has no card,
 // adapter containers lay out their blocks, and host CSS beats :where(...).

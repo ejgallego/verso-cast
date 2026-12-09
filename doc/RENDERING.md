@@ -305,8 +305,14 @@ For custom code presentation, `VersoCast.Highlighting` renders stored SubVerso
 tokens with Verso's markup. Call `Highlighting.render value key` and wrap the
 result in `code.hl.lean`, which the stylesheet colours. The optional root key
 defaults to `"root"`; supply distinct sibling-local keys when composing
-multiple highlighting leaves. `Highlighting.renderMessage` draws a compiler
+multiple highlighting leaves. A token's `data-binding` names what it refers to
+(`const-Nat.add`, `var-…`, `kw-occ-…`), as in Verso's pages, so a host can
+mark every occurrence of a binding. `Highlighting.renderMessage` draws a compiler
 message, and `Highlighting.markSeverity` marks your own element as one.
+
+`Highlighting.renderExport tokens code root` draws SubVerso's deduplicated
+`Export` tables, given as arrays indexed by key, without rebuilding the
+`Highlighted` tree. It returns `none` for a missing key or a cyclic table.
 
 ## Blog pages and posts
 
@@ -408,7 +414,19 @@ KaTeX.
 
 Pass the native React function as `Renderer.Renderers.mathComponent?`. It
 receives `source`, `data-verso-math-mode` and caller attributes. Clients supply
-KaTeX, CSS/fonts and any genre-specific source preparation, including preludes.
+KaTeX, CSS/fonts and any genre-specific source preparation.
+
+A project's TeX macros go in the component, which reads its prelude before
+every formula:
+
+```js
+const ProjectFormula = createMathComponent(katex, {
+  prelude: String.raw`\newcommand{\NN}{\mathbb{N}}`,
+});
+```
+
+Each formula reads the prelude afresh, so a formula's own `\gdef` never reaches
+another. Create one component per prelude.
 
 The leaf uses `renderToString` with HTML and accessible MathML during rendering.
 Memoization depends only on source and display mode; correctness does not rely
