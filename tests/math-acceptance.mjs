@@ -44,24 +44,7 @@ assert.match(formula(String.raw`\gdef\castleak{Z}\castleak`), />Z</);
 assert.doesNotMatch(formula(String.raw`\castleak`), />Z</, "macros never leak to another evaluation");
 const blocked = formula(String.raw`\href{javascript:alert(1)}{unsafe}`);
 assert.doesNotMatch(blocked, /<a\b|href=/, "untrusted TeX cannot create a link");
-// Prelude support: preludeFor(preludeId) prepends project macros cleanly without leaking across leaves.
-const preludes = { default: String.raw`\newcommand{\NN}{\mathbb{N}}` };
-const PreludeMath = createMathComponent(katex, { preludeFor: id => preludes[id] });
-const withPrelude = renderToStaticMarkup(createElement(PreludeMath, {
-  source: String.raw`n \in \NN`,
-  "data-verso-math-mode": "inline",
-  "data-verso-math-prelude": "default",
-}));
-assert.match(withPrelude, /class="katex"/);
-assert.match(withPrelude, /mathbb/, "project prelude macros expand cleanly");
-assert.doesNotMatch(withPrelude, /#cc0000|katex-error/, "project prelude macros produce no error");
-const withoutPrelude = renderToStaticMarkup(createElement(PreludeMath, {
-  source: String.raw`n \in \NN`,
-  "data-verso-math-mode": "inline",
-}));
-assert.match(withoutPrelude, /#cc0000/, "leaves without preludeId do not inherit another leaf's prelude");
-assert.doesNotMatch(withoutPrelude, /mathbb/, "undefined macro does not expand without preludeId");
-console.log("Math SSR: document injection, inline/display, malformed recovery, escaping, attributes, preludeFor and macro isolation PASS");
+console.log("Math SSR: document injection, inline/display, malformed recovery, escaping, attributes and macro isolation PASS");
 
 const directory = resolve(root, "_out/math");
 await stageProgram("+VersoCastTests.Math:vir", directory);

@@ -1,72 +1,55 @@
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
-import katex from "katex";
 import { chromium } from "playwright";
-import { createMathComponent } from "verso-cast/katex";
 import { openTestRuntime } from "./runtime.mjs";
 
 const { runtime } = await openTestRuntime("+VersoCastTests.SnippetCapabilities:vir");
 let docHtml, bareHtml, blocksHtml, inlinesHtml;
 try {
-  docHtml = renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderDocument", false, ""));
-  bareHtml = renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderDocument", true, "p1-"));
-  blocksHtml = renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderBlocks", true, "pop-2-"));
-  inlinesHtml = renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderInlines", "inl-3-"));
+  docHtml = renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderDocument", false));
+  bareHtml = renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderDocument", true));
+  blocksHtml = renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderBlocks", true));
+  inlinesHtml = renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderInlines"));
 
-  // C1: chrome (.document vs .bare), renderBlocks, renderInlines, idPrefix.
+  // Entry points and chrome.
   assert.match(docHtml, /<article[^>]*class="vir-verso-document"/);
   assert.match(bareHtml, /<article[^>]*class="vir-verso-bare"/);
-  assert.match(blocksHtml, /<div[^>]*class="vir-verso-bare"/, "renderBlocks wraps in bare div without synthetic article");
-  assert.doesNotMatch(blocksHtml, /<article|<section/, "renderBlocks emits no Part wrapper");
+  assert.match(blocksHtml, /<div[^>]*class="vir-verso-bare"/, "renderBlocks wraps in a div with the requested chrome");
+  assert.doesNotMatch(blocksHtml, /<article|<section/, "renderBlocks emits no part wrapper");
   assert.match(inlinesHtml, /<span[^>]*class="vir-verso-inline"/, "renderInlines renders phrasing content");
+  assert.doesNotMatch(inlinesHtml, /<(div|p|article|section)\b/, "renderInlines emits no block content");
 
-  assert.match(bareHtml, /href="#p1-sec-1"/, "idPrefix scopes same-container #fragment hrefs");
-  assert.match(bareHtml, /id="p1-fn-n1"/, "idPrefix scopes footnote ids");
-  assert.match(bareHtml, /href="https:\/\/lean-lang\.org\/"/, "idPrefix leaves external links untouched");
-  assert.match(blocksHtml, /href="#pop-2-sec-1"/);
-  assert.match(blocksHtml, /id="pop-2-fn-n1"/);
-  assert.match(inlinesHtml, /href="#inl-3-ref"/);
-  assert.match(inlinesHtml, /id="inl-3-fn-f0"/);
-
-  // C4: renderLink? intercepts matching destinations while falling back cleanly for others.
+  // Links: renderLink? replaces matching destinations; others stay plain anchors.
   assert.match(docHtml, /<button[^>]*data-custom-link="Nat\.add"[^>]*>custom decl<\/button>/);
   assert.match(inlinesHtml, /<button[^>]*data-custom-link="Nat\.zero"[^>]*>decl<\/button>/);
+  assert.match(docHtml, /<a href="#sec-1">local section<\/a>/);
+  assert.match(docHtml, /<a href="https:\/\/lean-lang\.org\/">external<\/a>/);
 
-  // C4: renderMath with preludeId? passes data-verso-math-prelude to createMathComponent({ preludeFor }).
-  const MathFormula = createMathComponent(katex, {
-    preludeFor: id => id === "default" ? String.raw`\newcommand{\NN}{\mathbb{N}}` : "",
-  });
-  const mathHtml = renderToStaticMarkup(
-    runtime.call("VersoCastTests.SnippetCapabilities.renderMathPrelude", MathFormula, "default"));
-  assert.match(mathHtml, /data-verso-math-prelude="default"/);
-  assert.match(mathHtml, /class="katex"/);
-  assert.match(mathHtml, /mathbb/, "preludeId macro expands in renderMath");
-  assert.doesNotMatch(mathHtml, /#cc0000|katex-error/);
-
-  // C3: zero inline style props on standard elements / tokens and zero color-scheme forcing.
-  assert.doesNotMatch(docHtml, /color-scheme/i, "Cast stylesheet and markup never force color-scheme");
-  assert.doesNotMatch(docHtml, /<article[^>]*style=/, "document root uses stylesheet, not inline style");
-  assert.doesNotMatch(docHtml, /<span[^>]*data-verso-token="true"[^>]*style=/, "tokens have zero inline style");
-  assert.match(docHtml, /<code[^>]*class="hl lean"/, "highlighted code emits .hl.lean");
-  assert.match(docHtml, /class="token keyword"[^>]*data-verso-token="true"[^>]*data-verso-token-kind="keyword"/);
-  assert.match(docHtml, /class="token const"[^>]*data-verso-token="true"[^>]*data-verso-token-kind="const"/);
-  assert.match(docHtml, /class="token literal string"[^>]*data-verso-token="true"[^>]*data-verso-token-kind="str"/);
-  assert.match(docHtml, /class="token comment line"[^>]*data-verso-token="true"[^>]*data-verso-token-kind="lineComment"/);
+  // Styling lives in the sheet: no inline style on Cast's own elements, and
+  // tokens carry Verso's own class names.
+  assert.doesNotMatch(docHtml, /color-scheme/i, "Cast never forces color-scheme");
+  assert.doesNotMatch(docHtml, /<article[^>]*style=/, "document root uses the stylesheet");
+  assert.doesNotMatch(docHtml, /<span[^>]*data-verso-token="true"[^>]*style=/, "tokens carry no inline style");
+  assert.match(docHtml, /<code[^>]*class="hl lean"/, "highlighted code is wrapped in .hl.lean");
+  assert.match(docHtml, /<span class="keyword token" data-verso-token="true">theorem<\/span>/);
+  assert.match(docHtml, /<span class="const token" data-verso-token="true">Nat\.add<\/span>/);
+  assert.match(docHtml, /<span class="literal string token" data-verso-token="true">&quot;ok&quot;<\/span>/);
+  assert.match(docHtml, /<span class="comment line token" data-verso-token="true">-- note<\/span>/);
 } finally {
   runtime.dispose();
 }
-console.log("Snippet C1/C3/C4 SSR: chrome, renderBlocks, renderInlines, idPrefix, renderLink?, preludeFor and token hooks PASS");
+console.log("Snippet SSR: chrome, renderBlocks, renderInlines, renderLink? and Verso token classes PASS");
 
-// Chromium checks: color-scheme inheritance (light host stays light under OS dark mode!),
-// bare chrome has no card border/padding, and single-class / --verso-* overrides beat :where(...).
+// Chromium: color-scheme comes from the host, bare chrome has no card,
+// adapter containers lay out their blocks, and host CSS beats :where(...).
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
     .light-host { color-scheme: light; }
     .adaptive-host { color-scheme: light dark; }
-    .verso-override { --verso-token-keyword: rgb(40, 50, 60); }
-    .class-override .token.keyword { color: rgb(10, 20, 30); }
+    .verso-override { --verso-token-keyword: rgb(40, 50, 60); --verso-block-gap: 3px; }
+    .class-override .keyword { color: rgb(10, 20, 30); }
     .vscode-override { --vscode-symbolIcon-keywordForeground: rgb(70, 80, 90); }
   </style></head><body>
     <div id="light" class="light-host">${docHtml}</div>
@@ -92,19 +75,33 @@ try {
   assert.deepEqual(bareBox, { borderTopWidth: "0px", paddingTop: "0px", borderRadius: "0px" },
     "bare chrome omits card border, padding, and radius");
 
-  const versoColor = await page.locator('#verso-var [data-verso-token-kind="keyword"]').first()
+  const group = await page.locator('#light [data-verso-kind="paragraph-group"]').evaluate(n => {
+    const s = getComputedStyle(n);
+    return { display: s.display, rowGap: s.rowGap };
+  });
+  assert.deepEqual(group, { display: "grid", rowGap: "10px" }, "styles.part spaces an adapter's blocks");
+
+  const inlineWhiteSpace = await page.locator('#light p code.hl.lean').first()
+    .evaluate(n => getComputedStyle(n).whiteSpace);
+  assert.equal(inlineWhiteSpace, "pre-wrap", "inline highlighted code keeps its spaces");
+
+  const versoColor = await page.locator('#verso-var .hl.lean .keyword').first()
     .evaluate(n => getComputedStyle(n).color);
   assert.equal(versoColor, "rgb(40, 50, 60)", "--verso-token-keyword on ancestor overrides token color");
 
-  const classColor = await page.locator('#class-win .token.keyword').first()
+  const versoGap = await page.locator('#verso-var [data-verso-kind="paragraph-group"]')
+    .evaluate(n => getComputedStyle(n).rowGap);
+  assert.equal(versoGap, "3px", "--verso-block-gap themes styles.part containers");
+
+  const classColor = await page.locator('#class-win .hl.lean .keyword').first()
     .evaluate(n => getComputedStyle(n).color);
   assert.equal(classColor, "rgb(10, 20, 30)", "single class selector overrides zero-specificity :where() without !important");
 
-  const vscodeColor = await page.locator('#vscode-var [data-verso-token-kind="keyword"]').first()
+  const vscodeColor = await page.locator('#vscode-var .hl.lean .keyword').first()
     .evaluate(n => getComputedStyle(n).color);
   assert.equal(vscodeColor, "rgb(70, 80, 90)", "--vscode-* fallback still overrides token color");
 
-  console.log("Snippet C1/C3/C4 Chromium: color-scheme inheritance, bare chrome, --verso-* and single-class override PASS");
+  console.log("Snippet Chromium: host color-scheme, bare chrome, container layout, --verso-* and class overrides PASS");
 } finally {
   await browser.close();
 }

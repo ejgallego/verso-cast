@@ -9,29 +9,20 @@ namespace VersoCast.Renderer.Table
 open Lean.Vir Lean.Vir.React
 open scoped Lean.Vir.Js Lean.Vir.ProofWidgets.Jsx
 
-/-- Borrowed native styles, allocated once in the component factory. -/
+/-- Native strings allocated once in the component factory. The table's look
+comes from `Style.sheet`, keyed by `data-verso-kind="table"` and
+`data-verso-table-alignment`. -/
 structure Styles where
-  table : Js Props
-  left : Js Props
-  right : Js Props
-  cell : Js Props
-  header : Js Props
-  styleKey : Js String
   scopeKey : Js String
   column : Js String
 
 def Styles.create : ReactM Styles := do
-  let empty ← Js.Object.empty
-  return {
-    table := empty, left := empty, right := empty, cell := empty, header := empty
-    styleKey := (← js#"style")
-    scopeKey := (← js#"scope")
-    column := (← js#"col") }
+  return { scopeKey := (← js#"scope"), column := (← js#"col") }
 
 /-- Group flat lazy cells into a valid table. Malformed shapes return `none`
 before consuming any cell; callers can delegate to visible fallback. Each cell
 is rendered once, retaining its supplied key and navigation/change attributes.
-Cell thunks must return fresh props; this helper sets their style and header scope.
+Cell thunks must return fresh props; this helper sets the header cells' scope.
 Explicit thead/tbody keep live and parsed SSR structures equal. -/
 def render (styles : Styles) (props : Js Props) (columns : Nat) (header : Bool)
     (cells : Array (Unit → ReactM (Js Props × Array (Js Node)))) : ReactM (Option (Js Node)) := do
@@ -40,7 +31,6 @@ def render (styles : Styles) (props : Js Props) (columns : Nat) (header : Bool)
     let nodes ← (cells.extract (row * columns) ((row + 1) * columns)).mapM fun cell => do
       let (props, nodes) ← cell ()
       let isHeader := header && row == 0
-      Js.Object.set props styles.styleKey (if isHeader then styles.header else styles.cell)
       if isHeader then
         Js.Object.set props styles.scopeKey styles.column
         return ← jsx%{<th @props={props}>{Js.Array.ofArray nodes}</th>}

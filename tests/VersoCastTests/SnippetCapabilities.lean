@@ -6,10 +6,9 @@ public import VersoCast.Manual
 public import VersoCast.Highlighting
 meta import Vir.Attributes
 
-/-! VIR exports exercising Spec v2 C1 (`renderBlocks`, `renderInlines`,
-`Options.chrome := .bare`, `Options.idPrefix`), C3 (zero-specificity `:where`
-theming, `color-scheme` inheritance, `data-verso-token-kind` + `.hl.lean`),
-and C4 (`Renderers.renderLink?`, `renderMath` with `preludeId?`). -/
+/-! VIR exports for embedding Verso content: `render` and `renderBlocks` with
+either chrome, `renderInlines`, `Renderers.renderLink?`, the zero-specificity
+stylesheet, Verso's token classes, and `styles.part` containers. -/
 
 public section
 namespace VersoCastTests.SnippetCapabilities
@@ -41,7 +40,10 @@ private def sampleBlocks : Array (Block Genre.Manual) := #[
     .other { name := `Verso.Genre.Manual.InlineLean.Inline.name,
              data := Lean.toJson sampleHighlight } #[]
   ],
-  .code "plain block"
+  .code "plain block",
+  -- An adapter container: Manual renders a paragraph group as a `div`.
+  .other { name := `Verso.Genre.Manual.Block.paragraph, data := .null }
+    #[.para #[.text "Grouped one"], .para #[.text "Grouped two"]]
 ]
 
 private def samplePart : Part Genre.Manual :=
@@ -59,23 +61,19 @@ private def linkRenderers (styles : Renderer.Styles) : ReactM (Renderer.Renderer
   }
 
 @[vir_export]
-def renderDocument (bare : Bool) (idPrefix : String) : ReactM (Js Node) := do
+def renderDocument (bare : Bool) : ReactM (Js Node) := do
   let styles ← Renderer.Styles.create
   let renderers ← linkRenderers styles
-  Renderer.render styles samplePart
-    { chrome := if bare then .bare else .document, idPrefix }
-    renderers
+  Renderer.render styles samplePart { chrome := if bare then .bare else .document } renderers
 
 @[vir_export]
-def renderBlocks (bare : Bool) (idPrefix : String) : ReactM (Js Node) := do
+def renderBlocks (bare : Bool) : ReactM (Js Node) := do
   let styles ← Renderer.Styles.create
   let renderers ← linkRenderers styles
-  Renderer.renderBlocks styles sampleBlocks
-    { chrome := if bare then .bare else .document, idPrefix }
-    renderers
+  Renderer.renderBlocks styles sampleBlocks { chrome := if bare then .bare else .document } renderers
 
 @[vir_export]
-def renderInlines (idPrefix : String) : ReactM (Js Node) := do
+def renderInlines : ReactM (Js Node) := do
   let styles ← Renderer.Styles.create
   let renderers ← linkRenderers styles
   let inlines : Array (Inline Genre.Manual) := #[
@@ -85,11 +83,6 @@ def renderInlines (idPrefix : String) : ReactM (Js Node) := do
     .link #[.text "decl"] "decl://Nat.zero",
     .footnote "f0" #[.text "Inline note"]
   ]
-  Renderer.renderInlines styles inlines { chrome := .bare, idPrefix } renderers
-
-@[vir_export]
-def renderMathPrelude (math : FunctionComponent Props) (preludeId : String) : ReactM (Js Node) := do
-  let styles ← Renderer.Styles.create
-  Renderer.renderMath styles "math-prelude" .inline "\\NN" #[] (some math) (some preludeId)
+  Renderer.renderInlines styles inlines {} renderers
 
 end VersoCastTests.SnippetCapabilities

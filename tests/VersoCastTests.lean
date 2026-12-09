@@ -18,6 +18,7 @@ public import VersoCastTests.Navigation
 public import VersoCastTests.Changes
 import VersoCastTests.SourceMap
 import VersoCastTests.PreviewChanges
+import VersoCastTests.Style
 meta import VersoCast.Renderer
 meta import VersoCast.Manual
 meta import VersoManual.Basic
@@ -59,7 +60,7 @@ private def applicationExtensions : Renderer.Renderers Genre.Manual := { content
       let props ← js%{ "key" := (← JsValue.ofString key) }
       return some (← Node.fragment props (← Js.Array.empty))
     else if ext.name == `Test.notice then
-      let props ← attributes "notice" (← Renderer.Style.unsupported)
+      let props ← attributes "notice" (← Js.Object.empty)
       let childNodes ← children.render ()
       return some (← jsx%{<aside @props={props}>{Js.Array.ofArray childNodes}</aside>})
     else return none

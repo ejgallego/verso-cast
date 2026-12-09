@@ -97,11 +97,11 @@ def createRenderers (styles : Renderer.Styles)
           alt={← JsValue.ofString alt} className={← JsValue.ofString classes} style={imageStyle}/>})
       | .leanCode source | .name source =>
         let .ok highlighted := Code.decodeHighlighted source | return none
-        return some (← jsx%{<code key={← JsValue.ofString key} style={code.highlighting.inlineCode}>
-          {VersoCast.Highlighting.render code.highlighting highlighted}</code>})
+        return some (← jsx%{<code key={← JsValue.ofString key} className="hl lean">
+          {VersoCast.Highlighting.render highlighted}</code>})
       | .slideCode source =>
         let .ok contents := Code.decode source | return none
-        return some (← jsx%{<code key={← JsValue.ofString key} style={code.highlighting.inlineCode}>
+        return some (← jsx%{<code key={← JsValue.ofString key} className="hl lean">
           {Code.render code "content" contents}</code>})
       | _ => return none
     renderBlock? := fun key attributes extension children => do
@@ -129,19 +129,19 @@ def createRenderers (styles : Renderer.Styles)
         apply props
         return some (← jsx%{<div @props={props}>{Js.Array.ofArray (← children.render ())}</div>})
       | .otherLanguage language code =>
-        let props ← attributes "code" styles.codeBlock
+        let props ← attributes "code" styles.plain
         return some (← jsx%{<pre @props={props}><code
           className={← JsValue.ofString s!"language-{language}"}
           data-language={← JsValue.ofString language}>{ProofWidgets.Html.text code}</code></pre>})
       | .leanCode source panel =>
         let .ok highlighted := Code.decodeHighlighted source | return none
-        let props ← attributes "lean" code.highlighting.block
+        let props ← attributes "lean" styles.plain
         Js.Object.set props (← js#"data-slide-panel-requested") (← JsValue.ofBool panel)
         return some (← jsx%{<pre @props={props}><code className={← js#"hl lean block"}>
-          {VersoCast.Highlighting.render code.highlighting highlighted}</code></pre>})
+          {VersoCast.Highlighting.render highlighted}</code></pre>})
       | .slideCode source panel stretch =>
         let .ok contents := Code.decode source | return none
-        let props ← attributes "lean" code.highlighting.block
+        let props ← attributes "lean" styles.plain
         Js.Object.set props (← js#"data-slide-panel-requested") (← JsValue.ofBool panel)
         if stretch then Renderer.appendClass props styles.strings.keys.className (← js#" r-stretch")
         return some (← jsx%{<pre @props={props}><code className={← js#"hl lean block"}>
@@ -152,7 +152,7 @@ def createRenderers (styles : Renderer.Styles)
         if style.rowHeaders || style.stripedRows || style.stripedCols ||
             style.rowSeps || style.colSeps || style.headerSep || style.cellGap.isSome then return none
         let some cells := children.listItems? () | return none
-        return ← Renderer.Table.render tables (← attributes "table" tables.table) columns style.colHeaders cells
+        return ← Renderer.Table.render tables (← attributes "table" styles.plain) columns style.colHeaders cells
       | _ => return none
     renderPart? := fun key metadata _part renderDefault => do
       let props ← js%{ "key" := (← JsValue.ofString key),

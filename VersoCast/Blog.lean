@@ -41,7 +41,6 @@ metadata is client-owned. References, registered site components and arbitrary
 HTML keep visible fallbacks; no site traversal or scripting is copied here. -/
 def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles) :
     ReactM (Renderer.Renderers g) := do
-  let highlighting ← Highlighting.Styles.create
   let labelStyle ← js%{ "fontWeight" := (← js#"600"), "fontSize" := (← js#"0.8rem") }
   let lexed := fun (content : Genre.Blog.LexedText) => do
     content.content.mapIdxM fun index (category, text) => do
@@ -56,10 +55,10 @@ def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles
       let extension : Genre.Blog.InlineExt := bg.inline_eq ▸ extension
       match extension with
       | .highlightedCode _ highlighted | .customHighlight highlighted =>
-        return some (← jsx%{<code key={← JsValue.ofString key} style={highlighting.inlineCode}>
-          {Highlighting.render highlighting highlighted}</code>})
+        return some (← jsx%{<code key={← JsValue.ofString key} className="hl lean">
+          {Highlighting.render highlighted}</code>})
       | .lexedText content =>
-        return some (← jsx%{<code key={← JsValue.ofString key} style={highlighting.inlineCode}>
+        return some (← jsx%{<code key={← JsValue.ofString key}>
           {Js.Array.ofArray (← lexed content)}</code>})
       | .message message traces =>
         return some (← jsx%{<code key={← JsValue.ofString key}>
@@ -72,15 +71,15 @@ def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles
       let extension : Genre.Blog.BlockExt := bg.block_eq ▸ extension
       match extension with
       | .highlightedCode _ highlighted =>
-        let props ← attributes "lean" highlighting.block
-        return some (← jsx%{<pre @props={props}><code>{Highlighting.render highlighting highlighted}</code></pre>})
+        let props ← attributes "lean" styles.plain
+        return some (← jsx%{<pre @props={props}><code className="hl lean">{Highlighting.render highlighted}</code></pre>})
       | .lexedText content =>
-        let props ← attributes "lexed" highlighting.block
+        let props ← attributes "lexed" styles.plain
         Js.Object.set props (← js#"data-language") (← JsValue.ofString content.name)
         return some (← jsx%{<pre @props={props}><code>{Js.Array.ofArray (← lexed content)}</code></pre>})
       | .message summarize message traces =>
-        let props ← attributes "lean-output" (highlighting.message message.severity)
-        return some (← Highlighting.renderMessage highlighting labelStyle props message summarize traces)
+        let props ← attributes "lean-output" styles.plain
+        return some (← Highlighting.renderMessage labelStyle props message summarize traces)
       | .htmlDiv classes =>
         let props ← attributes "html-div" styles.part
         Renderer.appendClass props styles.strings.keys.className (← JsValue.ofString s!" {classes}")
@@ -94,7 +93,6 @@ def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles
         let props ← attributes "docstring-section" styles.part
         let (headingProps, inlines) ← title ()
         -- Reuse the title paragraph's key/source/focus/change attributes.
-        Js.Object.set headingProps styles.strings.keys.style (styles.heading (level + 1))
         Js.Object.set headingProps styles.strings.keys.dataVersoKind (← js#"docstring-heading")
         let heading ← Node.createElement
           (← ElementType.tag (← JsValue.ofString s!"h{level + 1}")) headingProps

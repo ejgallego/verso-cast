@@ -26,7 +26,7 @@ public def Consumer.createView {genre : Verso.Doc.Genre}
       let props ← js%{ "key" := (← JsValue.ofString key) }
       return some (← jsx%{<mark @props={props}>{Js.Array.ofArray (← children ())}</mark>})
     renderBlock? := fun _ attributes _ children => do
-      let props ← attributes "consumer-note" styles.unsupported
+      let props ← attributes "consumer-note" styles.part
       return some (← jsx%{<aside @props={props}>{Js.Array.ofArray (← children.render ())}</aside>})
     renderPart? := fun _ _ _ renderDefault => do
       let header : Renderer.HeaderRenderer := fun level props title => do
