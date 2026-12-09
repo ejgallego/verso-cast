@@ -46,6 +46,12 @@ produce phrasing content, so paragraphs remain valid HTML.
 structure Renderers (g : Doc.Genre) where
   /-- Optional stable leaf component. It receives source, mode and caller attributes. -/
   mathComponent? : Option (FunctionComponent Props) := none
+  /-- Optional link interceptor for `.link content destination`. Receives the
+  sibling-local React key, destination URL, and lazy rendered children.
+  Return `none` to fall back to a plain `<a href={destination}>`. -/
+  renderLink? : (key : String) → (destination : String) →
+      (children : Unit → ReactM (Array (Js Node))) → ReactM (Option (Js Node)) :=
+    fun _ _ _ => pure none
   /-- Replace an inline extension using its sibling-local React key (not a source path),
   or return `none` for the visible fallback. -/
   renderInline? : (key : String) → g.Inline →
@@ -97,6 +103,15 @@ def appendClass (props : Js Props) (classKey suffix : Js String) : ReactM Unit :
   let current ← Js.String.fromAny (← Js.Object.get props classKey)
   Js.Object.set props classKey (← Js.String.concat current suffix)
 
+/-- Container presentation chrome for rendered documents and snippets.
+`.document` wraps content in the default bordered card (`.vir-verso-document`).
+`.bare` omits card border/padding/radius/background (`.vir-verso-bare`) so
+embedded popups and panels inherit their host surface. -/
+inductive Chrome where
+  | document
+  | bare
+deriving Repr, DecidableEq, Inhabited, BEq
+
 /-- Options computed by the stateful component before constructing the Verso VDOM. -/
 structure Options (g : Doc.Genre) where
   /-- Opt-in inspection labels/tooltips and document diagnostic summaries.
@@ -109,10 +124,20 @@ structure Options (g : Doc.Genre) where
   select them separately. Hidden/missing addresses do not select a substitute.
   No DOM focus or scrolling is performed. -/
   focus : Option String := none
+  /-- Container chrome: `.document` (default bordered card) or `.bare` (no card chrome). -/
+  chrome : Chrome := .document
+  /-- Optional prefix prepended to every generated DOM `id`, `aria-labelledby`,
+  `aria-describedby`, `htmlFor`, and same-container `#fragment` footnote/anchor
+  target so multiple pinned/nested popups never collide. -/
+  idPrefix : String := ""
   /-- Later attributes override style/class defaults, never mutate their values.
   When debug is enabled, Cast's diagnostic summary attributes are written last. -/
   attributes : Array Attribute := #[]
   /-- Override the adapter identity policy, e.g. with a prepared state key. -/
   fingerprint? : Option (Fingerprint.Value g → Option String) := none
+
+/-- Prefix a generated DOM id with `options.idPrefix` when non-empty. -/
+def Options.scopedId (options : Options g) (raw : String) : String :=
+  if options.idPrefix.isEmpty then raw else options.idPrefix ++ raw
 
 end VersoCast.Renderer

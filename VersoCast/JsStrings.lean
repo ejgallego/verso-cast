@@ -17,6 +17,7 @@ open Lean.Vir
 /-- JavaScript property names shared by every renderer invocation. -/
 structure Keys where
   key : Js String
+  id : Js String
   className : Js String
   style : Js String
   title : Js String
@@ -26,6 +27,9 @@ structure Keys where
   precedence : Js String
   dataLanguage : Js String
   dataVersoMathMode : Js String
+  dataVersoMathPrelude : Js String
+  dataVersoToken : Js String
+  dataVersoTokenKind : Js String
   dataVersoBlock : Js String
   dataVersoListItem : Js String
   dataVersoPart : Js String
@@ -61,6 +65,10 @@ structure Values where
   listItemClass : Js String
   listItemFocusedClass : Js String
   documentClass : Js String
+  bareClass : Js String
+  inlineClass : Js String
+  hlCodeClass : Js String
+  trueStr : Js String
   /-- Element type of the shared stylesheet. -/
   styleTag : Js String
 
@@ -71,6 +79,7 @@ structure Fixed where
 private def createKeys : RuntimeM Keys := do
   return {
     key := ← JsValue.ofString "key"
+    id := ← JsValue.ofString "id"
     className := ← JsValue.ofString "className"
     style := ← JsValue.ofString "style"
     title := ← JsValue.ofString "title"
@@ -80,6 +89,9 @@ private def createKeys : RuntimeM Keys := do
     precedence := ← JsValue.ofString "precedence"
     dataLanguage := ← JsValue.ofString "data-language"
     dataVersoMathMode := ← JsValue.ofString "data-verso-math-mode"
+    dataVersoMathPrelude := ← JsValue.ofString "data-verso-math-prelude"
+    dataVersoToken := ← JsValue.ofString "data-verso-token"
+    dataVersoTokenKind := ← JsValue.ofString "data-verso-token-kind"
     dataVersoBlock := ← JsValue.ofString "data-verso-block"
     dataVersoListItem := ← JsValue.ofString "data-verso-list-item"
     dataVersoPart := ← JsValue.ofString "data-verso-part"
@@ -116,6 +128,10 @@ private def createValues : RuntimeM Values := do
     listItemClass := ← JsValue.ofString "vir-verso-list-item"
     listItemFocusedClass := ← JsValue.ofString "vir-verso-list-item vir-verso-block-focused"
     documentClass := ← JsValue.ofString "vir-verso-document"
+    bareClass := ← JsValue.ofString "vir-verso-bare"
+    inlineClass := ← JsValue.ofString "vir-verso-inline"
+    hlCodeClass := ← JsValue.ofString "hl lean"
+    trueStr := ← JsValue.ofString "true"
     styleTag := ← JsValue.ofString "style"
   }
 
