@@ -64,15 +64,17 @@ const runtime = await createVirRuntime({
 const View = runtime.call("CastManualPreview.createComponent");
 const root = createRoot(document.getElementById("app"));
 let typedRuntime;
-let publicSession = session, loadedPage, selection, controller;
+let publicSession = session, loadedPage, loadedValue, bridgeHandles, selection, controller;
 const lifecycle = [];
 // Observe committed state in a test-only layout effect, never a precommit
 // publication callback. Production request and presentation code are unchanged.
 const revealed = [];
 function TestHost({ selection, position, decode, view, locate, debugPanel, inspect }) {
+  bridgeHandles = { view, locate };
   const state = usePage(selection, decode);
   React.useLayoutEffect(() => {
     if (!state.matchesSelection) return;
+    loadedValue = state.lastGood.value;
     loadedPage = inspect(state.lastGood.value);
     lifecycle.push("committed");
   }, [state.lastGood, state.matchesSelection, inspect]);
@@ -135,6 +137,29 @@ window.manualPreview = {
   },
   get calls() { return calls; },
   get revealed() { return [...revealed]; },
+  async checkBridgeGuards() {
+    const { view, locate } = bridgeHandles;
+    const locateBad = [
+      locate(null, "part-root-block-0"),
+      locate(undefined, "part-root-block-0"),
+      locate(loadedValue, null),
+      locate(loadedValue, 42),
+    ];
+    const host = document.createElement("div");
+    const scratch = createRoot(host);
+    try {
+      await settle(() => scratch.render(React.createElement(view, { data: loadedValue })));
+      const omittedHeading = host.querySelector("article h1")?.textContent ?? "";
+      await settle(() => scratch.render(React.createElement(view, {
+        data: loadedValue, previous: null, debug: null, matchesSelection: null,
+        cursorLine: Number.NaN, cursorCharacter: 1.5,
+      })));
+      const invalidHeading = host.querySelector("article h1")?.textContent ?? "";
+      return { locateBad, omittedHeading, invalidHeading };
+    } finally {
+      await settle(() => scratch.unmount());
+    }
+  },
   get activeRequest() { return !!controller && !controller.signal.aborted; },
   get pendingCount() { return pending.length; },
   get abortedCount() { return pending.filter(reply => reply.signal.aborted).length; },
