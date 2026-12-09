@@ -1,0 +1,38 @@
+{
+  "format": "verso-cast-ir",
+  "version": 1,
+  "kind": "decl",
+  "revision": "golden-invalid-dag-budget",
+  "exports": {
+    "tokens": [],
+    "tokenInfos": [],
+    "code": [
+      ["s", "a"],
+      ["seq", [0, 0]],
+      ["seq", [1, 1]],
+      ["seq", [2, 2]],
+      ["seq", [3, 3]],
+      ["seq", [4, 4]],
+      ["seq", [5, 5]],
+      ["seq", [6, 6]],
+      ["seq", [7, 7]],
+      ["seq", [8, 8]],
+      ["seq", [9, 9]],
+      ["seq", [10, 10]],
+      ["seq", [11, 11]],
+      ["seq", [12, 12]],
+      ["seq", [13, 13]],
+      ["seq", [14, 14]],
+      ["seq", [15, 15]],
+      ["seq", [16, 16]],
+      ["seq", [17, 17]]
+    ],
+    "messageContents": [],
+    "goals": []
+  },
+  "payload": {
+    "decl": "Demo.dagBomb",
+    "declKind": "def",
+    "signatureWide": 18
+  }
+}

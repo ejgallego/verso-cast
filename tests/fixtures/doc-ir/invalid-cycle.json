@@ -1,0 +1,20 @@
+{
+  "format": "verso-cast-ir",
+  "version": 1,
+  "kind": "decl",
+  "revision": "golden-invalid-cycle",
+  "exports": {
+    "tokens": [],
+    "tokenInfos": [],
+    "code": [
+      ["seq", [0]]
+    ],
+    "messageContents": [],
+    "goals": []
+  },
+  "payload": {
+    "decl": "Demo.cycle",
+    "declKind": "def",
+    "signatureWide": 0
+  }
+}
