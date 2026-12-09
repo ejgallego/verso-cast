@@ -75,7 +75,9 @@ export function usePage(selection, decode) {
           { key: "decode", label: "Decode", nanos: Math.round(decodeMs * 1e6) }];
         const lastUpdate = { id: ++nextUpdateId, ok: true, version: reply.version,
           bytes: utf8Bytes(reply.documentJson), phases, times: { notified, requested, received, decoded } };
-        publish(() => ({ lastGood: { selection, value: result.value }, lastUpdate, status: { kind: "ready" } }));
+        // The RPC reference addresses this page in follow-up queries such as focus.
+        publish(() => ({ lastGood: { selection, value: result.value, snapshotRef: reply.snapshotRef },
+          lastUpdate, status: { kind: "ready" } }));
       }, error => {
         const message = error?.code === -32602 && typeof error.message === "string" ? error.message.trim() : "";
         failed(message || "Could not load this page. Showing the last successful preview, if any.");
@@ -102,8 +104,11 @@ export function usePage(selection, decode) {
 }
 
 /** Opaque Lean data is forwarded unchanged; native React owns its reachability. */
-export function renderPage(bridge, state, { debug = false } = {}) {
+/** focus is a render path from the focus RPC; highlightChanges marks blocks that
+ * changed since the previously displayed page of the same file. */
+export function renderPage(bridge, state, { debug = false, focus = null, highlightChanges = false } = {}) {
   return state.lastGood ? createElement(bridge.view, {
     data: state.lastGood.value, matchesSelection: state.matchesSelection, debug,
+    focus: typeof focus === "string" ? focus : "", highlightChanges,
   }) : null;
 }

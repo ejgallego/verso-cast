@@ -412,6 +412,13 @@ paths.
 instances. For finer highlighting, supply paths directly in `Options.changedIds`.
 Focus and change markers are independent.
 
+The Manual preview supplies both. Its server's `focus` method maps a cursor
+position to the render path of the enclosing block or heading through the
+source syntax Verso retains for the displayed page (`VersoCast.Manual.Preview.Source`).
+Its view compares each newly displayed page with the previous one of the same
+file when highlighting is on, ignoring the source-offset numbering of
+highlighted code tokens, which an edit above them shifts without changing them.
+
 ## Native attributes and ownership
 
 `Options.debug` defaults to `false`. Source addresses, node kinds, focus/change

@@ -27,3 +27,10 @@ meta def PreviewServerProbe.admit (query : PageQuery) : RequestM (RequestTask St
 
 #doc (Manual) "Preview original" =>
 A checked page.
+
+A second paragraph,
+over two lines.
+
+# A section
+
+Section text.

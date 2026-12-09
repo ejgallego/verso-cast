@@ -117,6 +117,9 @@ try {
     const headline = panel?.querySelector('div > div > span')?.textContent ?? '';
     return { status: document.querySelector('[data-cast-preview-shell] [role=status]')?.textContent ?? '',
       text: document.querySelector('article')?.innerText ?? '', headline,
+      focus: document.querySelector('[data-cast-focus]')?.dataset.castFocus ?? '',
+      focused: [...document.querySelectorAll('article .vir-verso-block-focused')].map(node => node.textContent),
+      changed: [...document.querySelectorAll('article .vir-verso-block-changed')].map(node => node.textContent),
       version: Number(headline.match(/· v(\\d+)/)?.[1] ?? NaN),
       total: Number(bar?.dataset.versoTotalNanos ?? NaN),
       phases: [...(bar?.querySelectorAll('[data-verso-phase]') ?? [])].map(node => [node.dataset.versoPhase, Number(node.dataset.versoNanos)]) };
@@ -127,7 +130,9 @@ try {
   const partitions = sample => sample.phases.length > 0 && sample.phases.every(([, nanos]) => nanos >= 0) &&
     Math.abs(sample.phases.reduce((sum, [, nanos]) => sum + nanos, 0) - sample.total) <= 8;
 
-  await preview.eval("document.querySelector('[data-cast-preview-shell] input').click()", context);
+  // Debug on, and Highlight changes on; Follow cursor is on by default.
+  await preview.eval(`[...document.querySelectorAll('[data-cast-preview-shell] label')]
+    .filter(label => /Debug|Highlight changes/.test(label.textContent)).forEach(label => label.querySelector('input').click())`, context);
   await sleep(500);
   let sample = await state();
   log("initial:", describe(sample));
@@ -146,7 +151,8 @@ try {
     for (let poll = 0; poll < 2400; poll++) {
       await sleep(50);
       const current = await state();
-      if (current.text.includes(word) && current.version > after && current.phases.some(([key]) => key === "render")) return current;
+      if (current.text.includes(word) && current.version > after && current.phases.some(([key]) => key === "render") &&
+          current.focused.some(text => text.includes(word))) return current;
     }
     throw Error(`"${word}" never reached the preview`);
   };
@@ -164,6 +170,11 @@ try {
     assert.ok(sample.total / 1e6 <= observed + 100, `${word}: the measured total is bounded by the observed time`);
     assert.ok(sample.phases.find(([key]) => key === "lean")?.[1] > 0, `${word}: Lean processing is measured`);
     assert.equal(sample.status.trim(), "", `${word}: the status settles`);
+    assert.match(sample.focus, /^part-root(-part-\d+)*-block-\d+$/, `${word}: the cursor's block is followed`);
+    assert.equal(sample.focused.length, 1, `${word}: one block is outlined`);
+    assert.ok(sample.changed.some(text => text.includes(word)), `${word}: the edited block is highlighted`);
+    if (sample.changed.length > 2) log("  changed:", sample.changed.map(text => JSON.stringify(text.slice(0, 70))).join(" / "));
+    assert.ok(sample.changed.length <= 2, `${word}: only the edit is highlighted (${sample.changed.length})`);
     report.edits.push({ word, observedMs: Math.round(observed), version: sample.version, total: sample.total, phases: sample.phases });
     version = sample.version;
   }
@@ -186,4 +197,4 @@ assert.equal(createHash("sha256").update(readFileSync(file, "utf8")).digest("hex
 const output = resolve(root, "_out/vscode-e2e");
 mkdirSync(output, { recursive: true });
 writeFileSync(join(output, "report.json"), JSON.stringify(report, null, 2));
-console.log("VS Code preview: real Lean server, typed edits and bursts followed, timing partitions bounded PASS");
+console.log("VS Code preview: real Lean server, typed edits and bursts, cursor focus, change highlights, timing partitions PASS");
