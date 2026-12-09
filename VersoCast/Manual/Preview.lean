@@ -49,22 +49,27 @@ structure Bridge where
   view : FunctionComponent (Props.WithData Snapshot)
 
 /-- Highlighted code numbers its token occurrences by source offset, so text
-inserted above a code block renumbers them without changing what is shown. -/
-private partial def withoutOccurrences : Lean.Json → Lean.Json
-  | .obj fields => Lean.Json.mkObj <| fields.toList.filterMap fun (key, value) =>
-      if key == "occurrence" then none else some (key, withoutOccurrences value)
-  | .arr items => .arr (items.map withoutOccurrences)
-  | json => json
-
-private def sameData (left right : Lean.Json) : Bool :=
-  left == right || withoutOccurrences left == withoutOccurrences right
+inserted above a code block renumbers them without changing what is shown.
+One walk over both values, skipping `occurrence` fields in place: no copies. -/
+partial def dataEqualIgnoringOccurrences : Lean.Json → Lean.Json → Bool
+  | .obj left, .obj right => sameFields left.toList right.toList
+  | .arr left, .arr right => left.isEqv right dataEqualIgnoringOccurrences
+  | left, right => left == right
+where
+  sameFields : List (String × Lean.Json) → List (String × Lean.Json) → Bool
+    | ("occurrence", _) :: left, right => sameFields left right
+    | left, ("occurrence", _) :: right => sameFields left right
+    | (key, value) :: left, (key', value') :: right =>
+      key == key' && dataEqualIgnoringOccurrences value value' && sameFields left right
+    | [], [] => true
+    | _, _ => false
 
 /-- Content equality for change highlighting: extension names and data, with
 occurrence numbering ignored. Identity and rendering are unaffected. -/
 private def sameBlock (left right : Verso.Genre.Manual.Block) : Bool :=
-  left.name == right.name && sameData left.data right.data
+  left.name == right.name && dataEqualIgnoringOccurrences left.data right.data
 private def sameInline (left right : Verso.Genre.Manual.Inline) : Bool :=
-  left.name == right.name && sameData left.data right.data
+  left.name == right.name && dataEqualIgnoringOccurrences left.data right.data
 
 /-- Paths that changed from `previous` to `current`, when both are pages of the
 same file in different versions. A page compared with itself has no changes. -/

@@ -17,6 +17,7 @@ public import VersoCastTests.Manual
 public import VersoCastTests.Navigation
 public import VersoCastTests.Changes
 import VersoCastTests.SourceMap
+import VersoCastTests.PreviewChanges
 meta import VersoCast.Renderer
 meta import VersoCast.Manual
 meta import VersoManual.Basic
