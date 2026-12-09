@@ -1,0 +1,67 @@
+{"version": 1,
+ "revision": "6764a064527a993b",
+ "payload": {"rootCode": 14, "messageId": 5},
+ "kind": "demo-code",
+ "format": "verso-cast-ir",
+ "exports":
+ {"tokens":
+  [{"k": "keyword", "c": "theorem", "bind": "kw-occ-kw-1"},
+   {"k": "const",
+    "isDef": true,
+    "info": 0,
+    "decl": "Demo.add_zero",
+    "c": "Demo.add_zero"},
+   {"k": "const", "info": 1, "decl": "Nat.add", "c": "Nat.add"},
+   {"k": "var", "info": 2, "c": "x", "bind": "var-x"},
+   {"k": "var", "info": 2, "c": "y", "bind": "var-y"},
+   {"k": "const", "info": 3, "decl": "Nat", "c": "Nat"},
+   {"k": "keyword", "c": "rfl", "bind": "kw-occ-kw-1"}],
+  "tokenInfos":
+  [{"signatureFormat":
+    {"fmt": [5, [3, 2, [4, [7, 0, "Nat"], [4, 1, [7, 1, "→ Nat"]]]]],
+     "annotations":
+     [[0, {"k": "const", "bind": "const-Nat"}], [1, {"k": "delim"}]]},
+    "signature": "∀ (n : Nat), n + 0 = n",
+    "doc": "Adding zero on the right."},
+   {"signature": "Nat → Nat → Nat"},
+   {"type": "Nat"},
+   {"signature": "Type", "doc": "Natural numbers"}],
+  "messageContents":
+  [["text", "simp closed goal"],
+   ["text", "using "],
+   ["term", 3],
+   ["goal", 0],
+   ["append", [1, 2, 3]],
+   ["trace", "Meta.Tactic", 0, [4], true],
+   ["text", "unused variable"]],
+  "goals":
+  [{"ppConclusion":
+    {"fmt": [5, [3, 2, [4, [7, 0, "Nat"], [4, 1, [7, 1, "→ Nat"]]]]],
+     "annotations":
+     [[0, {"k": "const", "bind": "const-Nat"}], [1, {"k": "delim"}]]},
+    "name": "case.main",
+    "hypotheses":
+    [{"typeAndVal": 4,
+      "ppType":
+      {"fmt": [5, [3, 2, [4, [7, 0, "Nat"], [4, 1, [7, 1, "→ Nat"]]]]],
+       "annotations":
+       [[0, {"k": "const", "bind": "const-Nat"}], [1, {"k": "delim"}]]},
+      "names": [3, 4]}],
+    "goalPrefix": "⊢ ",
+    "conclusion": 8}],
+  "code":
+  [["t", 0],
+   ["s", " "],
+   ["t", 1],
+   ["t", 2],
+   ["t", 5],
+   ["t", 3],
+   ["s", " = "],
+   ["t", 4],
+   ["seq", [5, 6, 7]],
+   ["t", 6],
+   ["tactics", [0], 0, 4, 9],
+   ["span", [["info", 5]], 10],
+   ["point", "warning", 6],
+   ["u", " -- trailing unparsed"],
+   ["seq", [0, 1, 2, 1, 11, 12, 13]]]}}

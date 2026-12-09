@@ -4,7 +4,7 @@ module
 public import VersoCast.DocIR
 public import SubVerso.Highlighting
 
-/-! Canonical golden fixture builders for `verso-cast-ir` v1 (`VersoCast.DocIR`). -/
+/-! Genre-agnostic golden fixture builders for `verso-cast-ir` v1 (`VersoCastDocIR`). -/
 
 public section
 namespace VersoCastTests.DocIR
@@ -27,7 +27,7 @@ def mkVarTok (id : Name) (text ty : String) : Token :=
   { kind := .var ⟨id⟩ ty none, content := text }
 
 def mkKwTok (text : String) : Token :=
-  { kind := .keyword none (some "kw-1") none, content := text }
+  { kind := .keyword (some `Lean.Parser.Command.theorem) (some "kw-1") none, content := text }
 
 def sampleGoal : Highlighted.Goal Highlighted := {
   name := some "case.main"
@@ -64,126 +64,37 @@ def sampleHighlighted : Highlighted :=
     .unparsed " -- trailing unparsed"
   ]
 
-/-- Canonical `valid-decl` golden envelope exercising every v1 `DeclSnippet`,
-`DocInline`, `DocBlock`, and `ExportTable` construct. -/
-def validDeclEnvelope : Envelope Json :=
-  let (res, builder) := (do
-    let sigWide ← ExportTable.Builder.addHighlighted sampleHighlighted
-    let sigNarrow ← ExportTable.Builder.addHighlighted (.seq #[
-      .token (mkKwTok "theorem"), .text "\n  ",
-      .token (mkConstTok `Demo.add_zero "Demo.add_zero" "∀ (n : Nat), n + 0 = n" true
-        (some "Adding zero on the right.") (some sampleRichFormatRaw))
-    ])
-    let inlineCode ← ExportTable.Builder.addHighlighted (.token (mkConstTok `Nat "Nat" "Type"))
-    let blockCode ← ExportTable.Builder.addHighlighted (.seq #[
-      .token (mkKwTok "#check"), .text " ", .token (mkConstTok `Nat.add "Nat.add" "Nat → Nat → Nat")
-    ])
+/-- Canonical single-envelope golden fixture exercising every `ExportTable` construct
+with an opaque client payload. -/
+def validEnvelope : Envelope Json :=
+  let ((rootCode, msgId), builder) := (do
+    let rootCode ← ExportTable.Builder.addHighlighted sampleHighlighted
     let msgId ← ExportTable.Builder.addMessageContents sampleMessage
-    let parentSig ← ExportTable.Builder.addHighlighted (.token (mkConstTok `Add "Add" "Type → Type"))
-    let memberSig ← ExportTable.Builder.addHighlighted (.seq #[
-      .token (mkConstTok `Demo.add "add" "Nat → Nat → Nat" true),
-      .text " : ", .token (mkConstTok `Nat "Nat" "Type")
-    ])
-    return (sigWide, sigNarrow, inlineCode, blockCode, msgId, parentSig, memberSig)
+    return (rootCode, msgId)
   ).run {}
-  let (sigWide, sigNarrow, inlineCode, blockCode, msgId, parentSig, memberSig) := res
-  let docBlocks : Array (DocBlock Json) := #[
-    .para #[
-      .text "Plain ",
-      .emph #[.text "italic"],
-      .text " ",
-      .bold #[.text "bold"],
-      .text " ",
-      .code "x + 0",
-      .text " ",
-      .math .inline "x = 0",
-      .text " ",
-      .other (.mathWithPrelude .display "\\N \\to \\N" "default") #[],
-      .linebreak "\n",
-      .link #[.text "Lean"] "https://lean-lang.org/",
-      .text " ",
-      .other (.typedLink (.external "https://example.org/docs")) #[.text "ext"],
-      .text " ",
-      .other (.typedLink (.siteRelative "/chapters/nat.html")) #[.text "site"],
-      .text " ",
-      .other (.typedLink (.anchor "sec-intro")) #[.text "anchor"],
-      .text " ",
-      .other (.typedLink (.localTarget "note-1")) #[.text "local"],
-      .text " ",
-      .footnote "fn1" #[.text "Footnote body"],
-      .image "diagram" "/img/nat.svg",
-      .other (.highlighted inlineCode) #[],
-      .other (.deftech "natural number") #[.text "natural number"],
-      .other (.tech "natural number") #[.text "nat"],
-      .other (.crossRef "Demo.add_zero" "decl") #[.text "add_zero"],
-      .other (.custom "vbp.experimental" 1 (json% {"badge": "beta"})) #[.text "fallback child"]
-    ],
-    .code "plain code block",
-    .ul #[⟨#[.para #[.text "item 1"]]⟩],
-    .ol 2 #[⟨#[.para #[.text "item 2"]]⟩],
-    .dl #[⟨#[.text "Term"], #[.para #[.text "Definition"]]⟩],
-    .blockquote #[.para #[.text "Quoted text."]],
-    .other (.highlighted blockCode) #[],
-    .other (.compilerOutput .info msgId true #["Meta.Tactic"]) #[],
-    .other (.table 2 true (some #[.left, .right])) #[
-      .para #[.text "Col A"], .para #[.text "Col B"],
-      .para #[.text "1"], .para #[.text "2"]
-    ],
-    .other (.admonition "note" (some "Note title")) #[.para #[.text "Admonition body."]],
-    .other (.docstringSection 2 "Examples") #[.other (.signature memberSig) #[]],
-    .other (.custom "vbp.future" 1 (json% {"opaque": true})) #[.para #[.text "preserved block child"]]
+  let payload := Json.mkObj [
+    ("rootCode", Lean.toJson rootCode),
+    ("messageId", Lean.toJson msgId)
   ]
-  {
-    revision := "golden-v1-decl"
-    exports := builder.table
-    body := .decl {
-      decl := "Demo.add_zero"
-      declKind := .«axiom»
-      originalKind? := some .«theorem»
-      bodyHidden := true
-      visibility := .«protected»
-      modifiers := #[.«noncomputable»]
-      signatureWide := sigWide
-      signatureNarrow? := some sigNarrow
-      docstring? := some docBlocks
-      sections := #[{
-        kind := .fields
-        label := "Fields"
-        parents := #[parentSig]
-        members := #[{
-          owner := "Demo.AddMonoid"
-          name := "add"
-          visibility := .«public»
-          signature := memberSig
-          inheritedFrom := #["Add"]
-          docstring? := some #[.para #[.text "Binary addition."]]
-        }]
-      }]
-    }
-  }
+  Envelope.mkWithRevision "demo-code" builder.table payload
 
-/-- Canonical `valid-chunk` golden envelope (2 decls sharing one ExportTable). -/
-def validChunkEnvelope : Envelope Json :=
-  let (res, builder) := (do
+/-- Canonical multi-root envelope exercising deduplication across shared tokens and `tokenInfos`. -/
+def validMultiRootEnvelope : Envelope Json :=
+  let ((codeA, codeB), builder) := (do
     let natTok := mkConstTok `Nat "Nat" "Type" false (some "Natural numbers")
-    let sigA ← ExportTable.Builder.addHighlighted (.seq #[
+    let codeA ← ExportTable.Builder.addHighlighted (.seq #[
       .token (mkKwTok "def"), .text " ", .token (mkConstTok `Demo.zero "Demo.zero" "Nat" true),
       .text " : ", .token natTok
     ])
-    let sigB ← ExportTable.Builder.addHighlighted (.seq #[
+    let codeB ← ExportTable.Builder.addHighlighted (.seq #[
       .token (mkKwTok "def"), .text " ", .token (mkConstTok `Demo.one "Demo.one" "Nat" true),
       .text " : ", .token natTok
     ])
-    return (sigA, sigB)
+    return (codeA, codeB)
   ).run {}
-  let (sigA, sigB) := res
-  {
-    revision := "golden-v1-chunk"
-    exports := builder.table
-    body := .declChunk #[
-      ("Demo.one", { decl := "Demo.one", declKind := .«def», signatureWide := sigB }),
-      ("Demo.zero", { decl := "Demo.zero", declKind := .«def», signatureWide := sigA })
-    ]
-  }
+  let payload := Json.mkObj [
+    ("roots", Json.arr #[Lean.toJson codeA, Lean.toJson codeB])
+  ]
+  Envelope.mkWithRevision "demo-multi" builder.table payload
 
 end VersoCastTests.DocIR

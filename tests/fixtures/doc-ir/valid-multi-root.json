@@ -1,9 +1,7 @@
 {"version": 1,
- "revision": "golden-v1-chunk",
- "records":
- {"Demo.zero": {"signatureWide": 5, "declKind": "def", "decl": "Demo.zero"},
-  "Demo.one": {"signatureWide": 7, "declKind": "def", "decl": "Demo.one"}},
- "kind": "decl-chunk",
+ "revision": "f33620864869a9c1",
+ "payload": {"roots": [5, 7]},
+ "kind": "demo-multi",
  "format": "verso-cast-ir",
  "exports":
  {"tokens":
@@ -12,15 +10,13 @@
     "isDef": true,
     "info": 0,
     "decl": "Demo.zero",
-    "c": "Demo.zero",
-    "bind": "const-Demo.zero"},
-   {"k": "const", "info": 1, "decl": "Nat", "c": "Nat", "bind": "const-Nat"},
+    "c": "Demo.zero"},
+   {"k": "const", "info": 1, "decl": "Nat", "c": "Nat"},
    {"k": "const",
     "isDef": true,
     "info": 0,
     "decl": "Demo.one",
-    "c": "Demo.one",
-    "bind": "const-Demo.one"}],
+    "c": "Demo.one"}],
   "tokenInfos":
   [{"signature": "Nat"}, {"signature": "Type", "doc": "Natural numbers"}],
   "messageContents": [],

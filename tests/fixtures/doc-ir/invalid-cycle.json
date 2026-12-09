@@ -1,7 +1,7 @@
 {
   "format": "verso-cast-ir",
   "version": 1,
-  "kind": "decl",
+  "kind": "demo-code",
   "revision": "golden-invalid-cycle",
   "exports": {
     "tokens": [],
@@ -13,8 +13,6 @@
     "goals": []
   },
   "payload": {
-    "decl": "Demo.cycle",
-    "declKind": "def",
-    "signatureWide": 0
+    "rootCode": 0
   }
 }

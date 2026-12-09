@@ -8,13 +8,35 @@ public import SubVerso.Highlighting.Highlighted
 public import SubVerso.Highlighting.Export
 
 /-! Native `ToJson`/`FromJson` codecs and `SubVerso.Highlighting` lowering for
-`VersoCast.DocIR.ExportTable`. Pure Lean (zero `Vir.*` imports); browser VIR
-entry points import `VersoCast.DocIR.ExportTable.Types` instead so
-`Lean.Data.Json` stays out of Wasm bundles. -/
+`VersoCast.DocIR.ExportTable`.
+
+Pure Lean (zero `Verso.*`, zero `Vir.*` imports); lives in the dedicated
+`VersoCastDocIR` library so `precompileModules := true` native consumers can
+import and link it without pulling VIR C objects into the build.
+
+Forward-compatibility policy:
+- Unknown `TokenKindTag` strings decode as `.unknown` rather than failing.
+- Unknown object fields are ignored on decode.
+- Every recursive parser and remapper is total (fuel-bounded, zero `partial`). -/
 
 public section
 namespace VersoCast.DocIR
 open Lean
+
+/-- Default recursion fuel for decoding untrusted nested JSON structures. -/
+def maxJsonParseDepth : Nat := 128
+
+/-- Shared optional JSON object field serializer (omits `none`). -/
+def optJsonField [ToJson α] (name : String) : Option α → List (String × Json)
+  | some v => [(name, Lean.toJson v)]
+  | none => []
+
+/-- Shared optional JSON object field parser (treats missing or `null` as `none`). -/
+def getOptJsonField? [FromJson α] (json : Json) (name : String) : Except String (Option α) :=
+  match json.getObjVal? name with
+  | .ok .null => pure none
+  | .ok v => some <$> Lean.fromJson? v
+  | .error _ => pure none
 
 namespace TokenKindTag
 
@@ -48,11 +70,11 @@ def ofSubVerso : SubVerso.Highlighting.Token.Kind → TokenKindTag
 instance : ToJson TokenKindTag where
   toJson k := Json.str k.toTag
 
+/-- Forward-compatible decoder: unknown token kind strings degrade to `.unknown`
+so adding a new SubVerso token kind does not break existing v1 readers. -/
 instance : FromJson TokenKindTag where
   fromJson?
-    | .str s => match ofTag? s with
-      | some k => pure k
-      | none => throw s!"unknown TokenKindTag: {s}"
+    | .str s => pure ((ofTag? s).getD .unknown)
     | other => throw s!"expected TokenKindTag string, got {other.compress}"
 
 end TokenKindTag
@@ -83,7 +105,7 @@ end Severity
 
 namespace FormatNode
 
-partial def toJson : FormatNode → Json
+def toJson : FormatNode → Json
   | .nil => .null
   | .line => Json.num 1
   | .align force => .arr #[Json.num 2, .bool force]
@@ -94,45 +116,51 @@ partial def toJson : FormatNode → Json
   | .group body true => .arr #[Json.num 6, body.toJson]
   | .tag n body => .arr #[Json.num 7, Json.num n, body.toJson]
 
-partial def fromJson? : Json → Except String FormatNode
-  | .null => pure .nil
-  | .str s => pure (.text s)
-  | .num n =>
-    if n == (1 : JsonNumber) then pure .line
-    else throw s!"unexpected FormatNode number: {n}"
-  | .arr items => do
-    let some tagJson := items[0]? | throw "empty FormatNode array"
-    let tag ← Lean.fromJson? (α := Nat) tagJson
-    match tag with
-    | 2 =>
-      let some forceJson := items[1]? | throw "FormatNode.align missing force"
-      if items.size != 2 then throw "FormatNode.align expects 2 items"
-      return .align (← Lean.fromJson? forceJson)
-    | 3 =>
-      let some indentJson := items[1]? | throw "FormatNode.nest missing indent"
-      let some bodyJson := items[2]? | throw "FormatNode.nest missing body"
-      if items.size != 3 then throw "FormatNode.nest expects 3 items"
-      return .nest (← Lean.fromJson? indentJson) (← fromJson? bodyJson)
-    | 4 =>
-      let some lJson := items[1]? | throw "FormatNode.append missing left"
-      let some rJson := items[2]? | throw "FormatNode.append missing right"
-      if items.size != 3 then throw "FormatNode.append expects 3 items"
-      return .append (← fromJson? lJson) (← fromJson? rJson)
-    | 5 =>
-      let some bodyJson := items[1]? | throw "FormatNode.group missing body"
-      if items.size != 2 then throw "FormatNode.group expects 2 items"
-      return .group (← fromJson? bodyJson) false
-    | 6 =>
-      let some bodyJson := items[1]? | throw "FormatNode.group(fill) missing body"
-      if items.size != 2 then throw "FormatNode.group(fill) expects 2 items"
-      return .group (← fromJson? bodyJson) true
-    | 7 =>
-      let some idJson := items[1]? | throw "FormatNode.tag missing id"
-      let some bodyJson := items[2]? | throw "FormatNode.tag missing body"
-      if items.size != 3 then throw "FormatNode.tag expects 3 items"
-      return .tag (← Lean.fromJson? idJson) (← fromJson? bodyJson)
-    | other => throw s!"unknown FormatNode tag: {other}"
-  | other => throw s!"expected FormatNode, got {other.compress}"
+private def fromJsonFuel : Nat → Json → Except String FormatNode
+  | 0, _ => throw s!"FormatNode JSON exceeded maxDepth ({maxJsonParseDepth})"
+  | fuel + 1, json =>
+    match json with
+    | .null => pure .nil
+    | .str s => pure (.text s)
+    | .num n =>
+      if n == (1 : JsonNumber) then pure .line
+      else throw s!"unexpected FormatNode number: {n}"
+    | .arr items => do
+      let some tagJson := items[0]? | throw "empty FormatNode array"
+      let tag ← Lean.fromJson? (α := Nat) tagJson
+      match tag with
+      | 2 =>
+        let some forceJson := items[1]? | throw "FormatNode.align missing force"
+        if items.size != 2 then throw "FormatNode.align expects 2 items"
+        return .align (← Lean.fromJson? forceJson)
+      | 3 =>
+        let some indentJson := items[1]? | throw "FormatNode.nest missing indent"
+        let some bodyJson := items[2]? | throw "FormatNode.nest missing body"
+        if items.size != 3 then throw "FormatNode.nest expects 3 items"
+        return .nest (← Lean.fromJson? indentJson) (← fromJsonFuel fuel bodyJson)
+      | 4 =>
+        let some lJson := items[1]? | throw "FormatNode.append missing left"
+        let some rJson := items[2]? | throw "FormatNode.append missing right"
+        if items.size != 3 then throw "FormatNode.append expects 3 items"
+        return .append (← fromJsonFuel fuel lJson) (← fromJsonFuel fuel rJson)
+      | 5 =>
+        let some bodyJson := items[1]? | throw "FormatNode.group missing body"
+        if items.size != 2 then throw "FormatNode.group expects 2 items"
+        return .group (← fromJsonFuel fuel bodyJson) false
+      | 6 =>
+        let some bodyJson := items[1]? | throw "FormatNode.group(fill) missing body"
+        if items.size != 2 then throw "FormatNode.group(fill) expects 2 items"
+        return .group (← fromJsonFuel fuel bodyJson) true
+      | 7 =>
+        let some idJson := items[1]? | throw "FormatNode.tag missing id"
+        let some bodyJson := items[2]? | throw "FormatNode.tag missing body"
+        if items.size != 3 then throw "FormatNode.tag expects 3 items"
+        return .tag (← Lean.fromJson? idJson) (← fromJsonFuel fuel bodyJson)
+      | other => throw s!"unknown FormatNode tag: {other}"
+    | other => throw s!"expected FormatNode, got {other.compress}"
+
+def fromJson? (json : Json) : Except String FormatNode :=
+  fromJsonFuel (maxJsonParseDepth + 1) json
 
 instance : ToJson FormatNode := ⟨FormatNode.toJson⟩
 instance : FromJson FormatNode := ⟨FormatNode.fromJson?⟩
@@ -142,18 +170,11 @@ end FormatNode
 namespace FormatAnnotation
 
 def toJson (ann : FormatAnnotation) : Json :=
-  let fields : List (String × Json) := [("k", Lean.toJson ann.kind)] ++
-    match ann.bind? with
-    | some b => [("bind", .str b)]
-    | none => []
-  Json.mkObj fields
+  Json.mkObj <| [("k", Lean.toJson ann.kind)] ++ optJsonField "bind" ann.bind?
 
 def fromJson? (json : Json) : Except String FormatAnnotation := do
   let kind ← json.getObjValAs? TokenKindTag "k"
-  let bind? ← match json.getObjVal? "bind" with
-    | .ok .null => pure none
-    | .ok v => some <$> Lean.fromJson? v
-    | .error _ => pure none
+  let bind? ← getOptJsonField? json "bind"
   return { kind, bind? }
 
 instance : ToJson FormatAnnotation := ⟨FormatAnnotation.toJson⟩
@@ -189,63 +210,53 @@ instance : FromJson RichFormat := ⟨RichFormat.fromJson?⟩
 
 /-- Lower an upstream `SubVerso.Highlighting.formatDataToJson` string
 (`{"fmt": ..., "annotations": {"0": {"cssClass": "...", "binding": "..."}}}`)
-into a pure semantic `RichFormat` with zero raw CSS strings. -/
+into a pure semantic `RichFormat` with zero raw CSS strings.
+Reports an error if JSON is malformed or carries an unrecognized `cssClass`. -/
+def ofSubVersoJson (raw : String) : Except String RichFormat := do
+  let json ← Json.parse raw
+  let fmt ← json.getObjValAs? FormatNode "fmt"
+  let mut anns : Array (Nat × FormatAnnotation) := #[]
+  match json.getObjVal? "annotations" with
+  | .ok (.obj entries) =>
+    for (k, v) in entries.toList do
+      let some id := k.toNat? | throw s!"non-numeric annotation key: {k}"
+      let css ← v.getObjValAs? String "cssClass"
+      let some kind := TokenKindTag.ofCssClass? css
+        | throw s!"unrecognized SubVerso cssClass in rich format annotation: {css}"
+      let bind? ← getOptJsonField? v "binding"
+      anns := anns.push (id, { kind, bind? })
+  | .ok .null | .error _ => pure ()
+  | .ok other => throw s!"expected annotations object, got {other.compress}"
+  let sorted := anns.qsort fun a b => a.1 < b.1
+  return { fmt, annotations := sorted }
+
+/-- Lenient lowering for build-time callers that prefer dropping malformed rich
+format strings over failing compilation. -/
 def ofSubVersoJson? (raw : String) : Option RichFormat :=
-  match parse raw with
-  | .ok rf => some rf
-  | .error _ => none
-where
-  parse (raw : String) : Except String RichFormat := do
-    let json ← Json.parse raw
-    let fmt ← json.getObjValAs? FormatNode "fmt"
-    let mut anns : Array (Nat × FormatAnnotation) := #[]
-    match json.getObjVal? "annotations" with
-    | .ok (.obj entries) =>
-      for (k, v) in entries.toList do
-        let some id := k.toNat? | throw s!"non-numeric annotation key: {k}"
-        let css ← v.getObjValAs? String "cssClass"
-        let kind := (TokenKindTag.ofCssClass? css).getD .unknown
-        let bind? ← match v.getObjVal? "binding" with
-          | .ok .null => pure none
-          | .ok b => some <$> Lean.fromJson? b
-          | .error _ => pure none
-        anns := anns.push (id, { kind, bind? })
-    | _ => pure ()
-    let sorted := anns.qsort fun a b => a.1 < b.1
-    return { fmt, annotations := sorted }
+  (ofSubVersoJson raw).toOption
 
 end RichFormat
-
-private def optField [ToJson α] (name : String) : Option α → List (String × Json)
-  | some v => [(name, Lean.toJson v)]
-  | none => []
-
-private def getOptField? [FromJson α] (json : Json) (name : String) : Except String (Option α) :=
-  match json.getObjVal? name with
-  | .ok .null => pure none
-  | .ok v => some <$> Lean.fromJson? v
-  | .error _ => pure none
 
 namespace ExportToken
 
 def toJson (tok : ExportToken) : Json :=
   Json.mkObj <|
     [("k", Lean.toJson tok.k), ("c", .str tok.c)] ++
-    optField "decl" tok.decl? ++
-    optField "bind" tok.bind? ++
-    optField "isDef" tok.isDef? ++
-    optField "opt" tok.opt? ++
-    optField "info" tok.info?
+    optJsonField "decl" tok.decl? ++
+    optJsonField "bind" tok.bind? ++
+    (if tok.isDef then [("isDef", .bool true)] else []) ++
+    optJsonField "opt" tok.opt? ++
+    optJsonField "info" tok.info?
 
 def fromJson? (json : Json) : Except String ExportToken := do
   let k ← json.getObjValAs? TokenKindTag "k"
   let c ← json.getObjValAs? String "c"
-  let decl? ← getOptField? json "decl"
-  let bind? ← getOptField? json "bind"
-  let isDef? ← getOptField? json "isDef"
-  let opt? ← getOptField? json "opt"
-  let info? ← getOptField? json "info"
-  return { k, c, decl?, bind?, isDef?, opt?, info? }
+  let decl? ← getOptJsonField? json "decl"
+  let bind? ← getOptJsonField? json "bind"
+  let isDef := (← getOptJsonField? json "isDef").getD false
+  let opt? ← getOptJsonField? json "opt"
+  let info? ← getOptJsonField? json "info"
+  return { k, c, decl?, bind?, isDef, opt?, info? }
 
 instance : ToJson ExportToken := ⟨ExportToken.toJson⟩
 instance : FromJson ExportToken := ⟨ExportToken.fromJson?⟩
@@ -256,21 +267,21 @@ namespace ExportTokenInfo
 
 def toJson (info : ExportTokenInfo) : Json :=
   Json.mkObj <|
-    optField "signature" info.signature? ++
-    optField "type" info.type? ++
-    optField "doc" info.doc? ++
-    optField "signatureFormat" info.signatureFormat? ++
-    optField "typeFormat" info.typeFormat? ++
-    optField "value" info.value?
+    optJsonField "signature" info.signature? ++
+    optJsonField "type" info.type? ++
+    optJsonField "doc" info.doc? ++
+    optJsonField "signatureFormat" info.signatureFormat? ++
+    optJsonField "typeFormat" info.typeFormat? ++
+    optJsonField "value" info.value?
 
 def fromJson? (json : Json) : Except String ExportTokenInfo := do
   let _ ← json.getObj?
-  let signature? ← getOptField? json "signature"
-  let type? ← getOptField? json "type"
-  let doc? ← getOptField? json "doc"
-  let signatureFormat? ← getOptField? json "signatureFormat"
-  let typeFormat? ← getOptField? json "typeFormat"
-  let value? ← getOptField? json "value"
+  let signature? ← getOptJsonField? json "signature"
+  let type? ← getOptJsonField? json "type"
+  let doc? ← getOptJsonField? json "doc"
+  let signatureFormat? ← getOptJsonField? json "signatureFormat"
+  let typeFormat? ← getOptJsonField? json "typeFormat"
+  let value? ← getOptJsonField? json "value"
   return { signature?, type?, doc?, signatureFormat?, typeFormat?, value? }
 
 instance : ToJson ExportTokenInfo := ⟨ExportTokenInfo.toJson⟩
@@ -378,12 +389,12 @@ namespace ExportHypothesis
 def toJson (hyp : ExportHypothesis) : Json :=
   Json.mkObj <|
     [("names", Lean.toJson hyp.names), ("typeAndVal", Lean.toJson hyp.typeAndVal)] ++
-    optField "ppType" hyp.ppType?
+    optJsonField "ppType" hyp.ppType?
 
 def fromJson? (json : Json) : Except String ExportHypothesis := do
   let names ← json.getObjValAs? (Array Nat) "names"
   let typeAndVal ← json.getObjValAs? Nat "typeAndVal"
-  let ppType? ← getOptField? json "ppType"
+  let ppType? ← getOptJsonField? json "ppType"
   return { names, typeAndVal, ppType? }
 
 instance : ToJson ExportHypothesis := ⟨ExportHypothesis.toJson⟩
@@ -395,18 +406,18 @@ namespace ExportGoal
 
 def toJson (goal : ExportGoal) : Json :=
   Json.mkObj <|
-    optField "name" goal.name? ++
+    optJsonField "name" goal.name? ++
     [("goalPrefix", .str goal.goalPrefix),
      ("hypotheses", Json.arr (goal.hypotheses.map ExportHypothesis.toJson)),
      ("conclusion", Lean.toJson goal.conclusion)] ++
-    optField "ppConclusion" goal.ppConclusion?
+    optJsonField "ppConclusion" goal.ppConclusion?
 
 def fromJson? (json : Json) : Except String ExportGoal := do
-  let name? ← getOptField? json "name"
+  let name? ← getOptJsonField? json "name"
   let goalPrefix ← json.getObjValAs? String "goalPrefix"
   let hypotheses ← json.getObjValAs? (Array ExportHypothesis) "hypotheses"
   let conclusion ← json.getObjValAs? Nat "conclusion"
-  let ppConclusion? ← getOptField? json "ppConclusion"
+  let ppConclusion? ← getOptJsonField? json "ppConclusion"
   return { name?, goalPrefix, hypotheses, conclusion, ppConclusion? }
 
 instance : ToJson ExportGoal := ⟨ExportGoal.toJson⟩
@@ -435,6 +446,12 @@ def fromJson? (json : Json) : Except String ExportTable := do
 
 instance : ToJson ExportTable := ⟨ExportTable.toJson⟩
 instance : FromJson ExportTable := ⟨ExportTable.fromJson?⟩
+
+/-- Decode and validate an `ExportTable` in one step (returns a `ValidatedExportTable`). -/
+def fromJsonValidated? (json : Json) (limits : WalkLimits := {}) :
+    Except String ValidatedExportTable := do
+  let table ← fromJson? json
+  table.validate limits
 
 /-- Deterministic interning builder for constructing dense, deduplicated `ExportTable`s. -/
 structure Builder where
@@ -495,52 +512,74 @@ def internGoal (goal : ExportGoal) : StateM Builder Nat := do
     goalIndex := b.goalIndex.insert goal id }
   return id
 
+private def nonEmpty? (s : String) : Option String :=
+  if s.isEmpty then none else some s
+
+private def optNonEmpty? : Option String → Option String
+  | some s => nonEmpty? s
+  | none => none
+
 /-- Lower a `SubVerso.Highlighting.Token` into lightweight `ExportToken` +
-deduplicated lazy `ExportTokenInfo`. -/
+deduplicated lazy `ExportTokenInfo`.
+
+- `decl?` is set ONLY for actual Lean declarations (`.const`, `.anonCtor`, and
+  `.option`'s `declName`) so interactive declaration inspection never fires on
+  keywords, level variables, or module names.
+- `bind?` is set ONLY for local variables (`var-<id>`) and syntax occurrence
+  tokens (`kw-occ-<id>`), omitting redundant `const-` fields and upstream's
+  hash-dependent `sort-<hash>`. -/
 def addToken (tok : SubVerso.Highlighting.Token) : StateM Builder Nat := do
-  let bindStr := tok.kind.binding
-  let bind? := if bindStr.isEmpty then none else some bindStr
+  let bind? : Option String := match tok.kind with
+    | .var ⟨v⟩ .. => nonEmpty? v.toString |>.map ("var-" ++ ·)
+    | .keyword _ (some occ) _
+    | .delim _ (some occ) _
+    | .operator _ (some occ) _
+    | .bracket _ (some occ) _
+    | .separator _ (some occ) _ => nonEmpty? occ |>.map ("kw-occ-" ++ ·)
+    | _ => none
   let k := TokenKindTag.ofSubVerso tok.kind
-  let (decl?, isDef?, opt?, info) : Option String × Option Bool × Option String × ExportTokenInfo :=
+  let (decl?, isDef, opt?, info) : Option String × Bool × Option String × ExportTokenInfo :=
     match tok.kind with
     | .const name sig docs isDef sigFmt =>
-      (some name.toString, if isDef then some true else none, none,
-       { signature? := some sig, doc? := docs, signatureFormat? := sigFmt.bind RichFormat.ofSubVersoJson? })
+      (some name.toString, isDef, none,
+       { signature? := nonEmpty? sig, doc? := optNonEmpty? docs,
+         signatureFormat? := sigFmt.bind RichFormat.ofSubVersoJson? })
     | .anonCtor name sig docs sigFmt =>
-      (some name.toString, none, none,
-       { signature? := some sig, doc? := docs, signatureFormat? := sigFmt.bind RichFormat.ofSubVersoJson? })
+      (some name.toString, false, none,
+       { signature? := nonEmpty? sig, doc? := optNonEmpty? docs,
+         signatureFormat? := sigFmt.bind RichFormat.ofSubVersoJson? })
     | .var _ type tyFmt =>
-      (none, none, none,
-       { type? := some type, typeFormat? := tyFmt.bind RichFormat.ofSubVersoJson? })
+      (none, false, none,
+       { type? := nonEmpty? type, typeFormat? := tyFmt.bind RichFormat.ofSubVersoJson? })
     | .wildcard type tyFmt =>
-      (none, none, none,
-       { type? := some type, typeFormat? := tyFmt.bind RichFormat.ofSubVersoJson? })
+      (none, false, none,
+       { type? := nonEmpty? type, typeFormat? := tyFmt.bind RichFormat.ofSubVersoJson? })
     | .option name declName docs =>
-      (some declName.toString, none, some name.toString, { doc? := docs })
-    | .keyword name _ docs | .delim name _ docs
-    | .operator name _ docs | .bracket name _ docs | .separator name _ docs =>
-      (name.map (·.toString), none, none, { doc? := docs })
+      (some declName.toString, false, some name.toString, { doc? := optNonEmpty? docs })
+    | .keyword _ _ docs | .delim _ _ docs
+    | .operator _ _ docs | .bracket _ _ docs | .separator _ _ docs =>
+      (none, false, none, { doc? := optNonEmpty? docs })
     | .sort doc? =>
-      (none, none, none, { doc? := doc? })
+      (none, false, none, { doc? := optNonEmpty? doc? })
     | .str decoded _ =>
-      (none, none, none, { value? := decoded })
+      (none, false, none, { value? := decoded })
     | .num type? tyFmt =>
-      (none, none, none,
-       { type? := type?, typeFormat? := tyFmt.bind RichFormat.ofSubVersoJson? })
+      (none, false, none,
+       { type? := optNonEmpty? type?, typeFormat? := tyFmt.bind RichFormat.ofSubVersoJson? })
     | .char ch =>
-      (none, none, none, { value? := some (String.singleton ch) })
+      (none, false, none, { value? := some (String.singleton ch) })
     | .withType type =>
-      (none, none, none, { type? := some type })
+      (none, false, none, { type? := nonEmpty? type })
     | .levelVar name | .moduleName name =>
-      (some name.toString, none, none, {})
+      (none, false, none, { value? := nonEmpty? name.toString })
     | .levelOp op =>
-      (none, none, none, { value? := some op })
+      (none, false, none, { value? := nonEmpty? op })
     | .levelConst n =>
-      (none, none, none, { value? := some (toString n) })
+      (none, false, none, { value? := some (toString n) })
     | .docComment | .lineComment | .blockComment | .commentDelim | .unknown =>
-      (none, none, none, {})
+      (none, false, none, {})
   let info? ← internTokenInfo info
-  internToken { k, c := tok.content, decl?, bind?, isDef?, opt?, info? }
+  internToken { k, c := tok.content, decl?, bind?, isDef, opt?, info? }
 
 mutual
   partial def addHighlighted (hl : SubVerso.Highlighting.Highlighted) : StateM Builder Nat := do
@@ -611,17 +650,23 @@ private def remapToken (src : SubVerso.Highlighting.Export) (key : Nat) : RemapM
   modify fun st => { st with tokens := st.tokens.insert key id }
   return id
 
-mutual
-  private partial def remapGoal (src : SubVerso.Highlighting.Export) (maxDepth depth key : Nat) : RemapM Nat := do
-    if depth > maxDepth then throw s!"SubVerso.Export remap exceeded maxDepth ({maxDepth})"
+private inductive RemapTarget where
+  | code (key : Nat)
+  | msg (key : Nat)
+  | goal (key : Nat)
+
+private def remapFuel (src : SubVerso.Highlighting.Export) (maxDepth : Nat) :
+    Nat → RemapTarget → RemapM Nat
+  | 0, _ => throw s!"SubVerso.Export remap exceeded maxDepth ({maxDepth})"
+  | fuel + 1, .goal key => do
     if let some id := (← get).goals[key]? then return id
     let some g := src.goals.get? key
       | throw s!"missing SubVerso.Export goal key {key}"
     let hypotheses ← g.hypotheses.mapM fun hyp => do
       let names ← hyp.names.mapM (remapToken src)
-      let typeAndVal ← remapCode src maxDepth (depth + 1) hyp.typeAndVal
+      let typeAndVal ← remapFuel src maxDepth fuel (.code hyp.typeAndVal)
       return ({ names, typeAndVal, ppType? := hyp.ppType.bind RichFormat.ofSubVersoJson? } : ExportHypothesis)
-    let conclusion ← remapCode src maxDepth (depth + 1) g.conclusion
+    let conclusion ← remapFuel src maxDepth fuel (.code g.conclusion)
     let id ← (internGoal {
       name? := g.name
       goalPrefix := g.goalPrefix
@@ -631,27 +676,23 @@ mutual
     } : StateM Builder Nat)
     modify fun st => { st with goals := st.goals.insert key id }
     return id
-
-  private partial def remapMsg (src : SubVerso.Highlighting.Export) (maxDepth depth key : Nat) : RemapM Nat := do
-    if depth > maxDepth then throw s!"SubVerso.Export remap exceeded maxDepth ({maxDepth})"
+  | fuel + 1, .msg key => do
     if let some id := (← get).msgs[key]? then return id
     let some m := src.messageContents.get? key
       | throw s!"missing SubVerso.Export messageContents key {key}"
     let node : ExportMsgNode ← match m with
       | .text s => pure (.text s)
-      | .goal gKey => .goal <$> remapGoal src maxDepth (depth + 1) gKey
-      | .term cKey => .term <$> remapCode src maxDepth (depth + 1) cKey
+      | .goal gKey => .goal <$> remapFuel src maxDepth fuel (.goal gKey)
+      | .term cKey => .term <$> remapFuel src maxDepth fuel (.code cKey)
       | .trace cls inner children collapsed => do
-        let innerId ← remapMsg src maxDepth (depth + 1) inner
-        let childIds ← children.mapM (remapMsg src maxDepth (depth + 1))
+        let innerId ← remapFuel src maxDepth fuel (.msg inner)
+        let childIds ← children.mapM fun child => remapFuel src maxDepth fuel (.msg child)
         pure (.trace cls.toString innerId childIds collapsed)
-      | .append items => .append <$> items.mapM (remapMsg src maxDepth (depth + 1))
+      | .append items => .append <$> items.mapM fun item => remapFuel src maxDepth fuel (.msg item)
     let id ← (internMsg node : StateM Builder Nat)
     modify fun st => { st with msgs := st.msgs.insert key id }
     return id
-
-  private partial def remapCode (src : SubVerso.Highlighting.Export) (maxDepth depth key : Nat) : RemapM Nat := do
-    if depth > maxDepth then throw s!"SubVerso.Export remap exceeded maxDepth ({maxDepth})"
+  | fuel + 1, .code key => do
     if let some id := (← get).code[key]? then return id
     let some c := src.code.get? key
       | throw s!"missing SubVerso.Export code key {key}"
@@ -659,27 +700,25 @@ mutual
       | .token tokKey => .token <$> remapToken src tokKey
       | .text s => pure (.text s)
       | .unparsed s => pure (.unparsed s)
-      | .seq items => .seq <$> items.mapM (remapCode src maxDepth (depth + 1))
+      | .seq items => .seq <$> items.mapM fun item => remapFuel src maxDepth fuel (.code item)
       | .span info inner => do
         let remapped ← info.mapM fun (sev, mKey) => do
-          return (Severity.ofSubVerso sev, ← remapMsg src maxDepth (depth + 1) mKey)
-        pure (.span remapped (← remapCode src maxDepth (depth + 1) inner))
+          return (Severity.ofSubVerso sev, ← remapFuel src maxDepth fuel (.msg mKey))
+        pure (.span remapped (← remapFuel src maxDepth fuel (.code inner)))
       | .tactics goalKeys startPos endPos inner => do
-        let goalIds ← goalKeys.mapM (remapGoal src maxDepth (depth + 1))
-        pure (.tactics goalIds startPos endPos (← remapCode src maxDepth (depth + 1) inner))
+        let goalIds ← goalKeys.mapM fun gKey => remapFuel src maxDepth fuel (.goal gKey)
+        pure (.tactics goalIds startPos endPos (← remapFuel src maxDepth fuel (.code inner)))
       | .point sev mKey =>
-        pure (.point (Severity.ofSubVerso sev) (← remapMsg src maxDepth (depth + 1) mKey))
+        pure (.point (Severity.ofSubVerso sev) (← remapFuel src maxDepth fuel (.msg mKey)))
     let id ← (internCode node : StateM Builder Nat)
     modify fun st => { st with code := st.code.insert key id }
     return id
-end
 
-/-- Remap a root `key` from an upstream `SubVerso.Highlighting.Export` table
-directly into dense per-table arrays in `Builder`, preserving DAG sharing while
-enforcing `maxDepth`. -/
+/-- Total fuel-based remapper from an upstream `SubVerso.Highlighting.Export`
+table into dense per-table arrays in `Builder`, preserving DAG sharing. -/
 def addSubVersoExport (src : SubVerso.Highlighting.Export) (rootKey : Nat)
     (maxDepth : Nat := 128) : ExceptT String (StateM Builder) Nat := do
-  let (codeId, _) ← (remapCode src maxDepth 0 rootKey).run {}
+  let (codeId, _) ← (remapFuel src maxDepth (maxDepth + 1) (.code rootKey)).run {}
   return codeId
 
 end Builder

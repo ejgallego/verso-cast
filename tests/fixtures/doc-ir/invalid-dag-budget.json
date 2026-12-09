@@ -1,7 +1,7 @@
 {
   "format": "verso-cast-ir",
   "version": 1,
-  "kind": "decl",
+  "kind": "demo-code",
   "revision": "golden-invalid-dag-budget",
   "exports": {
     "tokens": [],
@@ -31,8 +31,6 @@
     "goals": []
   },
   "payload": {
-    "decl": "Demo.dagBomb",
-    "declKind": "def",
-    "signatureWide": 18
+    "rootCode": 18
   }
 }

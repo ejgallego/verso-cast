@@ -29,7 +29,7 @@ jobs:
         with:
           auto-config: false
           build: true
-          build-args: VersoCast VersoCastTests cast-assets cast-standard-html cast-blog-html
+          build-args: VersoCast VersoCastDocIR VersoCastDocIR:shared VersoCastTests cast-assets cast-standard-html cast-blog-html
           test: true
           use-github-cache: false
           use-mathlib-cache: false

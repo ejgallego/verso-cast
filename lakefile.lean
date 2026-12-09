@@ -13,6 +13,14 @@ package «verso-cast» where
 lean_lib VersoCast where
   requiresModuleSystem := true
 
+-- Pure, genre-agnostic ExportTable + Envelope library (zero Verso/Vir imports).
+-- Kept separate from `VersoCast` so `precompileModules := true` downstream
+-- packages can link `VersoCast.DocIR` without compiling VIR C externs.
+lean_lib VersoCastDocIR where
+  srcDir := "doc-ir"
+  roots := #[`VersoCast.DocIR]
+  requiresModuleSystem := true
+
 @[test_driver]
 lean_lib VersoCastTests where
   srcDir := "tests"
