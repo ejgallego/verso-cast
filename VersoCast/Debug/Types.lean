@@ -70,7 +70,8 @@ def trendStats (history : Array Sample) : Option (Nat × Nat × Nat) := do
   let sorted := (history.map (·.total)).qsort (· < ·)
   let lowest ← sorted[0]?
   let highest ← sorted.back?
-  return (sorted[sorted.size / 2]!, lowest, highest)
+  let median ← sorted[sorted.size / 2]?
+  return (median, lowest, highest)
 
 /-- Milliseconds with one decimal, e.g. `12.3 ms`; seconds with two from 1 s. -/
 def formatMs (nanos : Nat) : String :=
