@@ -16,13 +16,10 @@ public meta section
 namespace VersoCast.SourceMap.Concrete
 open Lean Verso.Doc.Elab
 
-private def entry? (text : FileMap) (path : String) (stx : Syntax) : Option SourceMap.Entry := do
-  -- Elaborated block terms carry noncanonical synthetic ranges from `withRef`.
-  let range ← stx.getRange? (canonicalOnly := false)
-  let position (pos : String.Pos.Raw) : SourcePosition :=
-    let lsp := text.utf8PosToLspPos pos
-    { line := lsp.line, character := lsp.character }
-  return { path, start := position range.start, stop := position range.stop }
+-- Elaborated block terms carry noncanonical synthetic ranges from `withRef`,
+-- which `lspRangeOfStx?` accepts by default.
+private def entry? (text : FileMap) (path : String) (stx : Syntax) : Option SourceMap.Entry :=
+  (text.lspRangeOfStx? stx).map ({ path, range := · })
 
 /-- Entries for a part and its descendants, in source order. `FinishedPart.toSyntax`
 keeps block and part indices, so these paths match the evaluated document's.

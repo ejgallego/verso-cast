@@ -116,7 +116,7 @@ def create (config : Config := {}) : RuntimeM Bridge := do
     let line ← number "cursorLine"
     let character ← number "cursorCharacter"
     let focus := if line < 0 || character < 0 then none else
-      snapshot.sourceMap.find? { line := line.toUInt64.toNat, character := character.toUInt64.toNat }
+      snapshot.sourceMap.find? ({ line := line.toUInt64.toNat, character := character.toUInt64.toNat } : Lean.Lsp.Position)
     -- Compare once per pair of pages: cursor moves and toggles reuse the result.
     let previous := asSnapshotRef (← Js.Object.get props (← js#"previous"))
     let compare ← Js.Function.ofLean0 do

@@ -31,7 +31,7 @@ async function settle(action) {
 let current = 0, malformed = false, hold = false, timed = false, pending = [], calls = 0, documentVersion = 1;
 let lastReply, lastRequestSignal, cursorLine = 35;
 // Stub source map: lines 1 and 2 address a block and a heading of any page.
-const entry = (path, line) => ({ path, start: { line, character: 0 }, stop: { line: line + 1, character: 0 } });
+const entry = (path, line) => ({ path, range: { start: { line, character: 0 }, end: { line: line + 1, character: 0 } } });
 const sourceMapJson = JSON.stringify({ entries: [entry("part-root-block-0", 1), entry("part-root-part-0-heading", 2)] });
 const session = { call(method, params, options) {
   if (method !== "VersoCast.Manual.Preview.Server.document" || params.expectedVersion !== documentVersion)
