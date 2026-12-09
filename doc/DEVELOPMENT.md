@@ -249,6 +249,13 @@ host requests after Lean finishes, so they stay near zero. The auto scale fits
 the bar to a 1–2–5 range; fixed scales keep successive edits comparable. Use
 `npm run bench:render` for renderer costs in isolation.
 
+`npm run test:vscode` is the opt-in real-editor check: it prepares the copy,
+opens an isolated VS Code profile with the installed Lean extension on an Xvfb
+display (`--display current` to watch it), types edits into a sample page
+without saving, and checks that the preview follows each edit and burst and that
+the timing phases partition a total bounded by the observed delay. It needs VS
+Code, the Lean extension and Xvfb, and writes `_out/vscode-e2e/report.json`.
+
 Fixtures and the Lake patch live in [tests/reference-manual](../tests/reference-manual).
 Changes to captured renderer bodies must invalidate the widget package; its
 `meta import all` declarations establish those dependencies. Screenshots and
