@@ -221,6 +221,27 @@ try {
   await outlined("part-root-block-0");
   await page.evaluate(() => window.manualPreview.moveCursor(35));
   await focused.waitFor({ state: "detached" });
+  // Double-clicking a block reveals its source range in the editor.
+  const revealed = () => page.evaluate(() => window.manualPreview.revealed);
+  const range = (line, endLine) => ({ start: { line, character: 0 }, end: { line: endLine, character: 0 } });
+  await page.locator('article [data-verso-block="part-root-block-0"]').first().dblclick({ position: { x: 2, y: 2 } });
+  assert.deepEqual((await revealed()).at(-1), range(1, 2), "a block reveals its range");
+  await page.locator('article [data-verso-block="part-root-part-0-heading"]').first().dblclick({ position: { x: 2, y: 2 } });
+  assert.deepEqual((await revealed()).at(-1), range(2, 3), "a heading reveals its range");
+  const count = (await revealed()).length;
+  await page.locator('article [data-verso-block="part-root-block-1"]').first().dblclick({ position: { x: 2, y: 2 } });
+  assert.equal((await revealed()).length, count, "a block the source map does not place reveals nothing");
+  const link = page.locator('article [data-verso-block="part-root-block-0"] a').first();
+  if (await link.count()) {
+    await link.evaluate(node => node.addEventListener("click", event => event.preventDefault()));
+    await link.dblclick();
+    assert.equal((await revealed()).length, count, "links keep their own clicks");
+  }
+  await page.evaluate(() => { window.manualPreview.hold(true); return window.manualPreview.edit(); });
+  await page.locator('article [data-verso-block="part-root-block-0"]').first().dblclick({ position: { x: 2, y: 2 } });
+  assert.equal((await revealed()).length, count, "a stale page is not mapped to the editor");
+  await page.evaluate(() => { window.manualPreview.hold(false); return window.manualPreview.release(); });
+  await page.locator('[data-cast-preview-current="true"]').waitFor();
   // Change highlighting is a Debug option and marks what the last update changed.
   const highlight = page.getByRole("checkbox", { name: "Highlight changes", exact: true });
   const changed = page.locator("article .vir-verso-block-changed");

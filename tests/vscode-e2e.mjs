@@ -189,6 +189,21 @@ try {
   sample = await settle("Delta", version + 5);
   log("burst:", describe(sample));
   assert.ok(partitions(sample), "burst: phases partition the total");
+  // Double-clicking a section heading in the preview reveals its source in the editor.
+  const heading = await preview.eval(`(() => {
+    const node = document.querySelector('article [data-verso-block$="-heading"]:not([data-verso-block="part-root-heading"])');
+    node?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    return node?.textContent.trim() ?? "";
+  })()`, context);
+  const headingLine = lines.findIndex(line => line.replace(/^#+ /, "") === heading && /^#+ /.test(line)) + 1;
+  assert.ok(headingLine > 0, `the heading "${heading}" is in the source`);
+  let revealedAt = "";
+  for (let poll = 0; poll < 100 && !revealedAt.startsWith(`Ln ${headingLine},`); poll++) {
+    await sleep(50);
+    revealedAt = await workbench.eval("document.getElementById('status.editor.selection')?.innerText ?? ''");
+  }
+  assert.match(revealedAt, new RegExp(`^Ln ${headingLine},`), `double-click reveals "${heading}" (${revealedAt})`);
+  log(`double-click "${heading}": editor at ${revealedAt}`);
   assert.deepEqual(preview.errors, [], "the widget throws no errors");
 } finally {
   workbench?.close();
@@ -203,4 +218,4 @@ assert.equal(createHash("sha256").update(readFileSync(file, "utf8")).digest("hex
 const output = resolve(root, "_out/vscode-e2e");
 mkdirSync(output, { recursive: true });
 writeFileSync(join(output, "report.json"), JSON.stringify(report, null, 2));
-console.log("VS Code preview: real Lean server, typed edits and bursts, cursor focus, change highlights, timing partitions PASS");
+console.log("VS Code preview: real Lean server, typed edits and bursts, cursor focus, change highlights, double-click to source, timing partitions PASS");

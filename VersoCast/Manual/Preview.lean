@@ -47,6 +47,10 @@ to follow (-1 for none). -/
 structure Bridge where
   decode : Js.Function3 (Js Infoview.RpcSession) (Js Browser.AbortSignal) Js.Object Js.Object
   view : FunctionComponent (Props.WithData Snapshot)
+  /-- `locate(data, path)`: where the top-level block or heading at a render path
+  sits in a decoded snapshot's source, as `{found, range}` with an LSP range,
+  for revealing it in the editor. Nested paths are not found: try their ancestors. -/
+  locate : Js.Function2 Js.Any (Js String) Js.Object
 
 /-- Highlighted code numbers its token occurrences by source offset, so text
 inserted above a code block renumbers them without changing what is shown.
@@ -130,6 +134,17 @@ def create (config : Config := {}) : RuntimeM Bridge := do
       (← Hooks.useMemo compare (← js#[Js.erase data, Js.erase previous]))
     Renderer.render styles snapshot.document { debug, changedIds, focus }
       (renderers := renderers snapshot.page matchesSelection)
-  return { decode, view }
+  let locate ← Js.Function.ofLean2 fun (data : Js.Any) (path : Js String) => do
+    let snapshot : Snapshot ← LeanRef.fromJSL (asSnapshotRef data)
+    let path ← JsValue.toString path
+    match snapshot.sourceMap.entries.find? (·.path == path) with
+    | none => js%{ "found" := (← JsValue.ofBool false) }
+    | some { range, .. } =>
+      let position (point : Lean.Lsp.Position) : RuntimeM Js.Object := do
+        -- Editor positions are JS numbers; `ofNat` would give BigInts.
+        js%{ "line" := (← JsValue.ofFloat point.line.toFloat), "character" := (← JsValue.ofFloat point.character.toFloat) }
+      js%{ "found" := (← JsValue.ofBool true),
+        "range" := (← js%{ "start" := (← position range.start), "end" := (← position range.end) }) }
+  return { decode, view, locate }
 
 end VersoCast.Manual.Preview

@@ -200,8 +200,10 @@ Refreshes retain the last successful preview. Loading and error feedback keeps
 one line of its own below the controls, without moving the document; hover
 truncated feedback to read the full message.
 
-Follow cursor (on by default) outlines the block or heading at the cursor and
-scrolls it clear of the header. The page's source map answers locally, so moving
+Double-click a block or heading in the preview to select its source in the
+editor, as in VS Code's Markdown preview; nested content selects its enclosing
+top-level block, and links keep their own clicks. Follow cursor (on by default)
+outlines the block or heading at the cursor and scrolls it clear of the header. The page's source map answers locally, so moving
 the cursor sends no request; while an edit is in flight the outline stays where
 it was. Debug offers Highlight changes, which marks the blocks the last update
 changed, compared with the previous version of the same file; the comparison
@@ -263,7 +265,8 @@ the bar to a 1–2–5 range; fixed scales keep successive edits comparable. Use
 opens an isolated VS Code profile with the installed Lean extension on an Xvfb
 display (`--display current` to watch it), types edits into a sample page
 without saving, and checks that the preview follows each edit and burst, that the
-edited block is the one outlined at the cursor and the only one highlighted, and
+edited block is the one outlined at the cursor and the only one highlighted, that
+double-clicking a heading selects its source, and
 that the timing phases partition a total bounded by the observed delay. It needs VS
 Code, the Lean extension and Xvfb, and writes `_out/vscode-e2e/report.json`.
 

@@ -68,14 +68,16 @@ let publicSession = session, loadedPage, selection, controller;
 const lifecycle = [];
 // Observe committed state in a test-only layout effect, never a precommit
 // publication callback. Production request and presentation code are unchanged.
-function TestHost({ selection, position, decode, view, debugPanel, inspect }) {
+const revealed = [];
+function TestHost({ selection, position, decode, view, locate, debugPanel, inspect }) {
   const state = usePage(selection, decode);
   React.useLayoutEffect(() => {
     if (!state.matchesSelection) return;
     loadedPage = inspect(state.lastGood.value);
     lifecycle.push("committed");
   }, [state.lastGood, state.matchesSelection, inspect]);
-  return React.createElement(PanelView, { bridge: { view, debugPanel }, state, position });
+  return React.createElement(PanelView, { bridge: { view, locate, debugPanel }, state, position,
+    reveal: range => revealed.push(range) });
 }
 let uri = "file:///Manual/Intro.lean";
 const render = () => root.render(React.createElement(View,
@@ -132,6 +134,7 @@ window.manualPreview = {
       { argumentRepresentation: "json-safe-v1" }, "CastManualPreview.renderPart", typedDocuments[index])));
   },
   get calls() { return calls; },
+  get revealed() { return [...revealed]; },
   get activeRequest() { return !!controller && !controller.signal.aborted; },
   get pendingCount() { return pending.length; },
   get abortedCount() { return pending.filter(reply => reply.signal.aborted).length; },
