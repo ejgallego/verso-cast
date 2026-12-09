@@ -13,7 +13,7 @@ export async function checkEditorOwner() {
     check(params.expectedVersion === undefined || params.expectedVersion === version, "selected version");
     let resolve;
     const promise = new Promise(accept => { resolve = accept; });
-    const reply = { uri, version, snapshotRef: {}, hasErrors: false, documentJson: `page ${version}` };
+    const reply = { uri, version, snapshotRef: {}, hasErrors: false, documentJson: `page ${version}`, sourceMapJson: "{}" };
     calls.push({ signal: options.abortSignal, resolve: () => resolve(reply) });
     return promise;
   } };

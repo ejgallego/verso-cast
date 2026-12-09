@@ -9,6 +9,8 @@ import { createElement, useEffect, useLayoutEffect, useRef, useState } from "rea
  * An optional selection.notifiedAt is the host's performance.now() reading of the
  * edit that produced the selection; lastUpdate.times carries it with this hook's
  * request, reply and decode readings, so a host can time edit → content.
+ * previousGood is the last successful page of an earlier version of the same
+ * file, kept for change marking: it retains one more decoded page.
  */
 let nextUpdateId = 0;
 
@@ -26,7 +28,7 @@ function utf8Bytes(text) {
 export function usePage(selection, decode) {
   const committed = useRef(null);
   const [state, setState] = useState({ selection: null, decode: null, lastGood: null,
-    lastUpdate: null, status: { kind: "idle" } });
+    previousGood: null, lastUpdate: null, status: { kind: "idle" } });
   useLayoutEffect(() => {
     committed.current = { selection, decode };
     return () => { committed.current = null; };
@@ -59,7 +61,8 @@ export function usePage(selection, decode) {
         if (!current()) return;
         const received = performance.now();
         if (reply?.uri !== selection.uri || !Number.isSafeInteger(reply.version) || reply.version < 0 ||
-            typeof reply.documentJson !== "string" || typeof reply.hasErrors !== "boolean" ||
+            typeof reply.documentJson !== "string" || typeof reply.sourceMapJson !== "string" ||
+            typeof reply.hasErrors !== "boolean" ||
             !reply.snapshotRef || typeof reply.snapshotRef !== "object" ||
             (selection.expectedVersion !== undefined && reply.version !== selection.expectedVersion)) {
           failed("Preview reply does not match the requested page/version", "invalid");
@@ -75,9 +78,14 @@ export function usePage(selection, decode) {
           { key: "decode", label: "Decode", nanos: Math.round(decodeMs * 1e6) }];
         const lastUpdate = { id: ++nextUpdateId, ok: true, version: reply.version,
           bytes: utf8Bytes(reply.documentJson), phases, times: { notified, requested, received, decoded } };
-        // The RPC reference addresses this page in follow-up queries such as focus.
-        publish(() => ({ lastGood: { selection, value: result.value, snapshotRef: reply.snapshotRef },
-          lastUpdate, status: { kind: "ready" } }));
+        const lastGood = { selection, value: result.value, version: reply.version };
+        publish(previous => {
+          const prior = previous.lastGood?.selection.uri === selection.uri ? previous.lastGood : null;
+          // A refetch of the same version keeps comparing with the version before it.
+          const previousGood = !prior ? null : prior.version !== reply.version ? prior :
+            previous.previousGood;
+          return { lastGood, previousGood, lastUpdate, status: { kind: "ready" } };
+        });
       }, error => {
         const message = error?.code === -32602 && typeof error.message === "string" ? error.message.trim() : "";
         failed(message || "Could not load this page. Showing the last successful preview, if any.");
@@ -100,15 +108,21 @@ export function usePage(selection, decode) {
   const matchesSelection = !!selection && !selection.signal.aborted && matchesRequest &&
     state.lastGood?.selection === selection && state.status.kind === "ready";
   const status = !selection ? { kind: "idle" } : !matchesRequest ? { kind: "loading" } : state.status;
-  return { lastGood: state.lastGood, lastUpdate: state.lastUpdate, status, matchesSelection };
+  return { lastGood: state.lastGood, previousGood: state.previousGood, lastUpdate: state.lastUpdate,
+    status, matchesSelection };
 }
 
-/** Opaque Lean data is forwarded unchanged; native React owns its reachability. */
-/** focus is a render path from the focus RPC; highlightChanges marks blocks that
- * changed since the previously displayed page of the same file. */
-export function renderPage(bridge, state, { debug = false, focus = null, highlightChanges = false } = {}) {
-  return state.lastGood ? createElement(bridge.view, {
-    data: state.lastGood.value, matchesSelection: state.matchesSelection, debug,
-    focus: typeof focus === "string" ? focus : "", highlightChanges,
-  }) : null;
+/** Opaque Lean data is forwarded unchanged; native React owns its reachability.
+ * cursor, an LSP {line, character} in the displayed page's version, outlines the
+ * block or heading there. highlightChanges marks the blocks that changed from
+ * state.previousGood. */
+export function renderPage(bridge, state, { debug = false, cursor = null, highlightChanges = false } = {}) {
+  if (!state.lastGood) return null;
+  const data = state.lastGood.value;
+  const position = n => Number.isSafeInteger(n) && n >= 0 ? n : -1;
+  return createElement(bridge.view, {
+    data, previous: highlightChanges && state.previousGood ? state.previousGood.value : data,
+    matchesSelection: state.matchesSelection, debug,
+    cursorLine: position(cursor?.line), cursorCharacter: position(cursor?.character),
+  });
 }

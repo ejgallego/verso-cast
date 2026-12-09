@@ -167,8 +167,16 @@ Compose them with the headless native helpers from `verso-cast/preview`:
 
 ```js
 const state = usePage(selection, bridge.decode);
-return renderPage(bridge, state, { debug });
+return renderPage(bridge, state, { debug, cursor, highlightChanges });
 ```
+
+`cursor` is an LSP `{line, character}` in the displayed page's version, or
+`null`; the view outlines the block or heading there through the page's source
+map, without a request. While `matchesSelection` is false the editor's cursor
+addresses a newer version: keep passing the last one until the page catches up.
+`highlightChanges` marks the blocks that changed from `state.previousGood`, the
+last page of an earlier version of the same file. The hook retains that page,
+one more decoded page, and the view compares the pair once.
 
 The native host owns an immutable selection `{session, uri, signal,
 expectedVersion?}`. Use a cursor-independent RPC session whose environment
@@ -212,9 +220,11 @@ The optional server API is `VersoCast.Manual.Preview.Server`:
 - `withPage` captures one final snapshot's metadata, environment, options
   and evaluated `Part Manual`. It waits for checking and diagnostic reporting;
   `hasErrors` is a fact, not a decision about whether an entry may execute.
-- The `document` RPC returns `{uri, version, snapshotRef, documentJson, hasErrors}` with
-  `snapshotRef : WithRpcRef Page`. Keep this envelope on the ordinary RPC
-  path; only `documentJson` uses the document codec.
+- The `document` RPC returns `{uri, version, snapshotRef, documentJson,
+  sourceMapJson, hasErrors, timing}` with `snapshotRef : WithRpcRef Page`. Keep
+  this envelope on the ordinary RPC path; only `documentJson` uses the document
+  codec. `sourceMapJson` is the page's `VersoCast.SourceMap` (one LSP range per
+  top-level block or heading), a string until clients decode typed replies.
 - Consumer RPCs call `requireMatchingVersion ref.val` before and after costly
   work. It checks URI/version and explicit/edit cancellation against that
   request's context. Lean's session-scoped reference decoder owns reference
@@ -412,12 +422,14 @@ paths.
 instances. For finer highlighting, supply paths directly in `Options.changedIds`.
 Focus and change markers are independent.
 
-The Manual preview supplies both. Its server's `focus` method maps a cursor
-position to the render path of the enclosing block or heading through the
-source syntax Verso retains for the displayed page (`VersoCast.Manual.Preview.Source`).
-Its view compares each newly displayed page with the previous one of the same
-file when highlighting is on, ignoring the source-offset numbering of
-highlighted code tokens, which an edit above them shifts without changing them.
+`VersoCast.SourceMap` gives each top-level block and heading's source range by
+render path, so a client finds the focus at a cursor locally (`find?`).
+`VersoCast.SourceMap.Concrete.ofEnvironment` builds one on the server from the
+source syntax Verso retains for a module's finished document; any genre can use it.
+The Manual preview supplies both markers: focus from its source map, and changes
+from comparing a page with the previous version's, ignoring the source-offset
+numbering of highlighted code tokens, which an edit above them shifts without
+changing them.
 
 ## Native attributes and ownership
 

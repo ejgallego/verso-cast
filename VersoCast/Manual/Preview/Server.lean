@@ -5,7 +5,7 @@ public meta import VersoManual.Basic
 public meta import Verso.Doc.Name
 public meta import Lean.Server.Rpc.RequestHandling
 public meta import VersoCast.Debug.Types
-public meta import VersoCast.Manual.Preview.Source
+public meta import VersoCast.SourceMap.Concrete
 
 public meta section
 namespace VersoCast.Manual.Preview.Server
@@ -117,18 +117,23 @@ structure DocumentReply where
   version : Nat
   snapshotRef : WithRpcRef Page
   documentJson : String
+  /-- The page's `VersoCast.SourceMap` as JSON, for following the cursor locally.
+  A string like `documentJson` until clients can decode typed replies. -/
+  sourceMapJson : String
   hasErrors : Bool
   timing : Array VersoCast.Debug.Phase := #[]
   deriving RpcEncodable
 
 /-- A complete checked Manual page and a reference for consumer RPCs.
 This initial API deliberately uses Verso's existing JSON schema. Five monotonic
-clock reads time the server phases without adding extra traversal. -/
+clock reads time the server phases without adding extra traversal; encoding
+includes the page's source map, one entry per top-level block or heading. -/
 @[server_rpc_method]
 def document (params : DocumentParams) : RequestM (RequestTask DocumentReply) :=
   withPageTimed (expectedVersion? := params.expectedVersion?) fun page phases => do
     let encodeStart ← IO.monoNanosNow
     let documentJson := (toJson page.document).compress
+    let sourceMapJson := (toJson (SourceMap.Concrete.ofEnvironment page.env page.meta.text)).compress
     let encodeEnd ← IO.monoNanosNow
     let timing := phases.push { key := "encode", label := "Encode", nanos := encodeEnd - encodeStart }
     pure {
@@ -136,24 +141,8 @@ def document (params : DocumentParams) : RequestM (RequestTask DocumentReply) :=
       version := page.meta.version
       snapshotRef := ← WithRpcRef.mk page
       documentJson
+      sourceMapJson
       hasErrors := page.hasErrors
       timing }
-
-/-- A cursor position in a previewed page. -/
-structure FocusParams where
-  snapshotRef : WithRpcRef Page
-  position : Lsp.Position
-  deriving RpcEncodable
-
-/-- The render path of the block or heading at `position` in a previewed page,
-for follow-cursor highlighting. It reads the page's retained source syntax
-only: no evaluation, encoding or document transfer. A position from another
-version of the file is rejected as a file change. -/
-@[server_rpc_method]
-def focus (params : FocusParams) : RequestM (RequestTask (Option String)) :=
-  RequestM.asTask do
-    let page := params.snapshotRef.val
-    requireMatchingVersion page
-    pure (Source.focusIn page.env page.meta.text params.position)
 
 end VersoCast.Manual.Preview.Server
