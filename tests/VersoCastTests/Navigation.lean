@@ -51,7 +51,7 @@ private def renderers : Renderer.Renderers Fixture.genre where
     return some (← renderDefault (some header))
 
 /-- Focus is navigation state, not part of the document's React identity. -/
-@[vir_export] def render (focusPath : String) : ReactM (Js Node) := do
+@[vir_export] def render (focusPath : String) : ReactM Node := do
   let styles ← Renderer.Styles.create
   Renderer.render styles document {
     focus := if focusPath.isEmpty then none else some focusPath
@@ -60,7 +60,7 @@ private def renderers : Renderer.Renderers Fixture.genre where
 
 /-- Transparent root decoration must not change keys, addresses or skip hidden
 children's policy. A normal wrapper decorates only its own root. -/
-@[vir_export] def renderDecorated (focusPath : String) : ReactM (Js Node) := do
+@[vir_export] def renderDecorated (focusPath : String) : ReactM Node := do
   let styles ← Renderer.Styles.create
   let suffix ← js#" decorated"
   let handlers : Renderer.Renderers Fixture.genre := { renderers with

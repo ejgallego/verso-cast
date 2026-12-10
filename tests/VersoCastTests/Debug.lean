@@ -38,6 +38,8 @@ private def mount (report : Report) : RuntimeM (FunctionComponent Props) := do
 @[vir_export] def View : RuntimeM (FunctionComponent Props) := mount report
 /-- Before any update completes. -/
 @[vir_export] def EmptyView : RuntimeM (FunctionComponent Props) := mount {}
+/-- The native props adapter used by JavaScript preview hosts. -/
+@[vir_export] def JsonView : RuntimeM (FunctionComponent Props) := PanelFromJson
 /-- An update whose timing was unavailable. -/
 @[vir_export] def UnavailableView : RuntimeM (FunctionComponent Props) :=
   mount { measurement? := some { label := "Initial preview · v1" } }

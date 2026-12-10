@@ -10,7 +10,7 @@ open Verso Verso.Doc VersoSlides VersoCast Lean.Vir Lean.Vir.React
 
 private def leaf : Block Slides := .other (.otherLanguage "text" "<payload>") #[]
 
-private def run (kind field : String) : ReactM (Js Node × Nat) := do
+private def run (kind field : String) : ReactM (Node × Nat) := do
   let styles ← Renderer.Styles.create
   let base ← VersoCast.Slides.createRenderers styles
   let visits ← RuntimeRef.new (0 : Nat)
@@ -35,14 +35,14 @@ private def run (kind field : String) : ReactM (Js Node × Nat) := do
     focus := some "part-root-block-0", changedIds := #["part-root-block-0"] } handlers
   return (node, ← visits.get)
 
-@[vir_export] def render (kind field : String) : ReactM (Js Node) := do
+@[vir_export] def render (kind field : String) : ReactM Node := do
   return (← run kind field).1
 
 @[vir_export] def visits (kind field : String) : ReactM Nat := do
   return (← run kind field).2
 
 /-- Image paths are resolved by the client; every image has fresh dimensions. -/
-@[vir_export] def renderImages (mapped : Bool) : ReactM (Js Node) := do
+@[vir_export] def renderImages (mapped : Bool) : ReactM Node := do
   let styles ← Renderer.Styles.create
   let resolveImage : ImgSrc → Option String := fun source =>
     match source with
@@ -68,7 +68,7 @@ private def sampleCode : SlideCode := .seq #[
   .commandOutput #[(.info, .text "5"), (.error, .text "<failure>")] ]
 
 /-- Exercise both stored export formats through the actual adapter. -/
-@[vir_export] def renderCode (source : String) (block simple : Bool) : ReactM (Js Node) := do
+@[vir_export] def renderCode (source : String) (block simple : Bool) : ReactM Node := do
   let styles ← Renderer.Styles.create
   let handlers ← VersoCast.Slides.createRenderers styles
   let encoded := if !source.isEmpty then source else

@@ -61,10 +61,11 @@ private def document (showNote : Bool) : Doc.Part genre :=
           props (← Js.Array.ofArray title)
       return some (← renderDefault (some header)) }
   let initial ← JsValue.ofBool true
-  let toggle ← Js.Function.ofLean fun (previous : Js Bool) => Js.Boolean.not previous
+  let toggle ← Js.Function.ofLean fun (previous : Js Bool) => do
+    JsValue.ofBool (!(← JsValue.toBool previous))
   FunctionComponent.ofLean fun _ => do
-    js#let (showNote, setter) ← Hooks.useState (α := Bool) initial
-    let change ← Js.Function.ofLeanVoid fun (_ : Js SyntheticEvent) =>
+    js#let (showNote, setter) ← Hooks.useState (α := Js Bool) initial
+    let change ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) =>
       Js.Function.callVoid setter (SetStateAction.ofUpdater toggle)
     return ← jsx%{<div>
       <label><input type="checkbox" checked={showNote} onChange={change}/> Show the callout</label>

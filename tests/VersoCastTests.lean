@@ -89,7 +89,7 @@ private def rich : Part Genre.Manual := document #[
 
 /-- Test export only: the library itself has no runtime or widget entry point. -/
 @[vir_export]
-def render (scenario : Nat) : ReactM (Js Node) := do
+def render (scenario : Nat) : ReactM Node := do
   let styles ← Renderer.Styles.create
   Renderer.render styles (match scenario with
     | 0 => before | 1 => inserted | 2 => moved
@@ -99,7 +99,7 @@ def render (scenario : Nat) : ReactM (Js Node) := do
     | _ => rich)
     { focus := if scenario == 4 then some "part-root-block-0" else none } applicationExtensions
 
-@[vir_export] def renderChanges (scenario : Nat) : ReactM (Js Node) :=
+@[vir_export] def renderChanges (scenario : Nat) : ReactM Node :=
   Changes.render scenario
 
 end VersoCastTests

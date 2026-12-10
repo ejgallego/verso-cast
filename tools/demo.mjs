@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { copyFile, mkdir, readFile } from "node:fs/promises";
-import { dirname, resolve, sep } from "node:path";
+import { resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
@@ -9,26 +9,16 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const lake = args => execFileSync("lake", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 
 // One asset-staging path for the small widget and the live comparison.
-export async function stageProgram(target, output, { cwd = root } = {}) {
-  const descriptor = JSON.parse(execFileSync("lake", ["--json", "query", target], {
+export async function stageProgram(moduleName, output, { cwd = root } = {}) {
+  const pack = JSON.parse(execFileSync("lake", ["--json", "query", `+${moduleName}:virResourcePack`], {
     cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"],
   }));
-  const packageSet = JSON.parse(await readFile(descriptor, "utf8"));
-  await mkdir(output, { recursive: true });
-  await copyFile(descriptor, resolve(output, "document.irpkg-set.json"));
-  for (const member of packageSet.packages) {
-    const destination = resolve(output, member.path);
-    if (!destination.startsWith(output + sep)) throw Error("package member escapes demo output");
-    await mkdir(dirname(destination), { recursive: true });
-    await copyFile(resolve(dirname(descriptor), member.path), destination);
-  }
-  lake(["exe", "cast-assets"]);
-  await copyFile(resolve(root, ".vir/runtime.wasm"), resolve(output, "runtime.wasm"));
+  lake(["exe", "cast-assets", "site", resolve(cwd, pack), output]);
   return output;
 }
 
-export async function stageBrowserDemo(target, output, entryPoint) {
-  output = await stageProgram(target, resolve(output));
+export async function stageBrowserDemo(moduleName, output, entryPoint) {
+  output = await stageProgram(moduleName, resolve(output));
   await copyFile(resolve(root, "examples/browser/index.html"), resolve(output, "index.html"));
   await build({
     absWorkingDir: root, entryPoints: [entryPoint],
@@ -38,7 +28,7 @@ export async function stageBrowserDemo(target, output, entryPoint) {
 }
 
 export function stageDemo() {
-  return stageBrowserDemo("+VersoCastDemo:vir", resolve(root, "_out/demo"), "examples/browser/main.mjs");
+  return stageBrowserDemo("VersoCastDemo", resolve(root, "_out/demo"), "examples/browser/main.mjs");
 }
 
 export async function serveDemo(directory) {
@@ -51,8 +41,9 @@ export async function serveDemo(directory) {
       const path = resolve(directory, pathname === "/" ? "index.html" : "." + pathname);
       if (!path.startsWith(directory + sep)) throw Error("outside demo output");
       const bytes = await readFile(path);
+      const immutable = /^\/[0-9a-f]{64}(?:\.virres$|\/)/.test(pathname);
       response.writeHead(200, { "Content-Type": types[path.split(".").at(-1)] ?? "application/octet-stream",
-        "Cache-Control": "no-store" });
+        "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "no-store" });
       response.end(bytes);
     } catch {
       response.writeHead(404); response.end("Not found");

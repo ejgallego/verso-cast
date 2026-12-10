@@ -9,11 +9,16 @@ try {
   browser = await chromium.launch();
   const page = await browser.newPage();
   const errors = [];
+  const requests = [];
+  page.on("request", request => requests.push(new URL(request.url()).pathname));
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   await page.goto(url);
   const checkbox = page.getByRole("checkbox", { name: "Show an extra block" });
   await checkbox.check();
+  assert.equal(requests.filter(path => path.endsWith(".virres")).length, 1, "one browser program pack request");
+  assert.ok(!requests.some(path => path.endsWith(".irpkg") || path.endsWith(".irpkg-set.json")),
+    "no private IR package paths are fetched");
   await page.getByText("This extra block is controlled by React state.").waitFor();
   await page.evaluate(() => { window.retainedParagraph = document.querySelector("article p"); });
   for (let revision = 1; revision <= 20; revision++) {

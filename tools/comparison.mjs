@@ -9,9 +9,9 @@ import { openTestRuntime, query, root } from "../tests/runtime.mjs";
 import { stageProgram } from "./demo.mjs";
 
 const cases = {
-  blog: { cwd: root, target: "+VersoCastTests.Blog:vir", standard: "cast-blog-html",
+  blog: { cwd: root, moduleName: "VersoCastTests.Blog", standard: "cast-blog-html",
     entry: "VersoCastTests.Blog.View", title: "Post", note: "Typed Page/Post extensions; no website theme, scripting or reference traversal." },
-  slides: { cwd: resolve(root, "tests/slides"), target: "+CastSlides:vir", standard: "standard-slides",
+  slides: { cwd: resolve(root, "tests/slides"), moduleName: "CastSlides", standard: "standard-slides",
     entry: "CastSlides.View", title: "Slides", note: "Inspectable whole-deck preview, not a Reveal.js presenter. Notes/fragments remain visible; navigation highlights source headings." },
 };
 
@@ -28,7 +28,7 @@ async function prepareCoreComparison() {
     await mkdir(directory, { recursive: true });
     await writeFile(resolve(directory, "cast.html"), cast);
     await writeFile(resolve(directory, "verso.html"), standard);
-    await stageProgram("+VersoCastTests.Offline:vir", directory);
+    await stageProgram("VersoCastTests.Offline", directory);
     await copyFile(resolve(root, "tests/browser/fixture.svg"), resolve(directory, "fixture.svg"));
     await build({
       absWorkingDir: root, entryPoints: ["tests/browser/comparison.mjs"],
@@ -66,12 +66,12 @@ async function prepareGenreComparison(name) {
   if (!spec) throw Error("Expected core, blog or slides");
   execFileSync("lake", ["build", spec.standard], { cwd: spec.cwd, stdio: "inherit" });
   const standard = execFileSync(query(spec.standard, { cwd: spec.cwd }), [], { cwd: spec.cwd, encoding: "utf8" });
-  const { runtime } = await openTestRuntime(spec.target, { cwd: spec.cwd });
+  const { runtime } = await openTestRuntime(`+${spec.moduleName}:vir`, { cwd: spec.cwd });
   try {
     const View = runtime.call(spec.entry, ...(name === "blog" ? ["ssr-"] : []));
     const cast = renderToStaticMarkup(createElement(View));
     const directory = resolve(root, "_out/genres", name);
-    await stageProgram(spec.target, directory, { cwd: spec.cwd });
+    await stageProgram(spec.moduleName, directory, { cwd: spec.cwd });
     if (name === "slides") {
       await mkdir(resolve(directory, "images"), { recursive: true });
       await copyFile(resolve(spec.cwd, "CastSlides/badge.svg"), resolve(directory, "images/badge.svg"));

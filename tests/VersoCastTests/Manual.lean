@@ -41,7 +41,7 @@ private def table (columns : Nat) : Block Genre.Manual := .other {
 } #[.ul #[.mk #[.para #[.text "First heading"]], .mk #[.para #[.text "Second heading"]],
     .mk #[.para #[.text "First cell"]], .mk #[.para #[.text "Second cell"]]]]
 
-@[vir_export] def render : ReactM (Js Node) := do
+@[vir_export] def render : ReactM Node := do
   let styles ← VersoCast.Renderer.Styles.create
   let renderers ← VersoCast.Manual.createRenderers styles
   let doc : Part Genre.Manual := .mk #[] "" none
@@ -90,7 +90,7 @@ private def table (columns : Nat) : Block Genre.Manual := .other {
   VersoCast.Renderer.render styles doc { focus := some "part-root-block-0" } renderers
 
 /-- Debug changes attributes, not navigation, highlighting or React identity. -/
-@[vir_export] def renderDebug (debug : Bool) : ReactM (Js Node) := do
+@[vir_export] def renderDebug (debug : Bool) : ReactM Node := do
   let styles ← VersoCast.Renderer.Styles.create
   let para : Block .none := .para #[.text "ordinary content"]
   let doc : Part .none := .mk #[.text "Debug defaults"] "Debug defaults" none
@@ -101,7 +101,7 @@ private def table (columns : Nat) : Block Genre.Manual := .other {
 
 /-- Unsupported inline extensions with children name themselves only in the
 data attribute, plus a tooltip when debugging. -/
-@[vir_export] def renderFallback (debug : Bool) : ReactM (Js Node) := do
+@[vir_export] def renderFallback (debug : Bool) : ReactM Node := do
   let styles ← VersoCast.Renderer.Styles.create
   let doc : Part Genre.Manual := .mk #[] "" none
     #[.para #[.text "Before ", .other { name := `Unknown.inline, data := .null } #[.text "fallback child"],

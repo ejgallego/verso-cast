@@ -35,10 +35,16 @@ try {
       assert.equal(response.status, 200);
       const html = await response.text();
       for (const pane of ["live", "cast", "verso"]) assert.match(html, new RegExp(`id="${pane}"`));
-      for (const path of ["comparison.js", "runtime.wasm", "document.irpkg-set.json"]) {
+      const config = await fetch(new URL("vir-site.json", url));
+      assert.equal(config.status, 200);
+      assert.equal(config.headers.get("cache-control"), "no-store");
+      const { runtimeModule, runtimeManifest, programPack } = await config.json();
+      assert.match(programPack, /^[0-9a-f]{64}\.virres$/);
+      for (const path of ["comparison.js", runtimeModule, runtimeManifest, programPack]) {
         const asset = await fetch(new URL(path, url));
         assert.equal(asset.status, 200, path);
         assert.ok((await asset.arrayBuffer()).byteLength > 0, path);
+        if (path !== "comparison.js") assert.match(asset.headers.get("cache-control"), /immutable/);
       }
       console.log(`${fixture}: comparison server without installed Playwright browsers PASS`);
     } finally {

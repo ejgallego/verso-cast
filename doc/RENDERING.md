@@ -200,7 +200,8 @@ JavaScript, then pass it to a typed entry with public `callWith` selecting
 `argumentRepresentation: "json-safe-v1"`. This experimental format requires
 the matched VIR compiler/runtime; it is not Verso's `ToJson` schema. See the
 [codec acceptance notes](DEVELOPMENT.md#generated-document-codec-acceptance)
-for coverage and the current all-Lean widget limitation.
+for coverage of both `callWith` and the Lean-side `Js.decode?` decoder, and why
+the retained editor preview keeps the existing RPC format.
 
 Reference-manual-specific examples, proof states, grammar, attribute roles,
 syntax-kind labels and TODO notes belong to the

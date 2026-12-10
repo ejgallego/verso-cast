@@ -38,8 +38,8 @@ private def severity (info : Array (Highlighted.Span.Kind × α)) : Highlighted.
 /-- Code wrappers use phrasing content, including block-like fragments/output,
 so the same tree is valid inside both inline code and pre/code containers. -/
 structure Styles where
-  block : Js Props
-  fragmentIndex : Js String
+  block : Props
+  fragmentIndex : Js.String
 
 def Styles.create : ReactM Styles := do
   let block ← js%{ "display" := (← js#"block") }
@@ -48,7 +48,7 @@ def Styles.create : ReactM Styles := do
 
 /-- Always-visible native preview; annotations do not install a click/reveal
 runtime. Hover spans/goals are not rendered as hidden DOM or serialized again. -/
-partial def render (styles : Styles) (key : String) : SlideCode → ReactM (Js Node)
+partial def render (styles : Styles) (key : String) : SlideCode → ReactM Node
   | .hl content => VersoCast.Highlighting.render content key
   | .seq parts => do
     let nodes ← parts.mapIdxM fun index part => render styles (toString index) part

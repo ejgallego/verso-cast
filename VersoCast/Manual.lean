@@ -97,8 +97,8 @@ def createRenderers (styles : Renderer.Styles) : ReactM (Renderer.Renderers Vers
           let names ← parents.mapIdxM fun index parent => do
             return ← jsx%{<li key={← JsValue.ofString s!"parent:{index}"}>
               <code className="hl lean">{Highlighting.render parent}</code></li>}
-          Js.Nullable.ofJs (← jsx%{<div>Inherited from <ul>{Js.Array.ofArray names}</ul></div>})
-          else Js.Nullable.null
+          return Js.Nullable.ofJs (← jsx%{<div>Inherited from <ul>{Js.Array.ofArray names}</ul></div>})
+        else Js.Nullable.null
         return some (← jsx%{<section @props={props}>
           <pre><code className="hl lean">{Highlighting.render hl}</code></pre>
           {inherited}{Js.Array.ofArray (← children.render ())}</section>})

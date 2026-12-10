@@ -55,7 +55,7 @@ assert.doesNotMatch(blocked, /<a\b|href=/, "untrusted TeX cannot create a link")
 console.log("Math SSR: document injection, inline/display, malformed recovery, escaping, attributes, prelude and macro isolation PASS");
 
 const directory = resolve(root, "_out/math");
-await stageProgram("+VersoCastTests.Math:vir", directory);
+await stageProgram("VersoCastTests.Math", directory);
 await build({ absWorkingDir: root, entryPoints: ["tests/browser/math.mjs"],
   outfile: resolve(directory, "app.js"), bundle: true, format: "esm", target: "es2022",
   loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" } });

@@ -27,7 +27,7 @@ open scoped Lean.Vir.Js Lean.Vir.ProofWidgets.Jsx
   FunctionComponent.ofLean fun _ => Renderer.render styles document (renderers := handlers)
 
 /-- The same public adapter works for Page and preserves unsupported children. -/
-@[vir_export] def renderPage : ReactM (Js Node) := do
+@[vir_export] def renderPage : ReactM Node := do
   let styles ← Renderer.Styles.create
   let handlers ← VersoCast.Blog.createRenderers Page styles
   let input : Part Page := .mk #[.text "Page"] "Page" none #[

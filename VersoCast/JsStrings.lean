@@ -16,55 +16,55 @@ open Lean.Vir
 
 /-- JavaScript property names shared by every renderer invocation. -/
 structure Keys where
-  key : Js String
-  className : Js String
-  style : Js String
-  title : Js String
-  source : Js String
-  start : Js String
-  href : Js String
-  precedence : Js String
-  dataLanguage : Js String
-  dataVersoMathMode : Js String
-  dataVersoBlock : Js String
-  dataVersoListItem : Js String
-  dataVersoPart : Js String
-  dataVersoRenderId : Js String
-  dataVersoIdentityOrigin : Js String
-  dataVersoKind : Js String
-  dataVersoChange : Js String
-  dataVersoFocus : Js String
-  dataVersoExtension : Js String
-  dataVersoChangedBlockCount : Js String
-  dataVersoFocusBlock : Js String
+  key : Js.String
+  className : Js.String
+  style : Js.String
+  title : Js.String
+  source : Js.String
+  start : Js.String
+  href : Js.String
+  precedence : Js.String
+  dataLanguage : Js.String
+  dataVersoMathMode : Js.String
+  dataVersoBlock : Js.String
+  dataVersoListItem : Js.String
+  dataVersoPart : Js.String
+  dataVersoRenderId : Js.String
+  dataVersoIdentityOrigin : Js.String
+  dataVersoKind : Js.String
+  dataVersoChange : Js.String
+  dataVersoFocus : Js.String
+  dataVersoExtension : Js.String
+  dataVersoChangedBlockCount : Js.String
+  dataVersoFocusBlock : Js.String
 
 /-- Fixed JavaScript values shared by every renderer invocation. -/
 structure Values where
-  empty : Js String
-  inline : Js String
-  display : Js String
-  changed : Js String
-  cursor : Js String
-  structural : Js String
-  explicit : Js String
-  fingerprint : Js String
-  positional : Js String
-  mathInlineClass : Js String
-  mathDisplayClass : Js String
-  unsupportedExtensionClass : Js String
-  structuralExtension : Js String
-  partClass : Js String
-  blockClass : Js String
-  blockChangedClass : Js String
-  blockFocusedClass : Js String
-  blockChangedFocusedClass : Js String
-  listItemClass : Js String
-  listItemFocusedClass : Js String
-  documentClass : Js String
-  bareClass : Js String
-  inlineClass : Js String
+  empty : Js.String
+  inline : Js.String
+  display : Js.String
+  changed : Js.String
+  cursor : Js.String
+  structural : Js.String
+  explicit : Js.String
+  fingerprint : Js.String
+  positional : Js.String
+  mathInlineClass : Js.String
+  mathDisplayClass : Js.String
+  unsupportedExtensionClass : Js.String
+  structuralExtension : Js.String
+  partClass : Js.String
+  blockClass : Js.String
+  blockChangedClass : Js.String
+  blockFocusedClass : Js.String
+  blockChangedFocusedClass : Js.String
+  listItemClass : Js.String
+  listItemFocusedClass : Js.String
+  documentClass : Js.String
+  bareClass : Js.String
+  inlineClass : Js.String
   /-- Element type of the shared stylesheet. -/
-  styleTag : Js String
+  styleTag : Js.String
 
 structure Fixed where
   keys : Keys

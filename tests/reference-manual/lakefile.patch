@@ -9,7 +9,7 @@ diff --git a/lakefile.lean b/lakefile.lean
 -require illuminate from git "https://github.com/leanprover/illuminate"@"main"
 -require verso from git "https://github.com/leanprover/verso.git"@"main"
 +require versowebcomponents from git "https://github.com/leanprover/verso-web-components"@
-+  "f0e6f2229364a334cd7028eb4e34b7e72e362622"
++  "3cd044be5f577a1855e57ec239475ed818f70355"
 +require illuminate from "../../.lake/packages/illuminate"
 +require verso from "../../.lake/packages/verso"
 +require «verso-cast» from "../.."

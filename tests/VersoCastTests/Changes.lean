@@ -108,7 +108,7 @@ private def renderers : Renderer.Renderers Genre.Manual where
     else return none
 
 /-- Rendering checks consume the real diff results, not hand-written markers. -/
-def render (scenario : Nat) : ReactM (Js Node) := do
+def render (scenario : Nat) : ReactM Node := do
   let styles ← Renderer.Styles.create
   if scenario == 14 then
     return ← Renderer.render styles Fixture.document { changedIds := genericInitialIds }

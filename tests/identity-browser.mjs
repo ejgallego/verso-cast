@@ -6,7 +6,7 @@ import { stageBrowserDemo, serveDemo } from "../tools/demo.mjs";
 import { root } from "./runtime.mjs";
 
 const directory = resolve(root, "_out/retention");
-await stageBrowserDemo("+VersoCastTests.Retention:vir", directory, "tests/browser/retention.mjs");
+await stageBrowserDemo("VersoCastTests.Retention", directory, "tests/browser/retention.mjs");
 const { server, url } = await serveDemo(directory);
 let browser;
 try {

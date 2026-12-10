@@ -5,7 +5,7 @@ import { root } from "./runtime.mjs";
 import { stageBrowserDemo, serveDemo } from "../tools/demo.mjs";
 
 const directory = resolve(root, "_out/showcase");
-await stageBrowserDemo("+VersoCastShowcase:vir", directory, "tests/browser/showcase.mjs");
+await stageBrowserDemo("VersoCastShowcase", directory, "tests/browser/showcase.mjs");
 const { server, url } = await serveDemo(directory);
 let browser;
 try {

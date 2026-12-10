@@ -23,7 +23,10 @@ const run = args => execFileSync("lake", args, { cwd: manual, stdio: "inherit" }
 run(["build", "CastManualPreview", ...pages.map(page => `+${page.module}:olean`)]);
 run(["env", "lean", "--run", "cast-preview/ExportPages.lean"]);
 const output = resolve(root, "_out/reference-manual");
-await stageProgram("+CastManualPreview:vir", output, { cwd: manual });
+await stageProgram("CastManualPreview", output, { cwd: manual });
+// The retained Infoview package still arrives through a separate RPC. This
+// fixture tests that exact package; only the static program uses site loading.
+await copyFile(resolve(manual, ".vir/runtime.wasm"), resolve(output, "widget-runtime.wasm"));
 await copyFile(resolve(manual, ".cast-preview/widget.irpkg"), resolve(output, "widget.irpkg"));
 for (const { name } of pages)
   for (const suffix of ["json", "typed.json"])
@@ -246,10 +249,15 @@ try {
   });
   assert.equal((await revealed()).length, count, "non-Element dblclick targets are ignored without throwing");
   const guards = await page.evaluate(() => window.manualPreview.checkBridgeGuards());
+  for (const { field, reply } of guards.decodeBad) {
+    assert.equal(reply.ok, false, `bridge.decode rejects malformed ${field} without throwing`);
+    assert.ok(reply.error?.includes(field), `bridge.decode names the invalid field: ${field}`);
+  }
   assert.deepEqual(guards.locateBad, [{ found: false }, { found: false }, { found: false }, { found: false }],
     "bridge.locate tolerates missing data or non-string paths");
   assert.equal(guards.omittedHeading, "Introduction", "bridge.view tolerates omitted optional props");
-  assert.equal(guards.invalidHeading, "Introduction", "bridge.view tolerates null or non-integer optional props");
+  assert.deepEqual(guards.invalidCursors, Array(4).fill({ heading: "Introduction", focused: false }),
+    "bridge.view renders with null optional props and ignores invalid cursor coordinates without coercion");
   await page.evaluate(() => { window.manualPreview.hold(true); return window.manualPreview.edit(); });
   await page.locator('article [data-verso-block="part-root-block-0"]').first().dblclick({ position: { x: 2, y: 2 } });
   assert.equal((await revealed()).length, count, "a stale page is not mapped to the editor");
@@ -433,7 +441,7 @@ try {
   await page.locator('[data-cast-preview-current="true"]').waitFor();
   assert.equal(await page.evaluate(() => window.manualPreview.signalPreserved), true,
     "the refreshed page retains the new selection's signal");
-  // The generated path constructs Part directly through the public typed call.
+  // The generated Lean-side decoder constructs Part from the parsed JS value.
   // Keep it separate from the retained widget's controlled RPC lifecycle gate.
   for (const [index, sample] of pages.entries()) {
     await page.evaluate(index => window.manualPreview.renderTyped(index), index);
@@ -443,6 +451,8 @@ try {
     assert.deepEqual(comparison.live, comparison.ssr, `${sample.module}: generated codec live/SSR`);
     console.log(`${sample.module}: generated writer → typed Part → live React/SSR PASS`);
   }
+  await page.evaluate(() => window.manualPreview.renderTyped(0, true));
+  await page.getByRole("alert").waitFor();
   await page.evaluate(() => window.manualPreview.renderTyped(0));
   await example.locator("summary").click();
   await example.evaluate(node => { window.typedExample = node; });

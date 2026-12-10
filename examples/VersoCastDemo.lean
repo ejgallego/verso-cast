@@ -33,10 +33,11 @@ private def document (extra : Bool) : Doc.Part Genre.Manual :=
 def View : RuntimeM (FunctionComponent PanelWidgetProps) := do
   let styles ← VersoCast.Renderer.Styles.create
   let initial ← JsValue.ofBool false
-  let toggle ← Js.Function.ofLean fun (previous : Js Bool) => Js.Boolean.not previous
+  let toggle ← Js.Function.ofLean fun (previous : Js Bool) => do
+    JsValue.ofBool (!(← JsValue.toBool previous))
   FunctionComponent.ofLean fun _ => do
-    js#let (extra, setter) ← Hooks.useState (α := Bool) initial
-    let change ← Js.Function.ofLeanVoid fun (_ : Js SyntheticEvent) =>
+    js#let (extra, setter) ← Hooks.useState (α := Js Bool) initial
+    let change ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) =>
       Js.Function.callVoid setter (SetStateAction.ofUpdater toggle)
     let rendered ← VersoCast.Renderer.render styles (document (← JsValue.toBool extra))
       (renderers := VersoCast.Manual.renderers)
