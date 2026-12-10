@@ -6,6 +6,7 @@ import Manual.BasicTypes.Products
 import Manual.BasicTypes.Int
 import Manual.Monads.Syntax
 import Manual.Language.InductiveTypes.Structures
+import Manual.CastHoverTour
 import Verso.Doc.Name
 
 -- Exercise the same retained package that the infoview RPC emits, rather than
@@ -35,3 +36,4 @@ def main : IO Unit := do
   exportPage "int" (%doc Manual.BasicTypes.Int)
   exportPage "monads" (%doc Manual.Monads.Syntax)
   exportPage "structures" (%doc Manual.Language.InductiveTypes.Structures)
+  exportPage "hovers" (%doc Manual.CastHoverTour)

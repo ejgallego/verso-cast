@@ -40,7 +40,8 @@ test("managed updates preflight edits before any writes, then recover and remain
   } };
   files[".cast-preview.json"] = JSON.stringify(state, null, 2) + "\n";
   const helpers = new Map([["CastManualPreview.lean", "new host"],
-    ["CastManualPreview/Extensions.lean", "new extension"], ["Widget.mjs", "new bundle"]]);
+    ["CastManualPreview/Extensions.lean", "new extension"], ["Widget.mjs", "new bundle"],
+    ["Manual/Tour.lean", "example page"]]);
   try {
     await mkdir(resolve(directory, "Manual"), { recursive: true });
     await mkdir(resolve(directory, "cast-preview/CastManualPreview"), { recursive: true });
@@ -57,7 +58,13 @@ test("managed updates preflight edits before any writes, then recover and remain
     assert.equal(next.lakefile, hash(await readFile(resolve(directory, "lakefile.lean"))));
     assert.equal(next.sources["CastManualPreview/Server.lean"], undefined);
     await assert.rejects(access(resolve(directory, "cast-preview/CastManualPreview/Server.lean")), { code: "ENOENT" });
+    assert.equal(await readFile(resolve(directory, "Manual/Tour.lean"), "utf8"), "example page",
+      "example pages are installed beside the Manual's");
     assert.deepEqual(await refreshPreview(directory, next, helpers), next, "second update is idempotent");
+    await writeFile(resolve(directory, "Manual/Tour.lean"), "my tour edit");
+    await assert.rejects(refreshPreview(directory, next, helpers), /Local helper edits/,
+      "an edited example page is kept");
+    await writeFile(resolve(directory, "Manual/Tour.lean"), "example page");
     await writeFile(resolve(directory, "lakefile.lean"), "my config edit");
     await assert.rejects(refreshPreview(directory, next, helpers), /refusing to overwrite its configuration/);
   } finally { await rm(directory, { recursive: true, force: true }); }

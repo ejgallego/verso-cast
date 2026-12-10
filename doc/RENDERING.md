@@ -328,7 +328,9 @@ call `highlighter.code value key?` or
 `highlighter.codeExport tokens code root key?`. Both return a `code.hl.lean`
 element; wrap it in a `pre` for a block. `Highlighter.plain` draws the same
 code without hovers. The Manual and Blog adapters use a highlighter: pass
-`hooks`, or `none` for static code.
+`hooks`, or `none` for static code. To try hovers in VS Code, open the
+[hover tour](DEVELOPMENT.md#lean-reference-manual-validation) in the reference
+manual copy.
 
 ```lean
 let highlighter ← Highlighting.Highlighter.create {
