@@ -28,7 +28,6 @@ Create once in the component factory. This first presentation preserves text,
 severity, token colouring and trace expansion, but no interactive hover widgets.
 Invalid extension data delegates to the normal visible fallback. -/
 def createRenderers (styles : Renderer.Styles) : ReactM (Renderer.Renderers Verso.Genre.Manual) := do
-  let highlighting ← Highlighting.Styles.create
   let tableStyles ← Renderer.Table.Styles.create
   let labelStyle ← js%{ "fontWeight" := (← js#"600"), "fontSize" := (← js#"0.8rem") }
   return { renderers with
@@ -36,13 +35,13 @@ def createRenderers (styles : Renderer.Styles) : ReactM (Renderer.Renderers Vers
       if ext.name == `Verso.Genre.Manual.InlineLean.Inline.lean then
         let .arr #[hl, _] := ext.data | return none
         let .ok (hl : SubVerso.Highlighting.Highlighted) := Lean.fromJson? hl | return none
-        return some (← jsx%{<code key={← JsValue.ofString key} style={highlighting.inlineCode}>
-          {Highlighting.render highlighting hl}</code>})
+        return some (← jsx%{<code key={← JsValue.ofString key} className="hl lean">
+          {Highlighting.render hl}</code>})
       else if ext.name == `Verso.Genre.Manual.InlineLean.Inline.name ||
           ext.name == `Verso.Genre.Manual.leanFromMarkdown || ext.name == `Verso.Genre.Manual.tacticInline then
         let .ok (hl : SubVerso.Highlighting.Highlighted) := Lean.fromJson? ext.data | return none
-        return some (← jsx%{<code key={← JsValue.ofString key} style={highlighting.inlineCode}>
-          {Highlighting.render highlighting hl}</code>})
+        return some (← jsx%{<code key={← JsValue.ofString key} className="hl lean">
+          {Highlighting.render hl}</code>})
       else if ext.name == `Verso.Genre.Manual.deftech then
         let .ok ((_key, _term) : String × String) := Lean.fromJson? ext.data | return none
         return some (← jsx%{<dfn key={← JsValue.ofString key}>{Js.Array.ofArray (← children ())}</dfn>})
@@ -65,11 +64,7 @@ def createRenderers (styles : Renderer.Styles) : ReactM (Renderer.Renderers Vers
             Option Lean.Json × Option Verso.Genre.Manual.TableConfig.Alignment) :=
           Lean.fromJson? ext.data | return none
         let some cells := children.listItems? () | return none
-        let style := match alignment with
-          | some .left => tableStyles.left
-          | some .right => tableStyles.right
-          | _ => tableStyles.table
-        let props ← attributes "table" style
+        let props ← attributes "table" styles.plain
         if let some alignment := alignment then
           Js.Object.set props (← js#"data-verso-table-alignment")
             (← JsValue.ofString alignment.htmlClass)
@@ -86,7 +81,7 @@ def createRenderers (styles : Renderer.Styles) : ReactM (Renderer.Renderers Vers
           | some signature => .seq #[name, .text " : ", signature]
         let props ← attributes "internal-signature" styles.part
         return some (← jsx%{<section @props={props}>
-          <pre style={highlighting.block}><code>{Highlighting.render highlighting hl}</code></pre>
+          <pre><code className="hl lean">{Highlighting.render hl}</code></pre>
           {Js.Array.ofArray (← children.render ())}</section>})
       else if ext.name == `Verso.Genre.Manual.Block.fieldSignature then
         let .ok ((visibility, name, signature, inheritedFrom, parents) :
@@ -101,11 +96,11 @@ def createRenderers (styles : Renderer.Styles) : ReactM (Renderer.Renderers Vers
         let inherited : ReactM (Js.Nullable Node) := if inheritedFrom.isSome then do
           let names ← parents.mapIdxM fun index parent => do
             return ← jsx%{<li key={← JsValue.ofString s!"parent:{index}"}>
-              <code>{Highlighting.render highlighting parent}</code></li>}
+              <code className="hl lean">{Highlighting.render parent}</code></li>}
           Js.Nullable.ofJs (← jsx%{<div>Inherited from <ul>{Js.Array.ofArray names}</ul></div>})
           else Js.Nullable.null
         return some (← jsx%{<section @props={props}>
-          <pre style={highlighting.block}><code>{Highlighting.render highlighting hl}</code></pre>
+          <pre><code className="hl lean">{Highlighting.render hl}</code></pre>
           {inherited}{Js.Array.ofArray (← children.render ())}</section>})
       else if ext.name == `Verso.Genre.Manual.InlineLean.Block.exampleFile ||
           ext.name == `Verso.Genre.Manual.InlineLean.Block.exampleLeanFile then
@@ -124,26 +119,26 @@ def createRenderers (styles : Renderer.Styles) : ReactM (Renderer.Renderers Vers
             SubVerso.Highlighting.Highlighted × Array (Lean.Name × String)) :=
           Lean.fromJson? ext.data | return none
         let highlighted := highlighted.deIndent highlighted.indentation
-        let props ← attributes "lean" highlighting.block
-        return some (← jsx%{<pre @props={props}><code>{Highlighting.render highlighting highlighted}</code></pre>})
+        let props ← attributes "lean" styles.plain
+        return some (← jsx%{<pre @props={props}><code className="hl lean">{Highlighting.render highlighted}</code></pre>})
       else if ext.name == `Verso.Genre.Manual.InlineLean.Block.lean then
         let .arr #[hl, _, _, _] := ext.data | return none
         let .ok (highlighted : SubVerso.Highlighting.Highlighted) := Lean.fromJson? hl | return none
-        let props ← attributes "lean" highlighting.block
-        return some (← jsx%{<pre @props={props}><code>{Highlighting.render highlighting highlighted}</code></pre>})
+        let props ← attributes "lean" styles.plain
+        return some (← jsx%{<pre @props={props}><code className="hl lean">{Highlighting.render highlighted}</code></pre>})
       else if ext.name == `Verso.Genre.Manual.InlineLean.Block.leanOutput then
         let .ok ((msg, summarize, expandTraces) :
             SubVerso.Highlighting.Highlighted.Message × Bool × List Lean.Name) :=
           Lean.fromJson? ext.data | return none
-        let props ← attributes "lean-output" (highlighting.message msg.severity)
-        return some (← Highlighting.renderMessage highlighting labelStyle props msg summarize expandTraces)
+        let props ← attributes "lean-output" styles.plain
+        return some (← Highlighting.renderMessage labelStyle props msg summarize expandTraces)
       else if ext.name == `Verso.Genre.Manual.Block.constructorSignature ||
           ext.name == `Verso.Genre.Manual.leanFromMarkdown ||
           ext.name == `Verso.Genre.Manual.InlineLean.Block.signature then
         let .ok (hl : SubVerso.Highlighting.Highlighted) := Lean.fromJson? ext.data | return none
         let props ← attributes "signature" styles.part
         return some (← jsx%{<div @props={props}>
-          <pre style={highlighting.block}><code>{Highlighting.render highlighting hl}</code></pre>
+          <pre><code className="hl lean">{Highlighting.render hl}</code></pre>
           {Js.Array.ofArray (← children.render ())}</div>})
       else if ext.name == `Verso.Genre.Manual.Block.docstringSection then
         let .ok label := ext.data.getStr? | return none
@@ -160,7 +155,7 @@ def createRenderers (styles : Renderer.Styles) : ReactM (Renderer.Renderers Vers
         let props ← attributes "docstring" styles.aside
         Js.Object.set props (← js#"aria-label") (← JsValue.ofString name)
         return some (← jsx%{<section @props={props}>
-          <pre style={highlighting.block}><code>{Highlighting.render highlighting signature}</code></pre>
+          <pre><code className="hl lean">{Highlighting.render signature}</code></pre>
           {Js.Array.ofArray (← children.render ())}</section>})
       else if ext.name == `Verso.Genre.Manual.InlineLean.Block.syntaxError then
         let .ok ((source, errors) : String × Array Lean.Json) := Lean.fromJson? ext.data | return none
@@ -169,9 +164,11 @@ def createRenderers (styles : Renderer.Styles) : ReactM (Renderer.Renderers Vers
           let .ok text := error.getObjValAs? String "text" | return none
           messages := messages.push text
         let props ← attributes "syntax-error" styles.part
-        return some (← jsx%{<div @props={props}><pre style={highlighting.block}>
+        let errorProps ← Js.Object.empty
+        Highlighting.markSeverity errorProps .error
+        return some (← jsx%{<div @props={props}><pre>
           <code>{ProofWidgets.Html.text source}</code></pre>
-          <div style={highlighting.error}>{ProofWidgets.Html.text ("\n".intercalate messages.toList)}</div></div>})
+          <div @props={errorProps}>{ProofWidgets.Html.text ("\n".intercalate messages.toList)}</div></div>})
       else return none }
 
 end VersoCast.Manual

@@ -44,11 +44,11 @@ private def blockProps
     (debug : Bool)
     (identity : Identity)
     (kind : String)
-    (style : Js Props)
     (changed focused : Bool)
-    (decorate : Option (Js Props → ReactM Unit) := none) : ReactM (Js Props) := do
+    (decorate : Option (Js Props → ReactM Unit) := none)
+    (style? : Option (Js Props) := none) : ReactM (Js Props) := do
   let props ← Js.Object.empty
-  Js.Object.set props styles.strings.keys.style style
+  if let some style := style? then Js.Object.set props styles.strings.keys.style style
   let classes := styles.strings.values
   Js.Object.set props styles.strings.keys.className <| match changed, focused with
     | false, false => classes.blockClass
@@ -71,10 +71,8 @@ private def listItemProps
     (styles : Styles)
     (debug : Bool)
     (key path kind : String)
-    (style : Js Props)
     (focused : Bool) : ReactM (Js Props) := do
   let props ← Js.Object.empty
-  Js.Object.set props styles.strings.keys.style style
   Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
   Js.Object.set props styles.strings.keys.className
     (if focused then styles.strings.values.listItemFocusedClass else styles.strings.values.listItemClass)
@@ -100,11 +98,7 @@ def renderMath
   let classValue : Js String := match mode with
     | Lean.Doc.MathMode.inline => styles.strings.values.mathInlineClass
     | Lean.Doc.MathMode.display => styles.strings.values.mathDisplayClass
-  let style : Js Props := match mode with
-    | Lean.Doc.MathMode.inline => styles.mathInline
-    | Lean.Doc.MathMode.display => styles.mathDisplay
   let props ← Js.Object.empty
-  Js.Object.set props styles.strings.keys.style style
   Js.Object.set props styles.strings.keys.className classValue
   applyAttributes props attributes
   Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
@@ -128,39 +122,40 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g) (de
     (key : String) : _root_.Verso.Doc.Inline g → ReactM (Lean.Vir.Js Node)
   | .text value | .linebreak value => do Node.text (← JsValue.ofString value)
   | .code value => do
-      let style := styles.inlineCode
       let props ← Js.Object.empty
-      Js.Object.set props styles.strings.keys.style style
       Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
       return ← jsx%{<code @props={props}>{Lean.Vir.React.Node.text (← JsValue.ofString value)}</code>}
   | .math mode value => renderMath styles key mode value #[] renderers.mathComponent?
   | .emph content => do
-      let children ← renderInlines styles renderers debug content
+      let children ← renderInlineArray styles renderers debug content
       return ← jsx%{<em key={← JsValue.ofString key}>{Js.Array.ofArray children}</em>}
   | .bold content => do
-      let children ← renderInlines styles renderers debug content
+      let children ← renderInlineArray styles renderers debug content
       return ← jsx%{<strong key={← JsValue.ofString key}>{Js.Array.ofArray children}</strong>}
   | .link content destination => do
-      let children ← renderInlines styles renderers debug content
+      let renderChildren := fun _ => renderInlineArray styles renderers debug content
+      if let some rendered ← renderers.renderLink? key destination renderChildren then
+        return rendered
+      let children ← renderChildren ()
       return ← jsx%{<a key={← JsValue.ofString key} href={← JsValue.ofString destination}>{Js.Array.ofArray children}</a>}
   | .footnote name content => do
       let label ← Node.text (← JsValue.ofString s!"[{name}]")
       let label ← jsx%{<sup key="structural:label">{pure label}</sup>}
-      let children ← renderInlines styles renderers debug content
+      let children ← renderInlineArray styles renderers debug content
       -- Footnotes are inline values: details/summary would make a paragraph
       -- invalid and cause the HTML parser to relocate its children during SSR.
       return ← jsx%{<span key={← JsValue.ofString key} className="vir-verso-footnote" role="note">
-        {pure label}<span key="structural:body" style={styles.footnote}>{Js.Array.ofArray children}</span>
+        {pure label}<span key="structural:body">{Js.Array.ofArray children}</span>
       </span>}
   | .image alt destination => do
       return ← jsx%{<img key={← JsValue.ofString key} src={← JsValue.ofString destination}
-        alt={← JsValue.ofString alt} style={styles.image}/>}
+        alt={← JsValue.ofString alt}/>}
   | .concat content => do
       let props ← Js.Object.empty
       Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
-      Node.fragment props (← Js.Array.ofArray (← renderInlines styles renderers debug content))
+      Node.fragment props (← Js.Array.ofArray (← renderInlineArray styles renderers debug content))
   | .other extension content => do
-      match ← renderers.renderInline? key extension (fun _ => renderInlines styles renderers debug content) with
+      match ← renderers.renderInline? key extension (fun _ => renderInlineArray styles renderers debug content) with
       | some rendered => pure rendered
       | none =>
           let name := renderers.inlineName extension
@@ -170,25 +165,23 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g) (de
           if content.any showsContent then
             -- Visible children carry the content; the name would interrupt the
             -- sentence. Keep it in the data attribute, and as a debug tooltip.
-            Js.Object.set props styles.strings.keys.style styles.unsupportedInline
             Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
             if debug then
               Js.Object.set props styles.strings.keys.title
                 (← JsValue.ofString s!"unsupported inline extension: {name}")
-            return ← jsx%{<span @props={props}>{Js.Array.ofArray (← renderInlines styles renderers debug content)}</span>}
+            return ← jsx%{<span @props={props}>{Js.Array.ofArray (← renderInlineArray styles renderers debug content)}</span>}
           -- Without visible children, the marker is the only visible trace of the extension.
-          Js.Object.set props styles.strings.keys.style styles.unsupportedMarker
           Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
           return ← jsx%{<code @props={props}>{Lean.Vir.React.Node.text (← JsValue.ofString s!"[inline extension: {name}]")}</code>}
 
 where
-  renderInlines (styles : Styles) (renderers : Renderers g) (debug : Bool)
+  renderInlineArray (styles : Styles) (renderers : Renderers g) (debug : Bool)
       (content : Array (_root_.Verso.Doc.Inline g)) : ReactM (Array (Lean.Vir.Js Node)) :=
     content.mapIdxM fun index inline => renderInline styles renderers debug s!"inline:{index}" inline
 
-private def renderInlines (styles : Styles) (renderers : Renderers g) (debug : Bool)
+private def renderInlineList (styles : Styles) (renderers : Renderers g) (debug : Bool)
     (content : Array (_root_.Verso.Doc.Inline g)) : ReactM (Array (Lean.Vir.Js Node)) :=
-  renderInline.renderInlines styles renderers debug content
+  renderInline.renderInlineArray styles renderers debug content
 
 private def headingNode
     (styles : Styles)
@@ -198,7 +191,7 @@ private def headingNode
     (content : Array (Lean.Vir.Js Node))
     (changed focused : Bool)
     (header? : Option HeaderRenderer := none) : ReactM (Lean.Vir.Js Node) := do
-  let props ← blockProps styles debug identity "heading" (styles.heading level) changed focused
+  let props ← blockProps styles debug identity "heading" changed focused
   if let some header := header? then return ← header (min level 6) props content
   match level with
   | 1 => jsx%{<h1 @props={props}>{Js.Array.ofArray content}</h1>}
@@ -215,33 +208,33 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
     (decorate : Option (Js Props → ReactM Unit))
     (identity : Identity) : _root_.Verso.Doc.Block g → ReactM (Lean.Vir.Js Node)
   | .para content => do
-      let props ← blockProps styles debug identity "paragraph" (styles.paragraph) (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
-      let children ← renderInlines styles renderers debug content
+      let props ← blockProps styles debug identity "paragraph" (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
+      let children ← renderInlineList styles renderers debug content
       return ← jsx%{<p @props={props}>{Js.Array.ofArray children}</p>}
   | .code source => do
       let text ← Node.text (← JsValue.ofString source)
       let codeProps ← Js.Object.empty
       Js.Object.set codeProps styles.strings.keys.dataLanguage styles.strings.values.empty
       let code ← jsx%{<code @props={codeProps}>{pure text}</code>}
-      let props ← blockProps styles debug identity "code" (styles.codeBlock) (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
+      let props ← blockProps styles debug identity "code" (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
       return ← jsx%{<pre @props={props}>{pure code}</pre>}
   | .ul items => do
-      let props ← blockProps styles debug identity "unordered-list" (styles.list) (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
+      let props ← blockProps styles debug identity "unordered-list" (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
       let children ← items.mapIdxM fun index item => renderListItem styles renderers fingerprint changedIds focus debug identity.semanticKey s!"item:{index}" s!"{identity.debugPath}-item-{index}" item
       return ← jsx%{<ul @props={props}>{Js.Array.ofArray children}</ul>}
   | .ol start items => do
-      let props ← blockProps styles debug identity "ordered-list" (styles.list) (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
+      let props ← blockProps styles debug identity "ordered-list" (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
       Js.Object.set props styles.strings.keys.start (← JsValue.ofString (toString start))
       let children ← items.mapIdxM fun index item => renderListItem styles renderers fingerprint changedIds focus debug identity.semanticKey s!"item:{index}" s!"{identity.debugPath}-item-{index}" item
       return ← jsx%{<ol @props={props}>{Js.Array.ofArray children}</ol>}
   | .dl items => do
       let children ← items.mapIdxM fun index item =>
         renderDescItem styles renderers fingerprint changedIds focus debug identity.semanticKey s!"item:{index}" s!"{identity.debugPath}-item-{index}" item
-      let props ← blockProps styles debug identity "description-list" (styles.descriptionList) (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
+      let props ← blockProps styles debug identity "description-list" (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
       return ← jsx%{<dl @props={props}>{Js.Array.ofArray children.flatten}</dl>}
   | .blockquote content => do
-      let props ← blockProps styles debug identity "blockquote" (styles.blockquote) (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
-      let children ← renderBlocks styles renderers fingerprint changedIds focus debug identity.semanticKey identity.debugPath content
+      let props ← blockProps styles debug identity "blockquote" (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
+      let children ← renderBlockArray styles renderers fingerprint changedIds focus debug identity.semanticKey identity.debugPath content
       return ← jsx%{<blockquote @props={props}>{Js.Array.ofArray children}</blockquote>}
   | .concat content => do
       -- Concatenations are React fragments, not DOM nodes. A source block may
@@ -250,17 +243,17 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
       Js.Object.set props styles.strings.keys.key (← JsValue.ofString identity.reactKey)
       Node.fragment props
         (← Js.Array.ofArray
-          (← renderBlocks styles renderers fingerprint changedIds focus debug identity.semanticKey identity.debugPath content
+          (← renderBlockArray styles renderers fingerprint changedIds focus debug identity.semanticKey identity.debugPath content
             (focusChildren := focus == some identity.debugPath) (decorate := decorate)))
   | .other extension content => do
       let changed := changedIds.contains identity.debugPath
       let focused := focus == some identity.debugPath
-      let attributes := fun kind style => blockProps styles debug identity kind style changed focused decorate
+      let attributes := fun kind style => blockProps styles debug identity kind changed focused decorate (some style)
       let children : BlockChildren := {
         render := fun _ =>
-          renderBlocks styles renderers fingerprint changedIds focus debug identity.semanticKey identity.debugPath content
+          renderBlockArray styles renderers fingerprint changedIds focus debug identity.semanticKey identity.debugPath content
         renderWith := fun inner =>
-          renderBlocks styles renderers fingerprint changedIds focus debug identity.semanticKey identity.debugPath content
+          renderBlockArray styles renderers fingerprint changedIds focus debug identity.semanticKey identity.debugPath content
             (focusChildren := focused)
             (decorate := some fun props => do
               inner props
@@ -271,9 +264,9 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
           let identities := blockIdentities renderers identity.semanticKey identity.debugPath content fingerprint
           let leading := identities[0]!
           let summary : Unit → ReactM (Js Props × Array (Js Node)) := fun _ => do
-            let props ← blockProps styles debug leading "paragraph" styles.paragraph
+            let props ← blockProps styles debug leading "paragraph"
               (changedIds.contains leading.debugPath) (focus == some leading.debugPath)
-            return (props, ← renderInlines styles renderers debug inlines)
+            return (props, ← renderInlineList styles renderers debug inlines)
           let body : Unit → ReactM (Array (Js Node)) := fun _ => (content.extract 1 content.size).mapIdxM fun index block =>
             renderBlock styles renderers fingerprint changedIds focus debug none identities[index + 1]! block
           some (summary, body)
@@ -283,18 +276,17 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
           some (items.mapIdx fun index item => fun _ : Unit => do
             let key := s!"item:{index}"
             let path := RenderPath.child list.debugPath "item" index
-            let props ← listItemProps styles debug key path "list-item" styles.listItem
+            let props ← listItemProps styles debug key path "list-item"
               (focus == some path || focus == some list.debugPath)
-            let nodes ← renderBlocks styles renderers fingerprint changedIds focus debug
+            let nodes ← renderBlockArray styles renderers fingerprint changedIds focus debug
               (semanticChild list.semanticKey "item" key) path item.contents
             return (props, nodes)) }
       match ← renderers.renderBlock? identity.reactKey attributes extension children with
       | some rendered => pure rendered
       | none =>
           let markerProps ← Js.Object.empty
-          Js.Object.set markerProps styles.strings.keys.style styles.unsupportedMarker
           let marker ← jsx%{<code @props={markerProps}>{Lean.Vir.React.Node.text (← JsValue.ofString s!"[block extension: {renderers.blockName extension}]")}</code>}
-          let props ← attributes "unsupported-extension" (styles.unsupported)
+          let props ← blockProps styles debug identity "unsupported-extension" changed focused decorate
           Js.Object.set props styles.strings.keys.dataVersoExtension (← JsValue.ofString (renderers.blockName extension))
           let childNodes ← children.render ()
           return ← jsx%{<div @props={props}>{pure marker}{Js.Array.ofArray childNodes}</div>}
@@ -308,8 +300,8 @@ where
       (item : Lean.Doc.ListItem (_root_.Verso.Doc.Block g)) :
       ReactM (Lean.Vir.Js Node) := do
     let .mk content := item
-    let props ← listItemProps styles debug key path "list-item" (styles.listItem) (focus == some path)
-    let children ← renderBlocks styles renderers fingerprint changedIds focus debug
+    let props ← listItemProps styles debug key path "list-item" (focus == some path)
+    let children ← renderBlockArray styles renderers fingerprint changedIds focus debug
       (semanticChild parentSemanticKey "item" key) path content
     return ← jsx%{<li @props={props}>{Js.Array.ofArray children}</li>}
 
@@ -326,18 +318,18 @@ where
     let descriptionPath := s!"{path}-description"
     -- The shared item address selects both halves. Each exposed DOM address
     -- also selects its own half, just like ordinary block/list-item addresses.
-    let termProps ← listItemProps styles debug s!"{key}:term" termPath "description-term" (styles.descriptionTerm)
+    let termProps ← listItemProps styles debug s!"{key}:term" termPath "description-term"
       (focus == some path || focus == some termPath)
-    let termChildren ← renderInlines styles renderers debug term
+    let termChildren ← renderInlineList styles renderers debug term
     let termNode ← jsx%{<dt @props={termProps}>{Js.Array.ofArray termChildren}</dt>}
-    let descriptionProps ← listItemProps styles debug s!"{key}:description" descriptionPath "description-value" (styles.descriptionValue)
+    let descriptionProps ← listItemProps styles debug s!"{key}:description" descriptionPath "description-value"
       (focus == some path || focus == some descriptionPath)
-    let descriptionChildren ← renderBlocks styles renderers fingerprint changedIds focus debug
+    let descriptionChildren ← renderBlockArray styles renderers fingerprint changedIds focus debug
       (semanticChild parentSemanticKey "description" key) descriptionPath description
     let descriptionNode ← jsx%{<dd @props={descriptionProps}>{Js.Array.ofArray descriptionChildren}</dd>}
     pure #[termNode, descriptionNode]
 
-  renderBlocks (styles : Styles) (renderers : Renderers g) (fingerprint : Fingerprint.Value g → Option String)
+  renderBlockArray (styles : Styles) (renderers : Renderers g) (fingerprint : Fingerprint.Value g → Option String)
       (changedIds : Std.HashSet String)
       (focus : Option String)
       (debug : Bool)
@@ -367,7 +359,7 @@ private partial def renderPart (styles : Styles) (renderers : Renderers g) (fing
       return rendered
   let headingIdentity := headingIdentity identity
   let heading ← headingNode styles debug headingIdentity level
-    (← renderInlines styles renderers debug part.title)
+    (← renderInlineList styles renderers debug part.title)
     (changedIds.contains headingIdentity.debugPath) (focus == some headingIdentity.debugPath) header?
   let identities := blockIdentities renderers identity.semanticKey identity.debugPath part.content fingerprint
   let content ← part.content.mapIdxM fun index block =>
@@ -375,9 +367,7 @@ private partial def renderPart (styles : Styles) (renderers : Renderers g) (fing
   let partIdentities := partIdentities renderers identity.semanticKey identity.debugPath part.subParts fingerprint
   let subParts ← part.subParts.mapIdxM fun index child =>
     renderPart styles renderers fingerprint changedIds focus debug partIdentities[index]! (level + 1) child
-  let style := styles.part
   let props ← Js.Object.empty
-  Js.Object.set props styles.strings.keys.style style
   Js.Object.set props styles.strings.keys.key (← JsValue.ofString identity.reactKey)
   Js.Object.set props styles.strings.keys.className styles.strings.values.partClass
   Js.Object.set props styles.strings.keys.dataVersoPart (← JsValue.ofString identity.debugPath)
@@ -396,6 +386,22 @@ private def stylesheet (styles : Styles) : ReactM (Lean.Vir.Js Node) := do
   Node.createElement (← ElementType.tag styles.strings.values.styleTag) props
     (← Js.Array.ofArray #[← Node.text styles.sheet])
 
+private def chromeClass (styles : Styles) : Chrome → Js String
+  | .document => styles.strings.values.documentClass
+  | .bare => styles.strings.values.bareClass
+
+/-- The root container's props: the chrome class, caller attributes, and in
+debug mode the summary of what this render marks. -/
+private def rootProps (styles : Styles) (options : Options g) (changedIds : Std.HashSet String) :
+    ReactM (Js Props) := do
+  let props ← Js.Object.empty
+  Js.Object.set props styles.strings.keys.className (chromeClass styles options.chrome)
+  applyAttributes props options.attributes
+  if options.debug then
+    Js.Object.set props styles.strings.keys.dataVersoChangedBlockCount (← JsValue.ofString (toString changedIds.size))
+    Js.Object.set props styles.strings.keys.dataVersoFocusBlock (← JsValue.ofString (options.focus.getD ""))
+  return props
+
 /-- Construct a native React subtree for any Verso genre. No JSON or equality instances are required. -/
 def render (styles : Styles) (input : Doc.Part g) (options : Options g := {})
     (renderers : Renderers g := {}) : ReactM (Lean.Vir.Js Node) := do
@@ -403,13 +409,30 @@ def render (styles : Styles) (input : Doc.Part g) (options : Options g := {})
   -- One membership test per rendered block: hash the supplied paths once.
   let changedIds : Std.HashSet String := ({} : Std.HashSet String).insertMany options.changedIds
   let rootPart ← renderPart styles renderers fingerprint changedIds options.focus options.debug rootIdentity 1 input
-  let props ← Js.Object.empty
-  Js.Object.set props styles.strings.keys.style styles.document
-  Js.Object.set props styles.strings.keys.className styles.strings.values.documentClass
-  applyAttributes props options.attributes
-  if options.debug then
-    Js.Object.set props styles.strings.keys.dataVersoChangedBlockCount (← JsValue.ofString (toString changedIds.size))
-    Js.Object.set props styles.strings.keys.dataVersoFocusBlock (← JsValue.ofString (options.focus.getD ""))
+  let props ← rootProps styles options changedIds
   return ← jsx%{<article @props={props}>{stylesheet styles}{pure rootPart}</article>}
+
+/-- Render blocks without a part around them, such as a docstring or a popup
+body: a `div` with `options.chrome`, and the same block identities, change
+marks and focus as `render`. Embedded snippets usually want `chrome := .bare`. -/
+def renderBlocks (styles : Styles) (blocks : Array (Doc.Block g)) (options : Options g := {})
+    (renderers : Renderers g := {}) : ReactM (Lean.Vir.Js Node) := do
+  let fingerprint := options.fingerprint?.getD renderers.fingerprint
+  let changedIds : Std.HashSet String := ({} : Std.HashSet String).insertMany options.changedIds
+  let nodes ← renderBlock.renderBlockArray styles renderers fingerprint changedIds options.focus
+    options.debug rootIdentity.semanticKey rootIdentity.debugPath blocks
+  let props ← rootProps styles options changedIds
+  return ← jsx%{<div @props={props}>{stylesheet styles}{Js.Array.ofArray nodes}</div>}
+
+/-- Render inlines as phrasing content, valid inside a paragraph, heading or
+popup title: a `span.vir-verso-inline` with the caller's attributes. Inline
+content has no chrome, block identities or focus. -/
+def renderInlines (styles : Styles) (inlines : Array (Doc.Inline g)) (options : Options g := {})
+    (renderers : Renderers g := {}) : ReactM (Lean.Vir.Js Node) := do
+  let nodes ← renderInlineList styles renderers options.debug inlines
+  let props ← Js.Object.empty
+  Js.Object.set props styles.strings.keys.className styles.strings.values.inlineClass
+  applyAttributes props options.attributes
+  return ← jsx%{<span @props={props}>{stylesheet styles}{Js.Array.ofArray nodes}</span>}
 
 end VersoCast.Renderer

@@ -14,31 +14,79 @@ disposing that runtime. Do not share its handles with another runtime.
 
 ## Presentation and theming
 
-Most presentation is inline styles on each node. A small shared stylesheet adds
-what inline styles cannot express: block margins and spacing between blocks in
-list items, description values and table cells, link colours, and the focus and
-change markers. The document renders it as a React `<style>` element with
-`href`/`precedence`. React 19 moves it into the page head and keeps one copy per
-page; React SSR emits it once ahead of the markup. Its id is derived from the
-sheet's content, so documents from Cast builds with different sheets each keep
-their own. Under React 18, such as the
-Lean infoview, it stays inside the document, where it is not displayed. Every
-rule is scoped to `.vir-verso-document`, so a page stylesheet can override it.
+Cast's own elements carry classes and `data-*` attributes, not inline styles. One
+shared stylesheet, `Renderer.Style.sheet`, gives them their look. The document
+renders it as a React `<style>` element with `href`/`precedence`: React 19
+moves it into the page head and keeps one copy per page, and React SSR emits it
+once ahead of the markup. Its id follows the sheet's content, so documents
+from Cast builds with different sheets each keep their own. Under React 18,
+such as the Lean infoview, it stays inside the document, where it is not
+displayed. `Renderer.Style.Sheet` has no imports, so a static HTML emitter can
+ship the same text.
 
-Colours use VS Code theme variables. Outside VS Code they fall back to light or
-dark values through CSS `light-dark()`, following the document's
-`color-scheme: light dark`. `Renderer.Style.vscodeColor` builds such a value for
-extension styles. Headings use one style per level (`styles.heading level`,
-clamped to h1–h6), sized relative to the surrounding font.
+Every selector is wrapped in `:where(...)`, so it has zero specificity: any
+host rule with one class overrides it, without `!important`. Colours, fonts and
+spacing are `--verso-*` custom properties, which fall back to VS Code theme
+variables and then to light and dark values through CSS `light-dark()`. Set,
+for example, `--verso-token-keyword`, `--verso-surface`, `--verso-link` or
+`--verso-block-gap` on any ancestor to restyle a document.
+`Renderer.Style.versoToken` builds such a value for extension styles.
 
-Ordinary blocks are spaced by their container's grid gap, not their own margins.
-An extension wrapper that holds several blocks should be a grid as well, for
-example by reusing `styles.part`. List items, description values and table
-cells are spaced by the stylesheet instead. `styles.aside` sets off primary
-content, such as docstrings, without muting it as `styles.blockquote` does.
-A `data-verso-label` attribute on a container shows its value as a small
-caption, which stays out of the document's text. `Highlighting` code blocks follow the
-same rule: outside a Cast document they keep the browser's `pre` margins.
+Cast never sets `color-scheme`. The host does, for example
+`:root { color-scheme: light dark; }` for a page that follows the system,
+and the `light-dark()` fallbacks follow it. A host fixed to a light theme stays
+light under a dark system setting.
+
+These are the hooks for host CSS:
+
+| Hook | Marks |
+| --- | --- |
+| `.vir-verso-document` | the root, drawn as a card |
+| `.vir-verso-bare` | the root without the card, see [Embedding](#embedding-blocks-and-inlines) |
+| `.vir-verso-inline` | the root of `renderInlines` |
+| `.vir-verso-part` | a section |
+| `[data-verso-kind]` | a block's kind: `paragraph`, `code`, `table`, or an extension's own kind |
+| `code.hl.lean` | highlighted Lean |
+| `.hl.lean .token` | a token; SubVerso's `Token.Kind.cssClass` words name its kind |
+| `[data-verso-message-severity]` | a compiler message: `error`, `warning` or `info` |
+| `.vir-verso-block-focused`, `.vir-verso-block-changed` | focus and change markers |
+
+Tokens use the markup Verso's own HTML emits (`<span class="keyword token">`,
+`<span class="literal string token">`), so a stylesheet written for Verso's
+pages colours Cast's tokens too.
+
+Blocks are spaced by their container's grid gap, not their own margins. An
+extension's container that holds blocks should be such a grid: pass
+`styles.part` to `attributes`. Its gap is `--verso-block-gap`, like the
+document's. `styles.aside` sets off primary content, such as docstrings, with a
+side rule. Pass `styles.plain`, no style, for an element that keeps its own
+layout, such as a `pre` or a `table`, or that holds inline content. List items, description
+values and table cells are spaced by the stylesheet instead. A
+`data-verso-label` attribute on a container shows its value as a small caption,
+which stays out of the document's text. `Highlighting` code blocks follow the
+same rules: outside a Cast document they keep the browser's `pre` margins.
+
+## Embedding blocks and inlines
+
+`Renderer.render` draws a whole part as a document. Two entry points draw less,
+for content embedded in another interface, such as a hover or a side panel:
+
+- `Renderer.renderBlocks styles blocks options renderers` draws blocks in a
+  `div`, without a section or a heading.
+- `Renderer.renderInlines styles inlines options renderers` draws inlines in a
+  `span.vir-verso-inline`. It is phrasing content, valid inside a paragraph.
+
+`options.chrome` picks the root's look. The default, `.document`, is a card.
+`.bare` keeps the block layout but drops the card's border, padding and
+background, and inherits the host's text colour. Embedded content usually wants
+`.bare`.
+
+`Renderers.renderLink?` lets the application draw links, for example to route a
+declaration link inside the application. It receives the key, the destination
+and the lazy children; returning `none` keeps the plain `<a href>`.
+
+Cast does not generate DOM ids. Footnotes render in place, and links keep their
+destinations, so several embedded snippets on one page cannot collide.
 
 ## Genre extensions
 
@@ -139,8 +187,8 @@ Valid `index` and `see` annotations do not display their indexing metadata;
 any supplied children remain visible. No index or target anchors are generated,
 and malformed annotation data keeps the visible fallback.
 
-Styles use VS Code CSS variables with browser fallbacks. Token colours
-approximate semantic categories; interactive hovers are not implemented.
+Tokens and messages use the shared stylesheet. Hovers, such as a
+constant's signature and docstring, are not rendered yet.
 `Manual.renderers` is a smaller record that supplies extension names only,
 useful when building your own adapter. The core `VersoCast` import does not
 import Manual.
@@ -254,9 +302,17 @@ This API is experimental. See the [validation coverage](DEVELOPMENT.md#lean-refe
 for native server and controlled browser checks versus remaining editor gates.
 
 For custom code presentation, `VersoCast.Highlighting` renders stored SubVerso
-tokens. Create its styles once and call `Highlighting.render styles value key`.
-The optional root key defaults to `"root"`; supply distinct sibling-local keys
-when composing multiple highlighting leaves.
+tokens with Verso's markup. Call `Highlighting.render value key` and wrap the
+result in `code.hl.lean`, which the stylesheet colours. The optional root key
+defaults to `"root"`; supply distinct sibling-local keys when composing
+multiple highlighting leaves. A token's `data-binding` names what it refers to
+(`const-Nat.add`, `var-…`, `kw-occ-…`), as in Verso's pages, so a host can
+mark every occurrence of a binding. `Highlighting.renderMessage` draws a compiler
+message, and `Highlighting.markSeverity` marks your own element as one.
+
+`Highlighting.renderExport tokens code root` draws SubVerso's deduplicated
+`Export` tables, given as arrays indexed by key, without rebuilding the
+`Highlighted` tree. It returns `none` for a missing key or a cyclic table.
 
 ## Blog pages and posts
 
@@ -329,7 +385,7 @@ preserves remote URLs and declines project-relative paths. Empty/unresolved
 URLs keep the fallback; clients publish assets and supply their mapping.
 Image alt text, class and width/height are retained.
 
-Stored Lean/slide code uses shared token styles. Fragments, click targets,
+Stored Lean/slide code uses the shared token classes. Fragments, click targets,
 tactic ranges, diagnostic severity and panel/stretch requests are annotated,
 but hover/panel/reveal behavior is not implemented. Hidden hover/goal content
 is omitted. Command output is escaped, and non-Lean code preserves its source
@@ -358,7 +414,19 @@ KaTeX.
 
 Pass the native React function as `Renderer.Renderers.mathComponent?`. It
 receives `source`, `data-verso-math-mode` and caller attributes. Clients supply
-KaTeX, CSS/fonts and any genre-specific source preparation, including preludes.
+KaTeX, CSS/fonts and any genre-specific source preparation.
+
+A project's TeX macros go in the component, which reads its prelude before
+every formula:
+
+```js
+const ProjectFormula = createMathComponent(katex, {
+  prelude: String.raw`\newcommand{\NN}{\mathbb{N}}`,
+});
+```
+
+Each formula reads the prelude afresh, so a formula's own `\gdef` never reaches
+another. Create one component per prelude.
 
 The leaf uses `renderToString` with HTML and accessible MathML during rendering.
 Memoization depends only on source and display mode; correctness does not rely

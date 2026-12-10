@@ -29,7 +29,7 @@ private def renderers (highlight : FunctionComponent (Props.WithData Unit))
     match extension with
     | .notice =>
       visits.modify fun (inlines, blocks) => (inlines, blocks + 1)
-      let props ← attributes "notice" styles.unsupported
+      let props ← attributes "notice" styles.part
       return some (← jsx%{<aside @props={props}>{Js.Array.ofArray (← children.render ())}</aside>})
     | .hidden =>
       let props ← js%{ "key" := (← JsValue.ofString key) }
@@ -38,12 +38,12 @@ private def renderers (highlight : FunctionComponent (Props.WithData Unit))
     | .summary =>
       let some (summary, body) := children.splitParagraph? () | return none
       let (props, title) ← summary ()
-      let wrapper ← attributes "summary" styles.unsupported
+      let wrapper ← attributes "summary" styles.part
       return some (← jsx%{<details @props={wrapper}><summary @props={props}>{Js.Array.ofArray title}</summary>
         <div>{Js.Array.ofArray (← body ())}</div></details>})
     | .table =>
       let some cells := children.listItems? () | return none
-      return ← Renderer.Table.render tables (← attributes "table" tables.table) 2 true cells
+      return ← Renderer.Table.render tables (← attributes "table" styles.plain) 2 true cells
   renderPart? := fun key (metadata : String) _part renderDefault => do
     let header : Renderer.HeaderRenderer := fun level props title => do
       Js.Object.set props (← JsValue.ofString "id") (← JsValue.ofString s!"{idPrefix}section-{metadata}")

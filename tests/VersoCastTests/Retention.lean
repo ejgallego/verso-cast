@@ -58,7 +58,7 @@ private structure State where
       let .str label := extension.data | return none
       let props ← Props.WithData.make (← LeanRef.toJSL label)
       let leaf ← Node.functionComponent counterView props (← Js.Array.ofArray (← children.render ()))
-      let wrapper ← attributes "counter" styles.unsupported
+      let wrapper ← attributes "counter" styles.part
       return some (← jsx%{<section @props={wrapper}>{pure leaf}</section>}) }
   let first := document 0
   let initialState : State := {

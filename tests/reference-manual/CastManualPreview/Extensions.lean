@@ -31,7 +31,10 @@ private def exampleIdentity? (ext : Verso.Genre.Manual.Block) : Option String :=
 def create (styles : VersoCast.Renderer.Styles) : ReactM
     (VersoCast.Renderer.Renderers Verso.Genre.Manual) := do
   let base ← VersoCast.Manual.createRenderers styles
-  let highlighting ← VersoCast.Highlighting.Styles.create
+  let warning := VersoCast.Renderer.Style.warningColor
+  let todoInline ← js%{ "color" := (← JsValue.ofString warning) }
+  let todoBlock ← js%{ "color" := (← JsValue.ofString warning),
+    "borderLeft" := (← JsValue.ofString s!"3px solid {warning}"), "paddingLeft" := (← js#"10px") }
   -- A grid, like Cast's own containers, so the blocks it holds are spaced.
   let calloutStyle ← js%{ "display" := (← js#"grid"), "gap" := (← js#"8px"),
     "border" := (← JsValue.ofString (VersoCast.Renderer.Style.border VersoCast.Renderer.Style.borderColor)),
@@ -56,8 +59,8 @@ def create (styles : VersoCast.Renderer.Styles) : ReactM
           {ProofWidgets.Html.text word}</code>})
       else if ext.name == `Manual.attr || ext.name == `Manual.attrs then
         let .ok (value : SubVerso.Highlighting.Highlighted) := Lean.fromJson? ext.data | return none
-        return some (← jsx%{<code key={← JsValue.ofString key} style={highlighting.inlineCode}>
-          {VersoCast.Highlighting.render highlighting value}</code>})
+        return some (← jsx%{<code key={← JsValue.ofString key} className="hl lean">
+          {VersoCast.Highlighting.render value}</code>})
       else if ext.name == `Manual.syntaxKind then
         let .ok ((_kind, label, _doc) : Lean.Name × String × Option String) :=
           Lean.fromJson? ext.data | return none
@@ -66,13 +69,13 @@ def create (styles : VersoCast.Renderer.Styles) : ReactM
           {ProofWidgets.Html.text label}</code>})
       else if ext.name == `Manual.TODO then
         if ext.data != .null then return none
-        return some (← jsx%{<span key={← JsValue.ofString key} style={highlighting.warning}>
+        return some (← jsx%{<span key={← JsValue.ofString key} style={todoInline}>
           <strong>TODO: </strong>{Js.Array.ofArray (← children ())}</span>})
       else base.renderInline? key ext children
     renderBlock? := fun key attributes ext children => do
       if ext.name == `Manual.TODO then
         if ext.data != .null then return none
-        let props ← attributes "todo" highlighting.warning
+        let props ← attributes "todo" todoBlock
         return some (← jsx%{<aside @props={props}><strong>TODO: </strong>
           {Js.Array.ofArray (← children.render ())}</aside>})
       else if ext.name == `Manual.proofState then
@@ -81,7 +84,7 @@ def create (styles : VersoCast.Renderer.Styles) : ReactM
           Lean.fromJson? ext.data | return none
         let text := if goals.isEmpty then "All goals completed! 🐙"
           else "\n\n".intercalate (goals.toList.map (·.toString))
-        let props ← attributes "proof-state" styles.codeBlock
+        let props ← attributes "proof-state" styles.plain
         return some (← jsx%{<pre @props={props}><code>{ProofWidgets.Html.text text}</code></pre>})
       else if ext.name == `Manual.example then
         -- Raw and traversed forms both have five fields. The tag supplies only
@@ -112,7 +115,7 @@ def create (styles : VersoCast.Renderer.Styles) : ReactM
       else if ext.name == `Manual.grammar then
         let .ok ((_, bnf, _) : Lean.Name × Lean.Widget.TaggedText Manual.GrammarTag × Lean.Json) :=
           Lean.fromJson? ext.data | return none
-        let props ← attributes "grammar" styles.codeBlock
+        let props ← attributes "grammar" styles.plain
         return some (← jsx%{<pre @props={props}><code>{ProofWidgets.Html.text bnf.stripTags}</code></pre>})
       else if ext.name == `Manual.figure then
         let .ok (_ : String × Option String × Option Lean.Json) := Lean.fromJson? ext.data | return none

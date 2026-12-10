@@ -46,6 +46,12 @@ produce phrasing content, so paragraphs remain valid HTML.
 structure Renderers (g : Doc.Genre) where
   /-- Optional stable leaf component. It receives source, mode and caller attributes. -/
   mathComponent? : Option (FunctionComponent Props) := none
+  /-- Render a link yourself, for example to route an in-app destination. It
+  receives the sibling-local React key, the destination and the lazy children;
+  `none` keeps the plain `<a href={destination}>`. -/
+  renderLink? : (key : String) → (destination : String) →
+      (children : Unit → ReactM (Array (Js Node))) → ReactM (Option (Js Node)) :=
+    fun _ _ _ => pure none
   /-- Replace an inline extension using its sibling-local React key (not a source path),
   or return `none` for the visible fallback. -/
   renderInline? : (key : String) → g.Inline →
@@ -97,6 +103,15 @@ def appendClass (props : Js Props) (classKey suffix : Js String) : ReactM Unit :
   let current ← Js.String.fromAny (← Js.Object.get props classKey)
   Js.Object.set props classKey (← Js.String.concat current suffix)
 
+/-- The root container's look. `.document` is a card (`.vir-verso-document`:
+border, padding, surface and text colours). `.bare` (`.vir-verso-bare`) keeps
+the block layout but inherits its host's surface and colours, for content
+embedded in a popup or panel. -/
+inductive Chrome where
+  | document
+  | bare
+deriving Repr, DecidableEq, Inhabited, BEq
+
 /-- Options computed by the stateful component before constructing the Verso VDOM. -/
 structure Options (g : Doc.Genre) where
   /-- Opt-in inspection labels/tooltips and document diagnostic summaries.
@@ -109,7 +124,9 @@ structure Options (g : Doc.Genre) where
   select them separately. Hidden/missing addresses do not select a substitute.
   No DOM focus or scrolling is performed. -/
   focus : Option String := none
-  /-- Later attributes override style/class defaults, never mutate their values.
+  /-- Container chrome: `.document` (default bordered card) or `.bare` (no card chrome). -/
+  chrome : Chrome := .document
+  /-- Later attributes override the class default, never mutate their values.
   When debug is enabled, Cast's diagnostic summary attributes are written last. -/
   attributes : Array Attribute := #[]
   /-- Override the adapter identity policy, e.g. with a prepared state key. -/

@@ -61,6 +61,8 @@ structure Values where
   listItemClass : Js String
   listItemFocusedClass : Js String
   documentClass : Js String
+  bareClass : Js String
+  inlineClass : Js String
   /-- Element type of the shared stylesheet. -/
   styleTag : Js String
 
@@ -116,6 +118,8 @@ private def createValues : RuntimeM Values := do
     listItemClass := ← JsValue.ofString "vir-verso-list-item"
     listItemFocusedClass := ← JsValue.ofString "vir-verso-list-item vir-verso-block-focused"
     documentClass := ← JsValue.ofString "vir-verso-document"
+    bareClass := ← JsValue.ofString "vir-verso-bare"
+    inlineClass := ← JsValue.ofString "vir-verso-inline"
     styleTag := ← JsValue.ofString "style"
   }
 

@@ -40,7 +40,7 @@ private def renderers : Renderer.Renderers Fixture.genre where
       let props ← js%{ "key" := (← JsValue.ofString key) }
       return some (← Node.fragment props (← Js.Array.empty))
     | .notice =>
-      let props ← attributes "notice" (← Renderer.Style.unsupported)
+      let props ← attributes "notice" (← Js.Object.empty)
       return some (← jsx%{<aside @props={props}>{Js.Array.ofArray (← children.render ())}</aside>})
     | .unsupported | .summary | .table => return none
   renderPart? := fun _key (label : String) _part renderDefault => do
