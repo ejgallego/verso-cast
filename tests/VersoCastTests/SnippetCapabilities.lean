@@ -61,19 +61,19 @@ private def linkRenderers (styles : Renderer.Styles) : ReactM (Renderer.Renderer
   }
 
 @[vir_export]
-def renderDocument (bare : Bool) : ReactM (Js Node) := do
+def renderDocument (bare : Bool) : ReactM Node := do
   let styles ← Renderer.Styles.create
   let renderers ← linkRenderers styles
   Renderer.render styles samplePart { chrome := if bare then .bare else .document } renderers
 
 @[vir_export]
-def renderBlocks (bare : Bool) : ReactM (Js Node) := do
+def renderBlocks (bare : Bool) : ReactM Node := do
   let styles ← Renderer.Styles.create
   let renderers ← linkRenderers styles
   Renderer.renderBlocks styles sampleBlocks { chrome := if bare then .bare else .document } renderers
 
 @[vir_export]
-def renderInlines : ReactM (Js Node) := do
+def renderInlines : ReactM Node := do
   let styles ← Renderer.Styles.create
   let renderers ← linkRenderers styles
   let inlines : Array (Inline Genre.Manual) := #[
@@ -97,7 +97,7 @@ private def exportCode : Array SubVerso.Highlighting.Export.Highlighted := #[
   .token 7]
 
 @[vir_export]
-def renderExport (root : String) : ReactM (Js Node) := do
+def renderExport (root : String) : ReactM Node := do
   let root := match root with | "shared" => 3 | "cycle" => 4 | _ => 5
   match ← Highlighting.renderExport exportTokens exportCode root with
   | some node => jsx%{<code className="hl lean">{pure node}</code>}

@@ -55,7 +55,7 @@ const session = { call(method, params, options) {
   return Promise.resolve(result);
 } };
 const runtime = await createVirRuntime({
-  wasmUrl: new URL("runtime.wasm", location.href).href,
+  wasmUrl: new URL("widget-runtime.wasm", location.href).href,
   irPackageSet: [new Uint8Array(await (await fetch("widget.irpkg")).arrayBuffer())],
   defaultHostBindings: () => createBrowserHostBindings({
     reactHostBindings: createBrowserReactHostBindings,
@@ -70,7 +70,7 @@ const lifecycle = [];
 // publication callback. Production request and presentation code are unchanged.
 const revealed = [];
 function TestHost({ selection, position, decode, view, locate, debugPanel, inspect }) {
-  bridgeHandles = { view, locate };
+  bridgeHandles = { decode, view, locate };
   const state = usePage(selection, decode);
   React.useLayoutEffect(() => {
     if (!state.matchesSelection) return;
@@ -127,18 +127,27 @@ window.manualPreview = {
   refreshPublic: () => settle(replaceSelection),
   renderPublic: () => settle(render),
   replaceSession: () => settle(() => { publicSession = { ...session }; replaceSelection(); }),
-  // A direct typed-call gate, not a replacement RPC shell. The live all-Lean
-  // widget keeps its current decoder until VIR exposes that composition seam.
-  async renderTyped(index) {
+  // A Lean-side structured-value gate, not a replacement RPC shell. The
+  // retained widget keeps its ordinary Verso JSON and captured RPC reference.
+  async renderTyped(index, malformed = false) {
     if (!pages[index]) throw Error("unknown sample page");
     typedRuntime ??= await openReactRuntime();
-    await settle(() => root.render(typedRuntime.callWith(
-      { argumentRepresentation: "json-safe-v1" }, "CastManualPreview.renderPart", typedDocuments[index])));
+    await settle(() => root.render(typedRuntime.call("CastManualPreview.renderStructured",
+      malformed ? null : typedDocuments[index])));
   },
   get calls() { return calls; },
   get revealed() { return [...revealed]; },
   async checkBridgeGuards() {
-    const { view, locate } = bridgeHandles;
+    const { decode, view, locate } = bridgeHandles;
+    // Call the Lean bridge directly: usePage rejects these replies before decoding.
+    const decodeBad = [
+      ["documentJson", 42], ["sourceMapJson", null], ["uri", undefined],
+      ["hasErrors", "false"], ["version", 1.5], ["version", -1],
+      ["version", Number.MAX_SAFE_INTEGER + 1], ["version", NaN], ["version", "1"],
+    ].map(([field, value]) => ({
+      field,
+      reply: decode(selection.session, selection.signal, { ...lastReply, [field]: value }),
+    }));
     const locateBad = [
       locate(null, "part-root-block-0"),
       locate(undefined, "part-root-block-0"),
@@ -150,12 +159,18 @@ window.manualPreview = {
     try {
       await settle(() => scratch.render(React.createElement(view, { data: loadedValue })));
       const omittedHeading = host.querySelector("article h1")?.textContent ?? "";
-      await settle(() => scratch.render(React.createElement(view, {
-        data: loadedValue, previous: null, debug: null, matchesSelection: null,
-        cursorLine: Number.NaN, cursorCharacter: 1.5,
-      })));
-      const invalidHeading = host.querySelector("article h1")?.textContent ?? "";
-      return { locateBad, omittedHeading, invalidHeading };
+      const invalidCursors = [];
+      for (const [cursorLine, cursorCharacter] of [[NaN, 0], [1, 0.5], ["1", 0], [Infinity, 0]]) {
+        await settle(() => scratch.render(React.createElement(view, {
+          data: loadedValue, previous: null, debug: null, matchesSelection: null,
+          cursorLine, cursorCharacter,
+        })));
+        invalidCursors.push({
+          heading: host.querySelector("article h1")?.textContent ?? "",
+          focused: !!host.querySelector(".vir-verso-block-focused"),
+        });
+      }
+      return { decodeBad, locateBad, omittedHeading, invalidCursors };
     } finally {
       await settle(() => scratch.unmount());
     }

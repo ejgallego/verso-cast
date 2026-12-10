@@ -66,7 +66,7 @@ def Panel : RuntimeM (FunctionComponent (Props.WithData Report)) := do
   let autoValue ← js#"auto"
   FunctionComponent.ofLean fun props => do
     let report : Report ← LeanRef.fromJSL (← Props.WithData.data props)
-    js#let (choice, setChoice) ← Hooks.useState (α := String) autoValue
+    js#let (choice, setChoice) ← Hooks.useState (α := Js.String) autoValue
     let choiceText ← JsValue.toString choice
     let fixed? := scales.find? fun tick => toString tick == choiceText
     let measurement := report.measurement?
@@ -79,8 +79,8 @@ def Panel : RuntimeM (FunctionComponent (Props.WithData Report)) := do
     let tickLabel := match fixed? with
       | some tickMs => s!"{tickMs} ms / tick"
       | none => s!"{formatMs (range / 10)} / tick"
-    let change ← Js.Function.ofLeanVoid fun (event : Js SyntheticEvent) => Browser.DomM.toRuntime do
-      match ← Js.Nullable.toOption (← Browser.Event.formValueNullable
+    let change ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => Browser.DomM.toRuntime do
+      match Js.Nullable.toOption (← Browser.Event.formValueNullable
           (← ReactM.run (SyntheticEvent.nativeEvent event))) with
       | none => pure ()
       | some next => Js.Function.callVoid setChoice (SetStateAction.ofValue next)
@@ -176,9 +176,12 @@ def Panel : RuntimeM (FunctionComponent (Props.WithData Report)) := do
 Construct once per runtime so `Panel`'s scale selection survives new measurements. -/
 def PanelFromJson : RuntimeM (FunctionComponent Props) := do
   let panel ← Panel
+  let reportJsonKey ← js#"reportJson"
   FunctionComponent.ofLean fun props => do
-    let raw ← JsValue.toString (← Js.String.fromAny (← Js.Object.get props (← js#"reportJson")))
-    let report : Report := (Lean.Json.parse raw >>= Lean.fromJson?).toOption.getD {}
+    let raw ← Js.cast? (target := Js.String) (← Js.Object.get props reportJsonKey)
+    let report : Report ← match raw with
+      | some json => pure ((Lean.Json.parse (← JsValue.toString json) >>= Lean.fromJson?).toOption.getD {})
+      | none => pure {}
     Node.functionComponent panel (← Props.WithData.make (← LeanRef.toJSL report)) (← Js.Array.empty)
 
 end VersoCast.Debug

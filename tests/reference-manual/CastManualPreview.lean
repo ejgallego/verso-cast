@@ -21,6 +21,7 @@ meta import all VersoCast.JsStrings
 meta import all VersoCast.Debug
 meta import all VersoCast.Debug.Types
 meta import Vir.Attributes
+meta import Vir.Compiler.Interface.JsonSafeDecoder
 
 public section
 namespace CastManualPreview
@@ -32,9 +33,23 @@ private def decodeDocument (encoded : String) : Except String (Verso.Doc.Part Ve
 
 /-- Test-only typed path for live React and SSR, using the retained widget's
 renderer without its editor/RPC shell or string decoder. -/
-@[vir_export] def renderPart (document : Verso.Doc.Part Verso.Genre.Manual) : ReactM (Js Node) := do
+@[vir_export] def renderPart (document : Verso.Doc.Part Verso.Genre.Manual) : ReactM Node := do
   let styles ← VersoCast.Renderer.Styles.create
   VersoCast.Renderer.render styles document (renderers := (← Extensions.create styles))
+
+run_elab
+  Vir.Interface.JsonSafeDecoder.generate `CastManualPreview.decodeStructured
+    (Lean.mkApp (Lean.mkConst ``Verso.Doc.Part) (Lean.mkConst ``Verso.Genre.Manual))
+
+local instance : Js.FromJsonSafe (Verso.Doc.Part Verso.Genre.Manual) where
+  decode := decodeStructured
+
+/-- Test the Lean-side structured-value decoder separately from the retained
+widget, whose ordinary Verso JSON RPC contract is unchanged. -/
+@[vir_export] def renderStructured (reply : @& Js.Any) : ReactM Node := do
+  match ← Js.decode? (α := Verso.Doc.Part Verso.Genre.Manual) reply with
+  | .error error => jsx%{<p role="alert">{ProofWidgets.Html.text error}</p>}
+  | .ok document => renderPart document
 
 /-- Benchmark-only: decode once and hold the page in Lean, so decoding and
 rendering are timed by separate calls. Decoding is strict: the result is whole. -/
@@ -78,9 +93,9 @@ partial def RpcJson.toJson : RpcJson → Lean.Json
     ReactM (Js.Nullable Node) := do
   match ← LeanRef.fromJSL held with
   | none => Js.Nullable.null
-  | some document => Js.Nullable.ofJs (← renderPart document)
+  | some document => return Js.Nullable.ofJs (← renderPart document)
 
-@[vir_export] def renderDocument (encoded : String) : ReactM (Js Node) := do
+@[vir_export] def renderDocument (encoded : String) : ReactM Node := do
   match decodeDocument encoded with
   | .error error => jsx%{<p role="alert">{ProofWidgets.Html.text error}</p>}
   | .ok document => renderPart document
@@ -101,24 +116,22 @@ private def previewInfo (value : JSL VersoCast.Manual.Preview.Snapshot) : Runtim
     "version" := (← JsValue.ofFloat page.version.toFloat), "snapshotRef" := page.snapshotRef,
     "hasErrors" := (← JsValue.ofBool page.hasErrors) }
 
--- Trusted native function supplied by our registered Widget.Module below.
--- This changes only the phantom type, not the value or its identity.
-private def pageHost (value : Js.Any) : FunctionComponent Props := by
-  unfold FunctionComponent Js.Function1 Js.Any Js at *
-  exact value
-
 @[vir_export]
 def View : RuntimeM (FunctionComponent Infoview.PanelWidgetProps) := do
   let bridge ← previewFactory
   let debugPanel ← VersoCast.Debug.PanelFromJson
   let inspect ← Js.Function.ofLean previewInfo
+  let pageHostKey ← js#"pageHost"
+  let selectionKey ← js#"selection"
   FunctionComponent.ofLean fun props => do
     let pos ← Infoview.PanelWidgetProps.pos props
     let uri ← Infoview.PanelPosition.uri pos
-    let host := pageHost (← Js.Object.get props (← js#"pageHost"))
+    -- This extra prop is a native component supplied by our Widget.Module.
+    let host : FunctionComponent Props :=
+      JsHandleView.unsafeCast (← Js.Object.get props pageHostKey)
     let input ← js%{ "uri" := uri, "position" := pos, "decode" := bridge.decode, "view" := bridge.view, "locate" := bridge.locate,
       "debugPanel" := debugPanel, "inspect" := inspect,
-      "selection" := (← Js.Object.get props (← js#"selection")) }
+      "selection" := (← Js.Object.get props selectionKey) }
     Node.functionComponent host input (← Js.Array.empty)
 
 vir_proof_widget View

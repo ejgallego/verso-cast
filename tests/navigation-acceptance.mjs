@@ -88,7 +88,7 @@ try {
 } finally { runtime.dispose(); }
 
 const directory = resolve(root, "_out/navigation");
-await stageBrowserDemo("+VersoCastTests.Navigation:vir", directory, "tests/browser/navigation.mjs");
+await stageBrowserDemo("VersoCastTests.Navigation", directory, "tests/browser/navigation.mjs");
 const { server, url } = await serveDemo(directory);
 let browser;
 try {

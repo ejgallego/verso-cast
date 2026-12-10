@@ -24,6 +24,22 @@ npm run test:reference-setup
 On Linux, `npx playwright install --with-deps chromium` also installs the system
 libraries needed by the browser tests.
 
+### Testing an unreleased VIR revision
+
+The Wasm resource pack used by `cast-assets` and the full SDK used by
+`test:json-safe` are separate artifacts. A release for the same Lean toolchain
+is not a substitute for one built from the pinned VIR revision.
+
+Download `lean-vir-runtime` from the VIR CI run for the exact revision and set
+`VIR_RUNTIME_PACK` to the absolute path of its `.virres` file before running
+the builds and browser tests. For the SDK, set `VIR_SDK_COMMIT` to that revision
+to fetch its `lean-vir-sdk` CI artifact (requires authenticated GitHub access).
+Alternatively, download the SDK archive from the same run and set
+`VIR_SDK_ARCHIVE` to its absolute path and `VIR_SDK_EXPECT_COMMIT` to the pin.
+Unset these overrides when returning to a published VIR revision.
+
+### Consumers and optional Slides
+
 Run the local-path consumer after the root build:
 
 ```sh
@@ -142,7 +158,7 @@ it. Restart the Lean server or reopen the file after refreshing runtime assets.
 
 ## Generated document codec acceptance
 
-The generated codec test uses the SDK from the pinned VIR `v4.37.0-rc1` release.
+The generated codec test uses the SDK for the exact VIR pin through `@lean_vir:virSdk`.
 VIR's normal Lake acquisition downloads and verifies the matching SDK:
 
 ```sh
@@ -152,13 +168,15 @@ npm run test:json-safe
 The test verifies all SDK payload hashes and runs a compiled native writer →
 JSON-RPC String envelope → JavaScript parse → public `callWith` on both Wasm
 profiles. Independent Lean observations cover every Manual metadata field,
-exact numbers, recursive parts and checked NameMap construction. Rejection,
+exact typed integers, ordinary JSON-number rounding inside extension data,
+recursive parts and checked NameMap construction. Rejection,
 recovery and disposal are checked as well. This does not exercise an editor
 connection, rendering, retained React state or performance.
 
-Native JSX uses the explicit `jsx%{…}` delimiter. The ordinary preview currently
-keeps its existing string decoder; generated-codec widget adoption is separate
-from the typed document gate above.
+Native JSX uses the explicit `jsx%{…}` delimiter. The reference-manual browser
+gate also materializes the same verified document with a generated Lean-side
+`Js.decode?` decoder. The retained editor preview keeps the ordinary Verso
+JSON and its opaque RPC reference; this is not a wire-format migration.
 
 The opt-in `VersoCast.Manual.Codec` module supplies
 `VersoCast.Manual.Codec.encodeDocument : Part Manual → String` and registers the
@@ -307,9 +325,12 @@ and the public consumer tests that boundary.
 ## Runtime assets
 
 `lake exe cast-assets` obtains the runtime bundled by pinned VIR, checks its Lean
-compiler identity and writes `.vir/runtime.wasm` and metadata. SSR tests verify
-the Wasm checksum. Use matching source and runtime revisions; do not substitute
-an artifact from another toolchain.
+compiler identity and writes `.vir/runtime.wasm` and metadata for Node and
+Infoview. SSR tests verify the Wasm checksum. The static browser demos query
+VIR's `:virResourcePack` facet and publish one content-addressed program pack
+with the matching runtime inventory. VIR's `createProgram` loader verifies
+these resources using normal HTTP caching; the demo server keeps the
+`vir-site.json` selector uncached. Do not mix source and runtime revisions.
 
 Dependencies, runtime assets and generated output are ignored by Git. Exact
 dependency revisions belong in Lake/npm lockfiles, and validation reports belong

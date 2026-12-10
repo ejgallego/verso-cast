@@ -17,8 +17,8 @@ open scoped Lean.Vir.Js
 Keep snapshotRef on the ordinary RPC path and use only its captured session.
 The signal belongs to the originating selection, not the preview request. -/
 structure PageInfo where
-  session : Js Infoview.RpcSession
-  signal : Js Browser.AbortSignal
+  session : Infoview.RpcSession
+  signal : Browser.AbortSignal
   uri : String
   version : Nat
   snapshotRef : Js.Any
@@ -40,18 +40,18 @@ structure Config where
       pure fun _ _ => handlers
 
 /-- Native React composes these with the public usePage/renderPage helpers.
-decode returns an explicit parse result; unexpected runtime failures propagate.
+decode reports malformed fields or document data; unexpected runtime failures propagate.
 view expects the props renderPage supplies: data; previous, an earlier snapshot
 of the same runtime to mark changes against (data itself for none);
 matchesSelection; debug; and cursorLine and cursorCharacter, an LSP position
 to follow (-1 for none). -/
 structure Bridge where
-  decode : Js.Function3 (Js Infoview.RpcSession) (Js Browser.AbortSignal) Js.Object Js.Object
+  decode : Js.Function3 Infoview.RpcSession Browser.AbortSignal Js.Object Js.Object
   view : FunctionComponent (Props.WithData Snapshot)
   /-- `locate(data, path)`: where the top-level block or heading at a render path
   sits in a decoded snapshot's source, as `{found, range}` with an LSP range,
   for revealing it in the editor. Nested paths are not found: try their ancestors. -/
-  locate : Js.Function2 Js.Any (Js String) Js.Object
+  locate : Js.Function2 Js.Any Js.Any Js.Object
 
 /-- Content equality for change highlighting: extension names and data, with
 occurrence numbering ignored. Identity and rendering are unaffected. -/
@@ -68,70 +68,88 @@ private def changedPaths (previous current : Snapshot) : Array String :=
       previous.document current.document {}
   else #[]
 
-private def native {α : Type} (value : Js.Any) : Js α := by
-  unfold Js.Any Lean.Vir.Js at *; exact value
-
 private def missing (value : Js.Any) : RuntimeM Bool := do
-  if ← JsValue.toBool (← Js.Nullable.isNull (native value : Js.Nullable Js.Any.Value)) then
+  if Js.Nullable.isNull (JsHandleView.unsafeCast value : Js.Nullable Js.Any) then
     return true
-  JsValue.toBool (← Js.UndefinedOr.isUndefined (native value : Js.UndefinedOr Js.Any.Value))
+  Js.UndefinedOr.isUndefined (JsHandleView.unsafeCast value : Js.UndefinedOr Js.Any)
 
 /-- `renderPage` supplies `previous` as another decoded snapshot of this runtime,
 like `data`; JavaScript props are untyped, so this restates their type. -/
-private def asSnapshotRef (value : Js.Any) : JSL Snapshot := by
-  unfold JSL Js.Any Lean.Vir.Js at *; exact value
+private def asSnapshotRef (value : Js.Any) : JSL Snapshot :=
+  JsHandleView.unsafeCast value
+
+private def natField? (raw : Js.Any) : RuntimeM (Option Nat) := do
+  let some number ← Js.cast? (target := Js Float) raw | return none
+  let value ← JsValue.toFloat number
+  if !(← Js.Number.isInteger value) || value < 0 || value > 9007199254740991 then
+    return none
+  return some value.toUInt64.toNat
+
+private def decodeError (error : String) : RuntimeM Js.Object :=
+  js%{ "ok" := (← JsValue.ofBool false), "error" := (← JsValue.ofString error) }
 
 /-- Prepare the Lean decoder and renderer once per runtime. Request ownership and
 UI chrome stay in the native host, so cleanup does not need a healthy interpreter. -/
 def create (config : Config := {}) : RuntimeM Bridge := do
   let styles ← Renderer.Styles.create
   let renderers ← config.createRenderers styles
-  let decode ← Js.Function.ofLean3 fun (session : Js Infoview.RpcSession)
-      (signal : Js Browser.AbortSignal) (reply : Js.Object) => do
-    let field name := do JsValue.toString (← Js.String.fromAny (← Js.Object.get reply (← JsValue.ofString name)))
-    let encoded ← field "documentJson"
-    let encodedMap ← field "sourceMapJson"
+  let documentJsonKey ← js#"documentJson"
+  let sourceMapJsonKey ← js#"sourceMapJson"
+  let uriKey ← js#"uri"
+  let versionKey ← js#"version"
+  let hasErrorsKey ← js#"hasErrors"
+  let snapshotRefKey ← js#"snapshotRef"
+  let matchesSelectionKey ← js#"matchesSelection"
+  let debugKey ← js#"debug"
+  let cursorLineKey ← js#"cursorLine"
+  let cursorCharacterKey ← js#"cursorCharacter"
+  let previousKey ← js#"previous"
+  let decode ← Js.Function.ofLean3 fun (session : Infoview.RpcSession)
+      (signal : Browser.AbortSignal) (reply : Js.Object) => do
+    let get (key : Js.String) := Js.Object.get reply key
+    let stringField? (key : Js.String) := do Js.cast? (target := Js.String) (← get key)
+    let some encoded ← stringField? documentJsonKey |
+      decodeError "Expected documentJson to be a string"
+    let some encodedMap ← stringField? sourceMapJsonKey |
+      decodeError "Expected sourceMapJson to be a string"
+    let some uri ← stringField? uriKey |
+      decodeError "Expected uri to be a string"
+    let some version ← natField? (← get versionKey) |
+      decodeError "Expected version to be a non-negative safe integer"
+    let some hasErrors ← Js.cast? (target := Js Bool) (← get hasErrorsKey) |
+      decodeError "Expected hasErrors to be a boolean"
+    let encoded ← JsValue.toString encoded
+    let encodedMap ← JsValue.toString encodedMap
     let decoded := do
       let document ← Lean.Json.parse encoded >>= Lean.fromJson?
       let sourceMap ← Lean.Json.parse encodedMap >>= Lean.fromJson?
       return (document, sourceMap)
     match decoded with
-    | .error error =>
-      js%{ "ok" := (← JsValue.ofBool false), "error" := (← JsValue.ofString error) }
+    | .error error => decodeError error
     | .ok (document, sourceMap) =>
-      let uri ← JsValue.toString (← Js.String.fromAny (← Js.Object.get reply (← js#"uri")))
-      let version ← JsValue.toFloat (← Js.Number.fromAny (← Js.Object.get reply (← js#"version")))
-      let hasErrors ← JsValue.toBool (← Js.Boolean.fromAny (← Js.Object.get reply (← js#"hasErrors")))
       let page : PageInfo := {
-        session, signal, uri, version := version.toUInt64.toNat
-        snapshotRef := ← Js.Object.get reply (← js#"snapshotRef")
-        hasErrors }
+        session, signal, version, uri := ← JsValue.toString uri
+        snapshotRef := ← get snapshotRefKey
+        hasErrors := ← JsValue.toBool hasErrors }
       let value ← LeanRef.toJSL ({ document, sourceMap, page } : Snapshot)
       js%{ "ok" := (← JsValue.ofBool true), "value" := value }
   let view ← FunctionComponent.ofLean fun props => do
     let data ← Props.WithData.data props
     let snapshot : Snapshot ← LeanRef.fromJSL data
-    let boolProp name : RuntimeM Bool := do
-      let raw ← Js.Object.get props (← JsValue.ofString name)
-      if ← JsValue.toBool (← Js.Boolean.isBoolean raw) then
-        JsValue.toBool (← Js.Boolean.fromAny raw)
-      else pure false
-    let matchesSelection ← boolProp "matchesSelection"
-    let debug ← boolProp "debug"
-    let coord name : RuntimeM (Option Nat) := do
-      let raw ← Js.Object.get props (← JsValue.ofString name)
-      if !(← JsValue.toBool (← Js.Number.isNumber raw)) then return none
-      let num ← Js.Number.fromAny raw
-      if !(← JsValue.toBool (← Js.Number.isInteger num)) then return none
-      let value ← JsValue.toFloat num
-      if value < 0 || value > 9007199254740991 then return none
-      return some value.toUInt64.toNat
-    let focus := match (← coord "cursorLine"), (← coord "cursorCharacter") with
+    let boolProp (key : Js.String) : RuntimeM Bool := do
+      let raw ← Js.Object.get props key
+      match ← Js.cast? (target := Js Bool) raw with
+      | some value => JsValue.toBool value
+      | none => pure false
+    let matchesSelection ← boolProp matchesSelectionKey
+    let debug ← boolProp debugKey
+    let coord (key : Js.String) := do natField? (← Js.Object.get props key)
+    let focus := match (← coord cursorLineKey), (← coord cursorCharacterKey) with
       | some line, some character => snapshot.sourceMap.find? ({ line, character } : Lean.Lsp.Position)
       | _, _ => none
     -- Compare once per pair of pages: cursor moves and toggles reuse the result.
     -- When `previous` is absent or null, compare against `data` itself (empty result).
-    let prevRaw ← Js.Object.get props (← js#"previous")
+    let prevRaw ← Js.Object.get props previousKey
     let previous := if ← missing prevRaw then data else asSnapshotRef prevRaw
     let compare ← Js.Function.ofLean0 do
       LeanRef.toJSL (changedPaths (← LeanRef.fromJSL previous) snapshot)
@@ -139,8 +157,10 @@ def create (config : Config := {}) : RuntimeM Bridge := do
       (← Hooks.useMemo compare (← js#[Js.erase data, Js.erase previous]))
     Renderer.render styles snapshot.document { debug, changedIds, focus }
       (renderers := renderers snapshot.page matchesSelection)
-  let locate ← Js.Function.ofLean2 fun (data : Js.Any) (path : Js String) => do
-    if (← missing data) || !(← JsValue.toBool (← Js.String.isString (Js.erase path))) then
+  let locate ← Js.Function.ofLean2 fun (data path : Js.Any) => do
+    if ← missing data then
+      return ← js%{ "found" := (← JsValue.ofBool false) }
+    let some path ← Js.cast? (target := Js.String) path |
       return ← js%{ "found" := (← JsValue.ofBool false) }
     let snapshot : Snapshot ← LeanRef.fromJSL (asSnapshotRef data)
     let path ← JsValue.toString path

@@ -15,7 +15,8 @@ const sdkManifest = query("@lean_vir:virSdk");
 const sdk = dirname(sdkManifest);
 const identity = JSON.parse(await readFile(sdkManifest, "utf8"));
 assert.equal(identity.leanToolchain, (await readFile(resolve(root, "lean-toolchain"), "utf8")).trim());
-assert.equal(identity.manifestVersion, 13);
+assert.equal(identity.packageFormatVersion, 13);
+assert.equal(identity.manifestVersion, 16);
 assert.equal(identity.runtimeAbiVersion, 4);
 const lock = JSON.parse(await readFile(resolve(root, "lake-manifest.json"), "utf8"));
 assert.equal(identity.gitCommit, lock.packages.find(pkg => pkg.name === "lean_vir").rev,
@@ -32,10 +33,14 @@ const encoded = lake(["exe", "cast-codec-input"]).trimEnd();
 const envelope = JSON.stringify({ jsonrpc: "2.0", id: 1, result: encoded });
 assert.equal(JSON.parse(envelope).result, encoded);
 const document = JSON.parse(JSON.parse(envelope).result);
+const { data } = document.content[1].fields.container;
+// Lean.Json fields travel as ordinary parsed JSON, unlike typed Nat/Int.
+assert.equal(data.decimal, -0.0000012345678901234567);
+assert.deepEqual(data.nested, [null, true, "λ\n🦀"]);
 const expected = ["Typed document λ", "Short", "Context", "作者|Zoë", "note\nquote\"",
   "2026-10-20", "canonical", "xref", "chapter", "900719925474099312345",
   "false", "true", "letter:🦀", "false", "true", "99",
-  "-12345678901234567890123456789000", "37", "3", "dotted", "last", "blank",
+  "-12345678901234567", "22", "3", "dotted", "last", "blank",
   "Child", "nat:900719925474099312345", "machine", "0"];
 
 for (const profile of ["vir-upstream.wasm", "vir-upstream.dev.wasm"]) {
@@ -49,7 +54,7 @@ for (const profile of ["vir-upstream.wasm", "vir-upstream.dev.wasm"]) {
   try {
     assert.deepEqual(observe(document), expected, "independent typed field observations");
     assert.deepEqual(runtime.call(entry, runtime.call("VersoCastTests.JsonSafe.fixture")), expected,
-      "the native profile retains its existing representation");
+      "the native profile has the same JS Number round-trip for Lean.Json fields");
     const duplicate = structuredClone(document);
     const properties = duplicate.content[1].fields.container.properties;
     properties.push({ ...structuredClone(properties.find(p => p.snd === "last")), snd: "replacement" });

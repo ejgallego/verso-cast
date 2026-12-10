@@ -22,7 +22,7 @@ namespace Style
 
 /-- A container of blocks: a grid spaced by `--verso-block-gap`, as the
 document spaces its own blocks. -/
-def part : ReactM (Js Props) :=
+def part : ReactM Props :=
   js%{
     "display" := (← js#"grid"),
     "gap" := (← JsValue.ofString blockGap),
@@ -31,7 +31,7 @@ def part : ReactM (Js Props) :=
 
 /-- A set-off container for primary content, such as docstrings and example
 files: a side rule like a blockquote, but without muting its text. -/
-def aside : ReactM (Js Props) :=
+def aside : ReactM Props :=
   js%{
     "display" := (← js#"grid"),
     "gap" := (← js#"8px"),
@@ -47,15 +47,15 @@ read-only; node attributes remain fresh. -/
 structure Styles where
   strings : JsStrings.Fixed
   /-- The shared stylesheet text, see `Style.sheet`. -/
-  sheet : Js String
-  sheetId : Js String
+  sheet : Js.String
+  sheetId : Js.String
   /-- No style: for an element that keeps its own layout, such as `pre` or
   `table`, or that holds inline content. -/
-  plain : Js Props
+  plain : Props
   /-- A container of blocks, see `Style.part`. -/
-  part : Js Props
+  part : Props
   /-- A set-off container, see `Style.aside`. -/
-  aside : Js Props
+  aside : Props
 
 def Styles.create : ReactM Styles := do
   return {

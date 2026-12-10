@@ -25,7 +25,7 @@ for (const name of selected.length ? selected : ["blog", "slides"]) {
         "Post docstring title becomes a rich heading");
       assert.match(html, /<h6[^>]*>Deep docstring heading<\/h6>/);
       assert.equal((html.match(/Docstring body &lt;escaped&gt;/g) ?? []).length, 1);
-      const { runtime } = await openTestRuntime(spec.target, { cwd: spec.cwd });
+      const { runtime } = await openTestRuntime(`+${spec.moduleName}:vir`, { cwd: spec.cwd });
       try {
         const page = renderToStaticMarkup(runtime.call("VersoCastTests.Blog.renderPage"));
         assert.match(page, /class="[^"]*page-panel/);

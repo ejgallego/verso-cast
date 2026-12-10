@@ -35,12 +35,12 @@ private structure State where
 @[vir_export] def View : ReactM (FunctionComponent Props) := do
   let styles ← Renderer.Styles.create
   let zero ← JsValue.ofFloat 0
-  let one ← JsValue.ofFloat 1
-  let increment ← Js.Function.ofLean fun (previous : Js Float) => Js.Number.add previous one
-  let counterView ← FunctionComponent.ofLean fun (props : Js (Props.WithData String)) => do
+  let increment ← Js.Function.ofLean fun (previous : Js Float) => do
+    JsValue.ofFloat ((← JsValue.toFloat previous) + 1)
+  let counterView ← FunctionComponent.ofLean fun (props : Props.WithData String) => do
     let label ← LeanRef.fromJSL (← Props.WithData.data props)
-    js#let (count, setter) ← Hooks.useState (α := Float) zero
-    let click ← Js.Function.ofLeanVoid fun (_ : Js SyntheticEvent) =>
+    js#let (count, setter) ← Hooks.useState (α := Js Float) zero
+    let click ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) =>
       Js.Function.callVoid setter (SetStateAction.ofUpdater increment)
     return ← jsx%{<div data-counter={← JsValue.ofString label}>
       <button onClick={click}>Increment {Node.text (← JsValue.ofString label)}</button>
@@ -77,9 +77,9 @@ private structure State where
       identities := Renderer.prepareIdentities previous.identities next handlers }
     LeanRef.toJSL nextState
   FunctionComponent.ofLean fun _ => do
-    js#let (state, setter) ← Hooks.useState (α := LeanRef.Handle State) initial
+    js#let (state, setter) ← Hooks.useState (α := JSL State) initial
     let state ← LeanRef.fromJSL state
-    let next ← Js.Function.ofLeanVoid fun (_ : Js SyntheticEvent) =>
+    let next ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) =>
       Js.Function.callVoid setter (SetStateAction.ofUpdater advance)
     let rendered ← Renderer.render styles state.document {
       fingerprint? := some (fun value => some (state.identities.key value)) } handlers

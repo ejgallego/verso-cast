@@ -18,7 +18,7 @@ open Lean.Vir Lean.Vir.React SubVerso.Highlighting
 open scoped Lean.Vir.Js Lean.Vir.ProofWidgets.Jsx
 
 /-- One token, as Verso's HTML draws it. -/
-private def renderToken (key : String) (token : Token) : ReactM (Js Node) := do
+private def renderToken (key : String) (token : Token) : ReactM Node := do
   let props ← js%{ "key" := (← JsValue.ofString key),
     "className" := (← JsValue.ofString (token.kind.cssClass ++ " token")),
     "data-verso-token" := (← js#"true") }
@@ -27,7 +27,7 @@ private def renderToken (key : String) (token : Token) : ReactM (Js Node) := do
   jsx%{<span @props={props}>{ProofWidgets.Html.text token.content}</span>}
 
 /-- Render the typed highlighting tree, preserving source whitespace and escaping. -/
-private partial def renderAt (key : String) : Highlighted → ReactM (Js Node)
+private partial def renderAt (key : String) : Highlighted → ReactM Node
   | .token token => renderToken key token
   | .text text | .unparsed text => do Node.text (← JsValue.ofString text)
   | .seq values => do
@@ -39,7 +39,7 @@ private partial def renderAt (key : String) : Highlighted → ReactM (Js Node)
 
 /-- The caller may provide a sibling-local root key when composing highlighting
 leaves into another typed renderer. Descendant token keys stay local. -/
-def render (value : Highlighted) (key : String := "root") : ReactM (Js Node) :=
+def render (value : Highlighted) (key : String := "root") : ReactM Node :=
   renderAt key value
 
 /-- Render SubVerso's deduplicated export (`SubVerso.Highlighting.Export`, with
@@ -48,11 +48,11 @@ rebuilding the `Highlighted` tree: shared subtrees are drawn where they occur,
 and messages and goals are not decoded. `none` if a key is missing or the code
 nodes form a cycle. -/
 def renderExport (tokens : Array Token) (code : Array Export.Highlighted) (root : Nat)
-    (key : String := "root") : ReactM (Option (Js Node)) :=
+    (key : String := "root") : ReactM (Option Node) :=
   -- A path in an acyclic table visits each code node at most once.
   go (code.size + 1) key root
 where
-  go : Nat → String → Nat → ReactM (Option (Js Node))
+  go : Nat → String → Nat → ReactM (Option Node)
   | 0, _, _ => pure none
   | fuel + 1, key, index => do
     let some node := code[index]? | return none
@@ -72,15 +72,15 @@ where
 
 /-- Mark fresh props as a compiler message of this severity: the sheet frames
 it with the severity's colour and keeps its line breaks. -/
-def markSeverity (props : Js Props) (severity : Highlighted.Span.Kind) : ReactM Unit := do
+def markSeverity (props : Props) (severity : Highlighted.Span.Kind) : ReactM Unit := do
   Js.Object.set props (← js#"data-verso-message-severity") (← JsValue.ofString severity.toString)
 
 /-- Shared compiler-message presentation. The caller supplies fresh outer props
 with its source identity and a factory-created label style. Summarized messages
 use native details state; ordinary messages remain expanded. -/
-def renderMessage (labelStyle props : Js Props)
+def renderMessage (labelStyle props : Props)
     (message : Highlighted.Message) (summarize : Bool)
-    (expandTraces : List Lean.Name := []) : ReactM (Js Node) := do
+    (expandTraces : List Lean.Name := []) : ReactM Node := do
   markSeverity props message.severity
   let severity := message.severity.toString
   let content ← jsx%{<pre><code className="hl lean">

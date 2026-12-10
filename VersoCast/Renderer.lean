@@ -29,11 +29,11 @@ open Internal
 variable {g : Doc.Genre}
 open scoped Lean.Vir.Js Lean.Vir.ProofWidgets.Jsx
 
-private def applyAttributes (props : Js Props) (attributes : Array Attribute) : ReactM Unit := do
+private def applyAttributes (props : Props) (attributes : Array Attribute) : ReactM Unit := do
   for field in attributes do
     Js.Construction.field props field.name field.value
 
-private def Internal.IdentityOrigin.jsLabel (strings : JsStrings.Fixed) : IdentityOrigin → Js String
+private def Internal.IdentityOrigin.jsLabel (strings : JsStrings.Fixed) : IdentityOrigin → Js.String
   | .structural => strings.values.structural
   | .explicit => strings.values.explicit
   | .fingerprint => strings.values.fingerprint
@@ -45,8 +45,8 @@ private def blockProps
     (identity : Identity)
     (kind : String)
     (changed focused : Bool)
-    (decorate : Option (Js Props → ReactM Unit) := none)
-    (style? : Option (Js Props) := none) : ReactM (Js Props) := do
+    (decorate : Option (Props → ReactM Unit) := none)
+    (style? : Option Props := none) : ReactM Props := do
   let props ← Js.Object.empty
   if let some style := style? then Js.Object.set props styles.strings.keys.style style
   let classes := styles.strings.values
@@ -71,7 +71,7 @@ private def listItemProps
     (styles : Styles)
     (debug : Bool)
     (key path kind : String)
-    (focused : Bool) : ReactM (Js Props) := do
+    (focused : Bool) : ReactM Props := do
   let props ← Js.Object.empty
   Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
   Js.Object.set props styles.strings.keys.className
@@ -91,11 +91,11 @@ def renderMath
     (mode : Lean.Doc.MathMode)
     (source : String)
     (attributes : Array Attribute := #[])
-    (component? : Option (FunctionComponent Props) := none) : ReactM (Lean.Vir.Js Node) := do
-  let modeValue : Js String := match mode with
+    (component? : Option (FunctionComponent Props) := none) : ReactM Node := do
+  let modeValue : Js.String := match mode with
     | Lean.Doc.MathMode.inline => styles.strings.values.inline
     | Lean.Doc.MathMode.display => styles.strings.values.display
-  let classValue : Js String := match mode with
+  let classValue : Js.String := match mode with
     | Lean.Doc.MathMode.inline => styles.strings.values.mathInlineClass
     | Lean.Doc.MathMode.display => styles.strings.values.mathDisplayClass
   let props ← Js.Object.empty
@@ -119,7 +119,7 @@ private partial def showsContent : _root_.Verso.Doc.Inline g → Bool
   | .other _ content => content.isEmpty || content.any showsContent
 
 private partial def renderInline (styles : Styles) (renderers : Renderers g) (debug : Bool)
-    (key : String) : _root_.Verso.Doc.Inline g → ReactM (Lean.Vir.Js Node)
+    (key : String) : _root_.Verso.Doc.Inline g → ReactM Node
   | .text value | .linebreak value => do Node.text (← JsValue.ofString value)
   | .code value => do
       let props ← Js.Object.empty
@@ -176,11 +176,11 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g) (de
 
 where
   renderInlineArray (styles : Styles) (renderers : Renderers g) (debug : Bool)
-      (content : Array (_root_.Verso.Doc.Inline g)) : ReactM (Array (Lean.Vir.Js Node)) :=
+      (content : Array (_root_.Verso.Doc.Inline g)) : ReactM (Array Node) :=
     content.mapIdxM fun index inline => renderInline styles renderers debug s!"inline:{index}" inline
 
 private def renderInlineList (styles : Styles) (renderers : Renderers g) (debug : Bool)
-    (content : Array (_root_.Verso.Doc.Inline g)) : ReactM (Array (Lean.Vir.Js Node)) :=
+    (content : Array (_root_.Verso.Doc.Inline g)) : ReactM (Array Node) :=
   renderInline.renderInlineArray styles renderers debug content
 
 private def headingNode
@@ -188,9 +188,9 @@ private def headingNode
     (debug : Bool)
     (identity : Identity)
     (level : Nat)
-    (content : Array (Lean.Vir.Js Node))
+    (content : Array Node)
     (changed focused : Bool)
-    (header? : Option HeaderRenderer := none) : ReactM (Lean.Vir.Js Node) := do
+    (header? : Option HeaderRenderer := none) : ReactM Node := do
   let props ← blockProps styles debug identity "heading" changed focused
   if let some header := header? then return ← header (min level 6) props content
   match level with
@@ -205,8 +205,8 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
     (changedIds : Std.HashSet String)
     (focus : Option String)
     (debug : Bool)
-    (decorate : Option (Js Props → ReactM Unit))
-    (identity : Identity) : _root_.Verso.Doc.Block g → ReactM (Lean.Vir.Js Node)
+    (decorate : Option (Props → ReactM Unit))
+    (identity : Identity) : _root_.Verso.Doc.Block g → ReactM Node
   | .para content => do
       let props ← blockProps styles debug identity "paragraph" (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
       let children ← renderInlineList styles renderers debug content
@@ -263,11 +263,11 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
           let .para inlines := first | none
           let identities := blockIdentities renderers identity.semanticKey identity.debugPath content fingerprint
           let leading := identities[0]!
-          let summary : Unit → ReactM (Js Props × Array (Js Node)) := fun _ => do
+          let summary : Unit → ReactM (Props × Array Node) := fun _ => do
             let props ← blockProps styles debug leading "paragraph"
               (changedIds.contains leading.debugPath) (focus == some leading.debugPath)
             return (props, ← renderInlineList styles renderers debug inlines)
-          let body : Unit → ReactM (Array (Js Node)) := fun _ => (content.extract 1 content.size).mapIdxM fun index block =>
+          let body : Unit → ReactM (Array Node) := fun _ => (content.extract 1 content.size).mapIdxM fun index block =>
             renderBlock styles renderers fingerprint changedIds focus debug none identities[index + 1]! block
           some (summary, body)
         listItems? := fun _ => do
@@ -298,7 +298,7 @@ where
       (debug : Bool)
       (parentSemanticKey key path : String)
       (item : Lean.Doc.ListItem (_root_.Verso.Doc.Block g)) :
-      ReactM (Lean.Vir.Js Node) := do
+      ReactM Node := do
     let .mk content := item
     let props ← listItemProps styles debug key path "list-item" (focus == some path)
     let children ← renderBlockArray styles renderers fingerprint changedIds focus debug
@@ -312,7 +312,7 @@ where
       (parentSemanticKey key path : String)
       (item : Lean.Doc.DescItem
         (_root_.Verso.Doc.Inline g) (_root_.Verso.Doc.Block g)) :
-      ReactM (Array (Lean.Vir.Js Node)) := do
+      ReactM (Array Node) := do
     let .mk term description := item
     let termPath := s!"{path}-term"
     let descriptionPath := s!"{path}-description"
@@ -336,8 +336,8 @@ where
       (parentSemanticKey debugParent : String)
       (content : Array (_root_.Verso.Doc.Block g))
       (focusChildren : Bool := false)
-      (decorate : Option (Js Props → ReactM Unit) := none) :
-      ReactM (Array (Lean.Vir.Js Node)) := do
+      (decorate : Option (Props → ReactM Unit) := none) :
+      ReactM (Array Node) := do
     let identities := blockIdentities renderers parentSemanticKey debugParent content fingerprint
     content.mapIdxM fun index block =>
       let identity := identities[index]!
@@ -351,7 +351,7 @@ private partial def renderPart (styles : Styles) (renderers : Renderers g) (fing
     (identity : Identity)
     (level : Nat)
     (part : _root_.Verso.Doc.Part g)
-    (header? : Option HeaderRenderer := none) : ReactM (Lean.Vir.Js Node) := do
+    (header? : Option HeaderRenderer := none) : ReactM Node := do
   if let some metadata := part.metadata then
     let renderDefault := fun header? =>
       renderPart styles renderers fingerprint changedIds focus debug identity level part.withoutMetadata header?
@@ -379,21 +379,21 @@ private partial def renderPart (styles : Styles) (renderers : Renderers g) (fing
 
 /-- The shared document stylesheet. React 19 hoists it into the document head
 and keeps one copy per page; older hosts keep it in place, where it is not displayed. -/
-private def stylesheet (styles : Styles) : ReactM (Lean.Vir.Js Node) := do
+private def stylesheet (styles : Styles) : ReactM Node := do
   let props ← Js.Object.empty
   Js.Object.set props styles.strings.keys.href styles.sheetId
   Js.Object.set props styles.strings.keys.precedence styles.sheetId
   Node.createElement (← ElementType.tag styles.strings.values.styleTag) props
     (← Js.Array.ofArray #[← Node.text styles.sheet])
 
-private def chromeClass (styles : Styles) : Chrome → Js String
+private def chromeClass (styles : Styles) : Chrome → Js.String
   | .document => styles.strings.values.documentClass
   | .bare => styles.strings.values.bareClass
 
 /-- The root container's props: the chrome class, caller attributes, and in
 debug mode the summary of what this render marks. -/
 private def rootProps (styles : Styles) (options : Options g) (changedIds : Std.HashSet String) :
-    ReactM (Js Props) := do
+    ReactM Props := do
   let props ← Js.Object.empty
   Js.Object.set props styles.strings.keys.className (chromeClass styles options.chrome)
   applyAttributes props options.attributes
@@ -404,7 +404,7 @@ private def rootProps (styles : Styles) (options : Options g) (changedIds : Std.
 
 /-- Construct a native React subtree for any Verso genre. No JSON or equality instances are required. -/
 def render (styles : Styles) (input : Doc.Part g) (options : Options g := {})
-    (renderers : Renderers g := {}) : ReactM (Lean.Vir.Js Node) := do
+    (renderers : Renderers g := {}) : ReactM Node := do
   let fingerprint := options.fingerprint?.getD renderers.fingerprint
   -- One membership test per rendered block: hash the supplied paths once.
   let changedIds : Std.HashSet String := ({} : Std.HashSet String).insertMany options.changedIds
@@ -416,7 +416,7 @@ def render (styles : Styles) (input : Doc.Part g) (options : Options g := {})
 body: a `div` with `options.chrome`, and the same block identities, change
 marks and focus as `render`. Embedded snippets usually want `chrome := .bare`. -/
 def renderBlocks (styles : Styles) (blocks : Array (Doc.Block g)) (options : Options g := {})
-    (renderers : Renderers g := {}) : ReactM (Lean.Vir.Js Node) := do
+    (renderers : Renderers g := {}) : ReactM Node := do
   let fingerprint := options.fingerprint?.getD renderers.fingerprint
   let changedIds : Std.HashSet String := ({} : Std.HashSet String).insertMany options.changedIds
   let nodes ← renderBlock.renderBlockArray styles renderers fingerprint changedIds options.focus
@@ -428,7 +428,7 @@ def renderBlocks (styles : Styles) (blocks : Array (Doc.Block g)) (options : Opt
 popup title: a `span.vir-verso-inline` with the caller's attributes. Inline
 content has no chrome, block identities or focus. -/
 def renderInlines (styles : Styles) (inlines : Array (Doc.Inline g)) (options : Options g := {})
-    (renderers : Renderers g := {}) : ReactM (Lean.Vir.Js Node) := do
+    (renderers : Renderers g := {}) : ReactM Node := do
   let nodes ← renderInlineList styles renderers options.debug inlines
   let props ← Js.Object.empty
   Js.Object.set props styles.strings.keys.className styles.strings.values.inlineClass

@@ -16,25 +16,25 @@ open Lean.Vir Lean.Vir.React
 open _root_.Verso
 
 /-- A replacement heading receives the level, fresh attributes and title nodes. -/
-abbrev HeaderRenderer := Nat → Js Props → Array (Js Node) → ReactM (Js Node)
+abbrev HeaderRenderer := Nat → Props → Array Node → ReactM Node
 
 /-- Lazy views of an extension's children, with their original source addresses
 and sibling identities. Choose one view; render each selected child at most once.
 No child rendering happens while inspecting the shape. -/
 structure BlockChildren where
   /-- Ordinary block nodes, including their paragraph/list wrappers. -/
-  render : Unit → ReactM (Array (Js Node))
+  render : Unit → ReactM (Array Node)
   /-- Decorate the fresh props of each visible child root during construction.
   Concatenations and transparent extensions forward the decorator; ordinary
   wrappers do not push it into descendants. Preserve keys/navigation fields. -/
-  renderWith : (decorate : Js Props → ReactM Unit) → ReactM (Array (Js Node))
+  renderWith : (decorate : Props → ReactM Unit) → ReactM (Array Node)
   /-- A leading paragraph's attributes/inlines and the remaining block nodes.
   Useful for summaries/captions without creating a discarded paragraph node. -/
   splitParagraph? : Unit → Option
-    ((Unit → ReactM (Js Props × Array (Js Node))) × (Unit → ReactM (Array (Js Node))))
+    ((Unit → ReactM (Props × Array Node)) × (Unit → ReactM (Array Node)))
   /-- The cells of a single unordered list, as attributes and block contents.
   Useful for structured layouts without creating discarded ul/li nodes. -/
-  listItems? : Unit → Option (Array (Unit → ReactM (Js Props × Array (Js Node))))
+  listItems? : Unit → Option (Array (Unit → ReactM (Props × Array Node)))
 
 /--
 Application-owned genre renderers. Unhandled extensions remain visible together
@@ -50,21 +50,21 @@ structure Renderers (g : Doc.Genre) where
   receives the sibling-local React key, the destination and the lazy children;
   `none` keeps the plain `<a href={destination}>`. -/
   renderLink? : (key : String) → (destination : String) →
-      (children : Unit → ReactM (Array (Js Node))) → ReactM (Option (Js Node)) :=
+      (children : Unit → ReactM (Array Node)) → ReactM (Option Node) :=
     fun _ _ _ => pure none
   /-- Replace an inline extension using its sibling-local React key (not a source path),
   or return `none` for the visible fallback. -/
   renderInline? : (key : String) → g.Inline →
-      (children : Unit → ReactM (Array (Js Node))) → ReactM (Option (Js Node)) :=
+      (children : Unit → ReactM (Array Node)) → ReactM (Option Node) :=
     fun _ _ _ => pure none
   /--
   Replace a block extension, or return `none` for the visible fallback.
   `attributes kind style` supplies the existing key, identity, focus and change
   markers. Use one lazy child view; hidden blocks can skip children entirely.
   -/
-  renderBlock? : (key : String) → (attributes : String → Js Props → ReactM (Js Props)) →
+  renderBlock? : (key : String) → (attributes : String → Props → ReactM Props) →
       g.Block → (children : BlockChildren) →
-      ReactM (Option (Js Node)) :=
+      ReactM (Option Node) :=
     fun _ _ _ _ => pure none
   /-- Optional opaque semantic identity; any string is accepted, including separators.
   Sibling duplicates are disambiguated by the renderer. -/
@@ -83,23 +83,23 @@ structure Renderers (g : Doc.Genre) where
   No child or title rendering has happened before this callback. -/
   renderPart? : (key : String) → g.PartMetadata →
       (part : Doc.Part g) →
-      (renderDefault : Option HeaderRenderer → ReactM (Js Node)) → ReactM (Option (Js Node)) :=
+      (renderDefault : Option HeaderRenderer → ReactM Node) → ReactM (Option Node) :=
     fun _ _ _ _ => pure none
 
 /-- An exact native attribute pair. Cache keys/values in the component factory.
 The renderer borrows values and writes only to its own fresh props object. -/
 structure Attribute where
-  name : Js String
+  name : Js.String
   value : Js.Any
 
-/-- Build a field while widening only the value's phantom shape. No value
+/-- Build a field while erasing only the value's static view. No value
 conversion, native allocation or host call; the small Lean record can be cached. -/
-@[inline] def Attribute.of {α : Type} (name : Js String) (value : Js α) : Attribute :=
-  { name, value := by unfold Js.Any Js at *; exact value }
+@[inline] def Attribute.of [JsHandleView α] (name : Js.String) (value : α) : Attribute :=
+  { name, value := Js.erase value }
 
 /-- Append a native class suffix (including its leading space) to fresh block
 props. Cache the suffix once per extension, not once per child. -/
-def appendClass (props : Js Props) (classKey suffix : Js String) : ReactM Unit := do
+def appendClass (props : Props) (classKey suffix : Js.String) : ReactM Unit := do
   let current ← Js.String.fromAny (← Js.Object.get props classKey)
   Js.Object.set props classKey (← Js.String.concat current suffix)
 

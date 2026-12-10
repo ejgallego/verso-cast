@@ -24,7 +24,7 @@ def sample : Part Verso.Genre.Manual := {
   content := #[.para #[.text "Escaped <body> 🦀"], .other {
     name := `Cast.codec
     id := some ⟨29⟩
-    data := .mkObj [("exact", .num ⟨-12345678901234567890123456789000, 37⟩),
+    data := .mkObj [("decimal", .num ⟨-12345678901234567890123456789000, 37⟩),
       ("nested", .arr #[.null, .bool true, .str "λ\n🦀"])]
     properties := Verso.NameMap.ofArray #[(.str .anonymous "a.b", "dotted"),
       (.str (.str .anonymous "a") "b", "first"), (.str .anonymous "", "blank"),
@@ -58,7 +58,7 @@ def sample : Part Verso.Genre.Manual := {
     toString (m.htmlSplit == .never), toString m.searchPriority.val]
   let some block := part.content[1]? | return out.push "missing extension"
   let .other ext _ := block | return out.push "missing extension"
-  let .ok (.num n) := ext.data.getObjVal? "exact" | return out.push "missing number"
+  let .ok (.num n) := ext.data.getObjVal? "decimal" | return out.push "missing number"
   out := out ++ #[n.mantissa.repr, toString n.exponent,
     toString ext.properties.size,
     (ext.properties.get? (.str .anonymous "a.b")).getD "missing",

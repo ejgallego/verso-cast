@@ -6,8 +6,8 @@ import { chromium } from "playwright";
 import { stageBrowserDemo, serveDemo } from "../tools/demo.mjs";
 import { openTestRuntime, root } from "./runtime.mjs";
 
-const target = "+VersoCastTests.Debug:vir";
-const { runtime } = await openTestRuntime(target);
+const moduleName = "VersoCastTests.Debug";
+const { runtime } = await openTestRuntime(`+${moduleName}:vir`);
 try {
   const call = (name, ...args) => runtime.call(`VersoCastTests.Debug.${name}`, ...args);
   const ms = value => BigInt(value * 1e6);
@@ -45,13 +45,17 @@ try {
   const empty = renderToStaticMarkup(createElement(call("EmptyView")));
   assert.match(empty, /No completed update yet/);
   assert.match(empty, /<summary[^>]*><span>Details<\/span>/, "no trend before two updates");
+  const JsonView = call("JsonView");
+  for (const props of [{}, { reportJson: null }, { reportJson: 42 }, { reportJson: "not JSON" }])
+    assert.equal(renderToStaticMarkup(createElement(JsonView, props)), empty,
+      "omitted, non-string or malformed JSON props render the empty panel");
   const unavailable = renderToStaticMarkup(createElement(call("UnavailableView")));
   assert.match(unavailable, /timing unavailable/, "missing timing is shown, not drawn as zero");
   assert.doesNotMatch(unavailable, /data-verso-total-nanos/);
 } finally { runtime.dispose(); }
 
 const directory = resolve(root, "_out/debug-panel");
-await stageBrowserDemo(target, directory, "tests/browser/debug.mjs");
+await stageBrowserDemo(moduleName, directory, "tests/browser/debug.mjs");
 const { server, url } = await serveDemo(directory);
 let browser;
 try {

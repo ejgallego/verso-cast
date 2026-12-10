@@ -34,7 +34,7 @@ private def supportedAttribute (name : String) : Bool :=
 /-- Validate field names and convert native keys/values once per extension.
 Applying the result mutates only fresh props, never borrowed styles or nodes. -/
 private def prepareAttributes (styles : Renderer.Styles) (fields : Array (String × String)) :
-    ReactM (Option (Js Props → ReactM Unit)) := do
+    ReactM (Option (Props → ReactM Unit)) := do
   if !fields.all (supportedAttribute ·.1) then return none
   let fields ← fields.mapM fun (key, value) => do
     let append := key == "class"

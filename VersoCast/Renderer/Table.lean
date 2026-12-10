@@ -13,8 +13,8 @@ open scoped Lean.Vir.Js Lean.Vir.ProofWidgets.Jsx
 comes from `Style.sheet`, keyed by `data-verso-kind="table"` and
 `data-verso-table-alignment`. -/
 structure Styles where
-  scopeKey : Js String
-  column : Js String
+  scopeKey : Js.String
+  column : Js.String
 
 def Styles.create : ReactM Styles := do
   return { scopeKey := (← js#"scope"), column := (← js#"col") }
@@ -24,8 +24,8 @@ before consuming any cell; callers can delegate to visible fallback. Each cell
 is rendered once, retaining its supplied key and navigation/change attributes.
 Cell thunks must return fresh props; this helper sets the header cells' scope.
 Explicit thead/tbody keep live and parsed SSR structures equal. -/
-def render (styles : Styles) (props : Js Props) (columns : Nat) (header : Bool)
-    (cells : Array (Unit → ReactM (Js Props × Array (Js Node)))) : ReactM (Option (Js Node)) := do
+def render (styles : Styles) (props : Props) (columns : Nat) (header : Bool)
+    (cells : Array (Unit → ReactM (Props × Array Node))) : ReactM (Option Node) := do
   if columns == 0 || cells.isEmpty || cells.size % columns != 0 then return none
   let rows ← (List.range (cells.size / columns)).toArray.mapM fun row => do
     let nodes ← (cells.extract (row * columns) ((row + 1) * columns)).mapM fun cell => do
@@ -38,7 +38,8 @@ def render (styles : Styles) (props : Js Props) (columns : Nat) (header : Bool)
     return ← jsx%{<tr key={← JsValue.ofString s!"row:{row}"}>{Js.Array.ofArray nodes}</tr>}
   let head : ReactM (Js.Nullable Node) := if header then do
     let some row := rows[0]? | Js.Nullable.null
-    Js.Nullable.ofJs (← jsx%{<thead>{pure row}</thead>}) else Js.Nullable.null
+    return Js.Nullable.ofJs (← jsx%{<thead>{pure row}</thead>})
+  else Js.Nullable.null
   let body := if header then rows.extract 1 rows.size else rows
   return some (← jsx%{<table @props={props}>{head}<tbody>{Js.Array.ofArray body}</tbody></table>})
 

@@ -66,9 +66,9 @@ private def renderers (highlight : FunctionComponent (Props.WithData Unit))
   let visits ← RuntimeRef.new (0, 0)
   -- The extension creates a normal component boundary. Its hook is evaluated
   -- by React SSR, not by the document traversal or an extension callback.
-  let highlight ← FunctionComponent.ofLean fun (props : Js (Props.WithData Unit)) => do
-    js#let (state, setter) ← Hooks.useState (α := String) initial
-    let click ← Js.Function.ofLeanVoid fun (_ : Js SyntheticEvent) =>
+  let highlight ← FunctionComponent.ofLean fun (props : Props.WithData Unit) => do
+    js#let (state, setter) ← Hooks.useState (α := Js.String) initial
+    let click ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) =>
       Js.Function.callVoid setter (SetStateAction.ofValue clicked)
     return ← jsx%{<mark data-cast-initial={state} onClick={click}
         title="Click to exercise retained React state">{Props.WithData.children props}</mark>}
@@ -81,7 +81,7 @@ private def renderers (highlight : FunctionComponent (Props.WithData Unit))
         data-cast-block-visits={← JsValue.ofString (toString blocks)}>{pure rendered}</div>}
 
 /-- Shared frozen style values must be borrowed, never used as mutable props. -/
-@[vir_export] def propsProbe (style : Js Props) : ReactM (Js Node) := do
+@[vir_export] def propsProbe (style : Props) : ReactM Node := do
   let styles ← Renderer.Styles.create
   let attributes := #[
     Renderer.Attribute.of styles.strings.keys.style style,
@@ -118,7 +118,7 @@ children are not visited; this test uses no hashing/JSON identity capability. -/
 
 /-- Metadata dispatch must precede title/body work. Test-only events record
 one traversal, fallback/default equivalence and skipped section contents. -/
-@[vir_export] def partContract (mode : Nat) : ReactM (Js Node) := do
+@[vir_export] def partContract (mode : Nat) : ReactM Node := do
   let styles ← Renderer.Styles.create
   let events ← RuntimeRef.new (#[] : Array String)
   let part := fun (label : String) (metadata : Option String) =>

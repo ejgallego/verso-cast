@@ -21,11 +21,11 @@ owns neither presentation navigation nor a second imperative DOM runtime. -/
   let previous ← Js.Function.ofLean fun (previous : JSL Nat) => do
     LeanRef.toJSL ((← LeanRef.fromJSL previous) - 1)
   FunctionComponent.ofLean fun _ => do
-    js#let (value, setter) ← Hooks.useState (α := LeanRef.Handle Nat) initial
+    js#let (value, setter) ← Hooks.useState (α := JSL Nat) initial
     let selected : Nat ← LeanRef.fromJSL value
-    let moveNext ← Js.Function.ofLeanVoid fun (_ : Js SyntheticEvent) =>
+    let moveNext ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) =>
       Js.Function.callVoid setter (SetStateAction.ofUpdater next)
-    let movePrevious ← Js.Function.ofLeanVoid fun (_ : Js SyntheticEvent) =>
+    let movePrevious ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) =>
       Js.Function.callVoid setter (SetStateAction.ofUpdater previous)
     let focus := if selected == 0 then none else some s!"part-root-part-{selected - 1}-heading"
     let node ← Renderer.render styles document { focus } handlers
