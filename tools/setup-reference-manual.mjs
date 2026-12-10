@@ -12,6 +12,8 @@ const destination = resolve(root, ".local/reference-manual");
 const fixtures = resolve(root, "tests/reference-manual");
 const sources = ["CastManualPreview.lean",
   "CastManualPreview/Extensions.lean", "ExportPages.lean"];
+// Cast's own example pages, installed beside the Manual's under `Manual/`.
+const examplePages = { "Manual/CastHoverTour.lean": "CastHoverTour.lean" };
 const hash = source => createHash("sha256").update(source).digest("hex");
 const run = (cwd, command, args, capture = false) => execFileSync(command, args, {
   cwd, encoding: "utf8", stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
@@ -28,6 +30,10 @@ export function patchPage(source) {
   return source.replace(/^import\s/m, "import CastManualPreview\nimport ").replace(doc,
     "show_panel_widgets [local CastManualPreview.widget with CastManualPreview.preparedWidgetProps]\n\n#doc (Manual)");
 }
+
+// Managed files live under `cast-preview/`, except example pages under `Manual/`.
+const managedPath = (directory, source) => source.startsWith("Manual/")
+  ? resolve(directory, source) : resolve(directory, "cast-preview", source);
 
 async function pages(directory) {
   const result = [];
@@ -69,7 +75,7 @@ export async function refreshPreview(directory, state, helpers) {
     throw Error(`Local edits in retired helper ${retiredPath}; refusing to remove it`);
   delete next.sources[retired];
   for (const [source, content] of helpers) {
-    const target = resolve(directory, "cast-preview", source);
+    const target = managedPath(directory, source);
     const previousHash = await exists(target) ? hash(await readFile(target)) : null;
     const contentHash = hash(content);
     if (previousHash !== null && previousHash !== state.sources[source] && previousHash !== contentHash)
@@ -105,6 +111,8 @@ async function setup() {
     entryPoints: ["tests/reference-manual/widget.mjs"], bundle: true, format: "esm",
     write: false, external: ["react", "@leanprover/infoview", "__VIR_SHELL__"] });
   helpers.set("Widget.mjs", bundle.outputFiles[0].contents);
+  for (const [target, source] of Object.entries(examplePages))
+    helpers.set(target, await readFile(resolve(fixtures, source)));
   if (!await exists(destination)) {
     await mkdir(destination, { recursive: true });
     run(destination, "git", ["init", "--quiet"]);

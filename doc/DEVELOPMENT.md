@@ -210,8 +210,14 @@ code --new-window .local/reference-manual --goto .local/reference-manual/Manual/
 ```
 
 Select a position in a page under `Manual/`. The widget displays that module's
-checked document and refreshes on edits. Setup builds six sample pages; other
-pages may build imports when opened. To prepare every page, run `lake build Manual`
+checked document and refreshes on edits. Setup builds seven sample pages; other
+pages may build imports when opened.
+
+Setup also installs Cast's own example page, `Manual/CastHoverTour.lean`, from
+[the fixtures](../tests/reference-manual/CastHoverTour.lean). Open it to try
+token hovers on definitions, structures, proofs, literals and a wide line. Like
+the helpers, the page is managed: setup keeps your edits and refuses to
+overwrite it. To prepare every page, run `lake build Manual`
 inside the copy. Legacy pages may emit missing-`module` warnings.
 
 Refreshes retain the last successful preview. Loading and error feedback keeps
