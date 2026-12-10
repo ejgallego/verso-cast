@@ -50,6 +50,16 @@ def errorColor : String := versoToken "error" "errorForeground" "#cf222e" "#ff7b
 def warningColor : String := versoToken "warning" "editorWarning-foreground" "#9a6700" "#d29922"
 def infoColor : String := versoToken "info" "editorInfo-foreground" "#0969da" "#58a6ff"
 
+/-- Token hovers: VS Code's hover widget colours, and the highlight of the
+token a hover belongs to. -/
+def hoverBackground : String := versoToken "hover-bg" "editorHoverWidget-background" "#ffffff" "#161b22"
+def hoverForeground : String := versoToken "hover-text" "editorHoverWidget-foreground" "#24292f" "#e6edf3"
+def hoverBorder : String := versoToken "hover-border" "editorHoverWidget-border" "#d0d7de" "#3d444d"
+def hoverHighlight : String :=
+  versoToken "token-hover" "editor-hoverHighlightBackground" "rgb(9 105 218 / 0.12)" "rgb(56 139 253 / 0.22)"
+/-- How long the pointer rests on a token before its hover shows. -/
+def hoverDelay : String := "var(--verso-hover-delay, 300ms)"
+
 /-- Relative sizes for h1–h6, so sections keep a visible hierarchy and
 scale with the host's font size. -/
 def headingSizes : List String := ["1.45em", "1.25em", "1.1em", "1em", "0.92em", "0.85em"]
@@ -135,7 +145,26 @@ def rules : List String := [
   ":where([data-verso-message-severity=\"warning\"]) { color: " ++ warningColor ++ "; border-left: 3px solid " ++
     warningColor ++ "; padding-left: 10px; white-space: pre-wrap; }",
   ":where([data-verso-message-severity=\"info\"]) { color: " ++ infoColor ++ "; border-left: 3px solid " ++
-    infoColor ++ "; padding-left: 10px; white-space: pre-wrap; }"
+    infoColor ++ "; padding-left: 10px; white-space: pre-wrap; }",
+  -- Token hovers (`Highlighting.Highlighter`). The popover sits in the code
+  -- element, at the end of its text unless anchor positioning places it at
+  -- its token; it shows once the pointer has rested for `hoverDelay`.
+  ":where([data-verso-hover-popover]) { position: absolute; z-index: 1000; display: block; box-sizing: border-box; " ++
+    "width: max-content; max-width: min(36rem, calc(100vw - 16px)); max-height: min(20rem, 60vh); overflow: auto; " ++
+    "margin: 0; padding: 6px 9px; border: " ++ border hoverBorder ++ "; border-radius: " ++ radius ++ "; background: " ++
+    hoverBackground ++ "; color: " ++ hoverForeground ++ "; box-shadow: 0 4px 12px rgb(0 0 0 / 0.18); font-family: " ++
+    proseFamily ++ "; font-size: 0.85rem; font-style: normal; font-weight: 400; line-height: 1.45; text-align: start; " ++
+    "white-space: normal; animation: vir-verso-hover-in 0s " ++ hoverDelay ++ " both; }",
+  ":where([data-verso-hover-popover] > .sep) { display: block; margin-block: 6px; border-top: " ++ border hoverBorder ++ "; }",
+  ":where([data-verso-hover-popover] > code) { display: block; padding: 0; background: transparent; font-family: " ++
+    monoFamily ++ "; font-size: 0.95em; white-space: pre-wrap; }",
+  ":where([data-verso-hover-popover] > .docstring) { display: block; white-space: pre-wrap; }",
+  "@keyframes vir-verso-hover-in { from { visibility: hidden; } }",
+  -- Anchor names stay within their code element; clickable tokens point.
+  ":where(code.hl.lean[data-verso-code]) { anchor-scope: all; }",
+  ":where(.hl.lean [data-verso-token-action]) { cursor: pointer; }",
+  "@supports (anchor-name: --verso) { :where([data-verso-hover-popover]) { position-area: block-end span-inline-end; " ++
+    "position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; } }"
 ]
 
 /-- The shared stylesheet, one rule per line. -/

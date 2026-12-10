@@ -49,13 +49,21 @@ where
   | depth, _ :: rest => skip depth rest
   | _, [] => []
 
+/-- A rule's selectors: a conditional group's one nested rule is checked
+through it, and keyframes have none. -/
+private def selectors (rule : String) : List String :=
+  if rule.startsWith "@keyframes " then []
+  else if rule.startsWith "@supports " then [(rule.splitOn "{")[1]!]
+  else [(rule.splitOn "{").head!]
+
 -- Every selector has zero specificity: outside `:where(...)` only combinators
 -- and `*` remain, so any host class overrides the sheet.
-#guard rules.all fun rule =>
-  let selector := (rule.splitOn "{").head!
+#guard rules.all fun rule => (selectors rule).all fun selector =>
   (outsideWhere selector.toList).all (" >+~*,".contains ·)
+-- The only at-rules are the ones `selectors` reads.
+#guard rules.all fun rule => !rule.startsWith "@" ||
+  rule.startsWith "@keyframes " || rule.startsWith "@supports "
 #guard !(outsideWhere ":where(.a) .b".toList).all (" >+~*,".contains ·)
-#guard sheetId.startsWith "vir-verso-cast-"
 #guard sheetId.startsWith "vir-verso-cast-"
 
 end VersoCastTests.Style

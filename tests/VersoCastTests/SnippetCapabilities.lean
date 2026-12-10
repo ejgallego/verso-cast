@@ -8,7 +8,7 @@ meta import Vir.Attributes
 
 /-! VIR exports for embedding Verso content: `render` and `renderBlocks` with
 either chrome, `renderInlines`, `Renderers.renderLink?`, the zero-specificity
-stylesheet, Verso's token classes, and `styles.part` containers. -/
+stylesheet, Verso's token classes, `styles.part` containers, and token hovers. -/
 
 public section
 namespace VersoCastTests.SnippetCapabilities
@@ -19,7 +19,8 @@ private def sampleHighlight : SubVerso.Highlighting.Highlighted :=
   .seq #[
     .token { kind := .keyword none none none, content := "theorem" },
     .text " ",
-    .token { kind := .const `Nat.add "Nat → Nat → Nat" none true none, content := "Nat.add" },
+    .token { kind := .const `Nat.add "Nat → Nat → Nat" (some "Addition of natural numbers.") true none,
+             content := "Nat.add" },
     .text " ",
     .token { kind := .str (some "ok") false, content := "\"ok\"" },
     .text " ",
@@ -72,6 +73,13 @@ def renderBlocks (bare : Bool) : ReactM Node := do
   let renderers ← linkRenderers styles
   Renderer.renderBlocks styles sampleBlocks { chrome := if bare then .bare else .document } renderers
 
+/-- The blocks with `hooks := none`: static code, without hover markup. -/
+@[vir_export]
+def renderStatic : ReactM Node := do
+  let styles ← Renderer.Styles.create
+  let renderers ← Manual.createRenderers styles none
+  Renderer.renderBlocks styles sampleBlocks { chrome := .bare } renderers
+
 @[vir_export]
 def renderInlines : ReactM Node := do
   let styles ← Renderer.Styles.create
@@ -102,5 +110,52 @@ def renderExport (root : String) : ReactM Node := do
   match ← Highlighting.renderExport exportTokens exportCode root with
   | some node => jsx%{<code className="hl lean">{pure node}</code>}
   | none => jsx%{<span>none</span>}
+
+/-- A long line in a narrow block, so its `pre` scrolls and a hover must
+escape it: `x : Nat`, a hole and a keyword without docs, then `Nat.add`. -/
+private def wideLine : SubVerso.Highlighting.Highlighted :=
+  .seq #[
+    .token { kind := .var ⟨`x⟩ "Nat" none, content := "x" },
+    .text " ",
+    .token { kind := .wildcard "Nat → Nat" none, content := "_" },
+    .text " ",
+    .token { kind := .keyword none none none, content := "by" },
+    .text (String.ofList (List.replicate 30 ' ')),
+    .token { kind := .const `Nat.add "Nat → Nat → Nat" (some "Addition of natural numbers.") true none,
+             content := "Nat.add" }]
+
+/-- A click records the clicked constant on `<body>`, as a host opening its
+declaration would. -/
+private def inspectHooks : Highlighting.Hooks where
+  activate? := fun token => match token.kind with
+    | .const name .. => some <| Browser.DomM.toRuntime do
+      let some body := Js.Nullable.toOption
+          (← Browser.Document.querySelector (← Browser.Document.current) (← js#"body")) | return
+      Browser.Element.setAttribute body (← js#"data-inspected") (← JsValue.ofString name.toString)
+    | _ => none
+
+/-- Manual blocks with hovers (a code block and an inline name), and an export
+drawn by `Highlighter.codeExport`, for Chromium. -/
+@[vir_export]
+def HoverView : ReactM (FunctionComponent Props) := do
+  let styles ← Renderer.Styles.create
+  let renderers ← Manual.createRenderers styles (some inspectHooks)
+  -- A host hover may use hooks: it renders in its own component.
+  let highlighter ← Highlighting.Highlighter.create { inspectHooks with
+    hover := fun token => do
+      let id ← Hooks.useId
+      let some content ← Highlighting.hoverContent Highlighting.plainDocs token.kind | return none
+      return some (← jsx%{<span data-host-hover={id}>{pure content}</span>}) }
+  let blocks : Array (Block Genre.Manual) := #[
+    .other { name := `Verso.Genre.Manual.InlineLean.Block.lean,
+             data := .arr #[Lean.toJson wideLine, .null, .null, .null] } #[],
+    .para #[.text "Inline ",
+      .other { name := `Verso.Genre.Manual.InlineLean.Inline.name,
+               data := Lean.toJson sampleHighlight } #[]]]
+  FunctionComponent.ofLean fun (_ : Props) => do
+    let some exported ← highlighter.codeExport exportTokens exportCode 3 | jsx%{<span>none</span>}
+    jsx%{<div id="hover-host" style={← js%{ "width" := (← js#"320px") }}>
+      {Renderer.renderBlocks styles blocks { chrome := .bare } renderers}
+      <pre id="exported">{pure exported}</pre></div>}
 
 end VersoCastTests.SnippetCapabilities

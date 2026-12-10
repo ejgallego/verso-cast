@@ -38,9 +38,14 @@ private def inlineName : Genre.Blog.InlineExt → String
 
 /-- A raw-document adapter shared by Page/Post through BlogGenre. Publication
 metadata is client-owned. References, registered site components and arbitrary
-HTML keep visible fallbacks; no site traversal or scripting is copied here. -/
-def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles) :
-    ReactM (Renderer.Renderers g) := do
+HTML keep visible fallbacks; no site traversal or scripting is copied here.
+Highlighted Lean shows Verso's hovers; `hooks` changes them or acts on clicks,
+and `none` draws static code. -/
+def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles)
+    (hooks : Option Highlighting.Hooks := some {}) : ReactM (Renderer.Renderers g) := do
+  let highlighter ← match hooks with
+    | some hooks => Highlighting.Highlighter.create hooks
+    | none => pure .plain
   let labelStyle ← js%{ "fontWeight" := (← js#"600"), "fontSize" := (← js#"0.8rem") }
   let lexed := fun (content : Genre.Blog.LexedText) => do
     content.content.mapIdxM fun index (category, text) => do
@@ -55,8 +60,7 @@ def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles
       let extension : Genre.Blog.InlineExt := bg.inline_eq ▸ extension
       match extension with
       | .highlightedCode _ highlighted | .customHighlight highlighted =>
-        return some (← jsx%{<code key={← JsValue.ofString key} className="hl lean">
-          {Highlighting.render highlighted}</code>})
+        return some (← highlighter.code highlighted (some key))
       | .lexedText content =>
         return some (← jsx%{<code key={← JsValue.ofString key}>
           {Js.Array.ofArray (← lexed content)}</code>})
@@ -72,7 +76,7 @@ def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles
       match extension with
       | .highlightedCode _ highlighted =>
         let props ← attributes "lean" styles.plain
-        return some (← jsx%{<pre @props={props}><code className="hl lean">{Highlighting.render highlighted}</code></pre>})
+        return some (← jsx%{<pre @props={props}>{highlighter.code highlighted}</pre>})
       | .lexedText content =>
         let props ← attributes "lexed" styles.plain
         Js.Object.set props (← js#"data-language") (← JsValue.ofString content.name)
