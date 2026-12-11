@@ -6,47 +6,70 @@
  * React 18 (the VS Code Infoview), React 19 and `preact/compat` (static sites).
  * Create it once per runtime and pass `Boundary` to Cast's renderers.
  *
- * `<Boundary resetKey name inline staticFallback>{child}</Boundary>`:
+ * `<Boundary resetKey name inline attributes staticFallback component json>`,
+ * or with `children` in place of `component` and `json`:
+ * - **Component.** `component` renders with the props `json` parses to, parsed
+ *   once per text, so arrays and objects keep their identity between renders,
+ *   and with `attributes`, the props for its root element.
  * - **Errors.** A child that throws while rendering, or in a lifecycle method,
  *   shows the fallback in its place; the rest of the document stays. Changing
- *   `resetKey` or calling `retry` renders the child again.
- * - **Signal.** `useBoundarySignal()` gives the child an `AbortSignal` that aborts
- *   when the boundary unmounts, when its child fails, and when `resetKey` changes.
- *   A changed signal is a new value, so effects that list it re-run: start work
- *   in an effect, pass it the signal, and list the signal in its dependencies.
- *   Outside a boundary the hook returns `null`.
- * - **Server rendering.** On the server, and in the first render of a hydrated
- *   root, the boundary renders `staticFallback`, or nothing, so client-only
- *   components never run there and hydration matches the server's markup.
- *   Client roots render the child straight away.
+ *   `resetKey` renders the child again; so does `retry`, until then.
+ * - **Signal.** `useBoundarySignal()` gives the child an `AbortSignal` that
+ *   aborts, synchronously at commit, when the boundary unmounts, when its child
+ *   fails, and when `resetKey` changes. A changed signal is a new value, so
+ *   effects that list it re-run. Under StrictMode an effect may first see an
+ *   aborted signal, replaced at once: check `signal.aborted` before starting
+ *   work. Outside a boundary the hook returns `null`.
+ * - **Server rendering.** On the server the boundary renders `staticFallback`
+ *   (an element, or a function returning one), or nothing, so client-only
+ *   components never run there. A host that hydrates server-rendered markup
+ *   passes `hydrate: true`: the first client render then repeats the server's
+ *   and the child renders right after. Otherwise client roots render the child
+ *   straight away.
+ * - **Attributes.** `attributes` also reach the static and error fallbacks:
+ *   a static fallback element gets those it lacks (class names join), and a
+ *   component element gets them as its `attributes` prop. So source
+ *   navigation and highlights keep working.
  *
  * Options:
- * - `fallback({ error, name, inline, retry })` replaces the default fallback,
- *   an inline `[role="alert"]` (`span` when `inline`, else `div`) that Cast's
- *   stylesheet styles through `[data-verso-kind="host-error"]`.
+ * - `fallback({ error, name, inline, retry, attributes })` replaces the default
+ *   fallback, an `[role="alert"]` (`span` when `inline`, else `div`) that Cast's
+ *   stylesheet styles through `[data-verso-kind="host-error"]`. `retry` only
+ *   retries the failure it was given for.
  * - `onError(error, { name, resetKey, componentStack })` reports a caught error.
- *   React already logs caught errors in development, so the default does nothing.
+ *   An exception it throws is logged, not raised. React already logs caught
+ *   errors in development, so the default does nothing.
+ * - `hydrate`, see above.
  */
-export function createBoundary(React, { fallback, onError } = {}) {
-  const { Component, createContext, createElement, useContext, useSyncExternalStore } = React;
+export function createBoundary(React, { fallback, onError, hydrate = false } = {}) {
+  const { Component, cloneElement, createContext, createElement, isValidElement, useContext, useEffect,
+    useLayoutEffect, useMemo, useState } = React;
   const SignalContext = createContext(null);
-  const showError = fallback ?? (({ name, inline, retry }) => createElement(inline ? "span" : "div",
-    { role: "alert", "data-verso-kind": "host-error", "data-verso-host": name },
+  const onServer = typeof document === "undefined";
+  // A layout effect runs before paint; servers run neither, and React 18 warns
+  // about layout effects there.
+  const useCommitEffect = onServer ? useEffect : useLayoutEffect;
+  const showError = fallback ?? (({ name, inline, retry, attributes }) => createElement(inline ? "span" : "div",
+    { ...attributes, role: "alert", "data-verso-kind": "host-error", "data-verso-host": name },
     `${name} failed to render. `,
-    createElement("button", { type: "button", onClick: retry }, "Retry")));
+    createElement("button", { type: "button", onClick: retry, "aria-label": `Retry ${name}` }, "Retry")));
 
-  function ClientOnly({ children, staticFallback }) {
-    // The server snapshot is used by server renderers and while hydrating;
-    // `typeof document` covers renderers that read only the client snapshot.
-    const client = useSyncExternalStore(subscribeNever, hasDocument, isServer);
-    return client ? children : staticFallback ?? null;
+  function Mounted({ component, json, attributes, children }) {
+    const props = useMemo(() => JSON.parse(json), [json]);
+    const fixed = useMemo(() => attributes, [JSON.stringify(attributes ?? null)]);
+    return createElement(component, { ...props, attributes: fixed }, children);
+  }
+
+  function Gate({ live, staticFallback }) {
+    const [ready, setReady] = useState(!hydrate);
+    useCommitEffect(() => { if (!ready) setReady(true); }, []);
+    return !onServer && ready ? live() : staticFallback();
   }
 
   class Boundary extends Component {
     constructor(props) {
       super(props);
       this.state = { error: null, resetKey: props.resetKey, controller: new AbortController() };
-      this.retry = () => this.setState({ error: null, controller: new AbortController() });
     }
 
     static getDerivedStateFromProps(props, state) {
@@ -62,7 +85,8 @@ export function createBoundary(React, { fallback, onError } = {}) {
     componentDidMount() {
       // StrictMode unmounts and remounts the same instance: replace the
       // signal the simulated unmount aborted.
-      if (this.state.controller.signal.aborted) this.setState({ controller: new AbortController() });
+      if (this.state.controller.signal.aborted && !this.state.error)
+        this.setState({ controller: new AbortController() });
     }
 
     componentDidUpdate(_props, previous) {
@@ -71,8 +95,12 @@ export function createBoundary(React, { fallback, onError } = {}) {
 
     componentDidCatch(error, info) {
       this.state.controller.abort();
-      onError?.(error, { name: this.props.name, resetKey: this.props.resetKey,
-        componentStack: info?.componentStack });
+      try {
+        onError?.(error, { name: this.props.name, resetKey: this.props.resetKey,
+          componentStack: info?.componentStack });
+      } catch (reportError) {
+        console.error("verso-cast/boundary: onError threw", reportError);
+      }
     }
 
     componentWillUnmount() {
@@ -80,12 +108,23 @@ export function createBoundary(React, { fallback, onError } = {}) {
     }
 
     render() {
-      const { name = "component", inline = false, staticFallback, children } = this.props;
-      if (this.state.error) {
-        return showError({ error: this.state.error.value, name, inline, retry: this.retry });
+      const { name = "component", inline = false, attributes, staticFallback, component, json,
+        children } = this.props;
+      const failure = this.state.error;
+      if (failure) {
+        const retry = () => this.setState(state => state.error === failure ?
+          { error: null, controller: new AbortController() } : null);
+        return showError({ error: failure.value, name, inline, retry, attributes });
       }
+      const live = () => component ? createElement(Mounted, { component, json, attributes }, children) : children;
+      const placeholder = () => {
+        const node = typeof staticFallback === "function" ? staticFallback() : staticFallback;
+        if (!attributes || !isValidElement(node)) return node ?? null;
+        // An element gets the attributes it lacks; a component, as `attributes`.
+        return cloneElement(node, typeof node.type === "string" ? merge(attributes, node.props) : { attributes });
+      };
       return createElement(SignalContext.Provider, { value: this.state.controller.signal },
-        createElement(ClientOnly, { staticFallback }, children));
+        createElement(Gate, { live, staticFallback: placeholder }));
     }
   }
 
@@ -94,6 +133,12 @@ export function createBoundary(React, { fallback, onError } = {}) {
   return Object.freeze({ Boundary, useBoundarySignal, SignalContext });
 }
 
-const subscribeNever = () => () => {};
-const hasDocument = () => typeof document !== "undefined";
-const isServer = () => false;
+/** Navigation attributes the element lacks; class names join. */
+function merge(attributes, own) {
+  const added = {};
+  for (const [name, value] of Object.entries(attributes)) {
+    if (name === "className" && own.className) added.className = `${value} ${own.className}`;
+    else if (!(name in own)) added[name] = value;
+  }
+  return added;
+}

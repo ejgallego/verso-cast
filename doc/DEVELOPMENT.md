@@ -97,7 +97,7 @@ Each named test below runs with `npm run <name>`.
 | `test:widget`, `test:showcase` | Component state, callbacks, retained DOM and disposal |
 | `test:math`, `test:manual`, `test:blog`, `test:slides` | Math and genre adapters |
 | `test:snippet` | Embedding, token markup and exports; token hovers on React 19, React 18 and `preact/compat`, including release after unmount |
-| `test:host` | Host components and their boundary on React 19, React 18 and `preact/compat` (from `tests/host-runtimes`): SSR fallbacks, crash containment, retry, resets and signals |
+| `test:host` | Host components and their boundary on React 19, React 18 and `preact/compat` (from `tests/host-runtimes`): SSR fallbacks, hydration, crash containment, retry, resets and signals |
 | `test:debug` | Debug timing panel: last update, trend, auto range, fixed scales, markup and Chromium widths |
 | `test:reference-setup` | Reference-manual patching, edit-protection preflight and idempotent recovery |
 | `test:preview-server` | Actual Lean LSP/RPC references, version guards, same-version worker restart and error admission |
