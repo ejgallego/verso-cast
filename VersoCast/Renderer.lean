@@ -46,7 +46,8 @@ private def blockProps
     (kind : String)
     (changed focused : Bool)
     (decorate : Option (Props → ReactM Unit) := none)
-    (style? : Option Props := none) : ReactM Props := do
+    (style? : Option Props := none)
+    (keyed : Bool := true) : ReactM Props := do
   let props ← Js.Object.empty
   if let some style := style? then Js.Object.set props styles.strings.keys.style style
   let classes := styles.strings.values
@@ -56,7 +57,7 @@ private def blockProps
     | false, true => classes.blockFocusedClass
     | true, true => classes.blockChangedFocusedClass
   if let some decorate := decorate then decorate props
-  Js.Object.set props styles.strings.keys.key (← JsValue.ofString identity.reactKey)
+  if keyed then Js.Object.set props styles.strings.keys.key (← JsValue.ofString identity.reactKey)
   Js.Object.set props styles.strings.keys.dataVersoBlock (← JsValue.ofString identity.debugPath)
   Js.Object.set props styles.strings.keys.dataVersoKind (← JsValue.ofString kind)
   if debug then
@@ -155,6 +156,11 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g) (de
       Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
       Node.fragment props (← Js.Array.ofArray (← renderInlineArray styles renderers debug content))
   | .other extension content => do
+      if let (some host, some mount) := (renderers.host?, renderers.hostInline? extension) then
+        if host.has mount.name then
+          let children ← if mount.children then renderInlineArray styles renderers debug content else pure #[]
+          if let some node ← host.mount key key mount (← Js.Object.empty) (inline := true) children then
+            return node
       match ← renderers.renderInline? key extension (fun _ => renderInlineArray styles renderers debug content) with
       | some rendered => pure rendered
       | none =>
@@ -281,6 +287,13 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
             let nodes ← renderBlockArray styles renderers fingerprint changedIds focus debug
               (semanticChild list.semanticKey "item" key) path item.contents
             return (props, nodes)) }
+      if let (some host, some mount) := (renderers.host?, renderers.hostBlock? extension) then
+        if host.has mount.name then
+          let props ← blockProps styles debug identity "host-component" changed focused decorate (keyed := false)
+          Js.Object.set props styles.strings.keys.dataVersoExtension (← JsValue.ofString mount.name)
+          let nodes ← if mount.children then children.render () else pure #[]
+          if let some node ← host.mount identity.reactKey identity.semanticKey mount props (children := nodes) then
+            return node
       match ← renderers.renderBlock? identity.reactKey attributes extension children with
       | some rendered => pure rendered
       | none =>

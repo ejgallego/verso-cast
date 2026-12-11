@@ -14,6 +14,7 @@ dependencies.
 lake build VersoCast VersoCastTests cast-assets cast-standard-html cast-blog-html
 lake test
 npm ci
+npm run setup:host-runtimes
 npx playwright install chromium
 lake build VersoCastExamples
 npm test
@@ -22,7 +23,10 @@ npm run test:reference-setup
 ```
 
 On Linux, `npx playwright install --with-deps chromium` also installs the system
-libraries needed by the browser tests.
+libraries needed by the browser tests. `setup:host-runtimes` installs React 18
+(the VS Code Infoview's) and `preact/compat` (static sites') in
+`tests/host-runtimes`, apart from the package's React 19: browser tests of
+host-facing components run on all three.
 
 ### Testing an unreleased VIR revision
 
@@ -92,6 +96,7 @@ Each named test below runs with `npm run <name>`.
 | `test:identity`, `test:navigation` | Retained state, focus addresses and change markers |
 | `test:widget`, `test:showcase` | Component state, callbacks, retained DOM and disposal |
 | `test:math`, `test:manual`, `test:blog`, `test:slides` | Math and genre adapters |
+| `test:host` | Host components and their boundary on React 19, React 18 and `preact/compat` (from `tests/host-runtimes`): SSR fallbacks, hydration, crash containment, retry, resets and signals |
 | `test:debug` | Debug timing panel: last update, trend, auto range, fixed scales, markup and Chromium widths |
 | `test:reference-setup` | Reference-manual patching, edit-protection preflight and idempotent recovery |
 | `test:preview-server` | Actual Lean LSP/RPC references, version guards, same-version worker restart and error admission |
@@ -310,6 +315,7 @@ responsibility:
   not import them. `Manual/Codec.lean` is independent of preview acquisition.
 - `js/preview.mjs` owns native React requests and cancellation, not document
   decoding or rendering. `js/katex.mjs` is the optional native math component.
+  `js/boundary.mjs` is the error boundary that host components mount in.
 - `tests/reference-manual/widget.mjs` maps Infoview events to selected pages;
   `panel.mjs` supplies demo-only chrome. Other test `.mjs` files drive Node or
   browser checks. `.mjs` denotes JavaScript ES modules, not another renderer.

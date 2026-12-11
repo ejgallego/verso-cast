@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import katex from "katex";
 import { createMathComponent } from "verso-cast/katex";
 import { usePage, renderPage } from "verso-cast/preview";
+import * as React from "react";
+import { createBoundary } from "verso-cast/boundary";
 
 assert.equal(typeof usePage, "function");
 assert.equal(renderPage({}, { lastGood: null }), null);
@@ -16,5 +18,9 @@ assert.match(html, /id="external-formula"/);
 assert.match(html, /class="katex-display"/);
 assert.match(html, /<math\b/);
 assert.doesNotMatch(html, /katex-error/);
+const { Boundary, useBoundarySignal } = createBoundary(React);
+assert.equal(typeof useBoundarySignal, "function");
+assert.equal(renderToStaticMarkup(createElement(Boundary, { resetKey: "a",
+  staticFallback: createElement("i", null, "static") }, createElement("b"))), "<i>static</i>");
 assert.throws(() => import.meta.resolve("verso-cast/js/katex.mjs"),
   { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });

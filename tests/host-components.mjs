@@ -1,0 +1,186 @@
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import * as React19 from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { build } from "esbuild";
+import { chromium } from "playwright";
+import { createBoundary } from "verso-cast/boundary";
+import { stageProgram, serveDemo } from "../tools/demo.mjs";
+import { hostRuntimeBuilds, openTestRuntime, root } from "./runtime.mjs";
+
+const { nodePaths, aliases: builds } = hostRuntimeBuilds();
+const requireRuntime = createRequire(resolve(root, "tests/host-runtimes/package.json"));
+
+// Server rendering through the Lean renderer: client-only components never run.
+const never = () => { throw Error("a client-only component ran on the server"); };
+const ssrRegistry = { "run-placement": never, "blueprint-graph": never, "blueprint-theorem": never, badge: never };
+const { runtime } = await openTestRuntime("+VersoCastTests.HostComponents:vir");
+try {
+  const { Boundary } = createBoundary(React19);
+  const View = runtime.call("VersoCastTests.HostComponents.create", Boundary, ssrRegistry);
+  const html = renderToStaticMarkup(React19.createElement(View, { version: 1 }));
+  assert.match(html, /<figure class="vir-verso-block" data-verso-block="[^"]+" data-verso-kind="host-component" data-verso-extension="blueprint-graph" data-static="graph">Graph of 3 nodes<\/figure>/,
+    "a mount's static fallback stands in on the server, with the block's attributes");
+  assert.doesNotMatch(html, /data-run|data-badge|data-theorem|role="alert"/, "client-only components render nothing");
+  assert.match(html, /\[block extension: absent\][^]*absent child/,
+    "a name whose registry entry is not a component keeps the visible fallback");
+  assert.match(html, /\[block extension: toString\]/, "an inherited property is not a component");
+  assert.match(html, /Before[^]*after\.[^]*The end\./, "the rest of the document renders");
+} finally { runtime.dispose(); }
+
+// The boundary alone, on each runtime's server renderer.
+const throwing = () => { throw Error("must not run"); };
+const serverRenderers = {
+  react19: [React19, renderToStaticMarkup],
+  react18: [requireRuntime("react"), requireRuntime("react-dom/server").renderToStaticMarkup],
+  preact: [requireRuntime("preact/compat"), requireRuntime("preact-render-to-string").renderToString],
+};
+const hydration = {};
+for (const [label, [React, render]] of Object.entries(serverRenderers)) {
+  const { Boundary } = createBoundary(React);
+  const h = React.createElement;
+  assert.equal(render(h(Boundary, { resetKey: "a", staticFallback: h("i", null, "static") }, h(throwing))),
+    "<i>static</i>", `${label}: server renders the static fallback`);
+  assert.equal(render(h(Boundary, { resetKey: "a", staticFallback: () => h("i", null, "lazy") }, h(throwing))),
+    "<i>lazy</i>", `${label}: a static fallback may be a function`);
+  assert.equal(render(h("p", null, h(Boundary, { resetKey: "a" }, h(throwing)))), "<p></p>",
+    `${label}: server renders nothing without one`);
+  // What the browser check below hydrates.
+  hydration[label] = render(h(Boundary, { resetKey: "h", name: "live", component: throwing, json: "{}",
+    attributes: { "data-verso-block": "b1" }, staticFallback: h("i", { "data-fallback": "yes" }, "static") }));
+  assert.equal(hydration[label], '<i data-fallback="yes" data-verso-block="b1">static</i>',
+    `${label}: the static fallback carries the mount's attributes`);
+}
+console.log("Host components SSR: static fallbacks with attributes, client-only components, checked lookup and fallbacks on React 19, React 18 and preact/compat PASS");
+
+const directory = resolve(root, "_out/host-components");
+await stageProgram("VersoCastTests.HostComponents", directory);
+for (const [name, alias] of Object.entries(builds)) {
+  await build({ absWorkingDir: root, entryPoints: ["tests/browser/host-components.mjs"],
+    outfile: resolve(directory, `${name}.js`), bundle: true, format: "esm", target: "es2022",
+    alias, nodePaths, logLevel: "error" });
+  await writeFile(resolve(directory, `${name}.html`), `<!doctype html>
+<html lang="en" data-runtime="${name}"><meta charset="utf-8"><title>Cast host components · ${name}</title>
+<div id="app"></div><script type="module" src="${name}.js"></script></html>`);
+}
+
+const { server, url } = await serveDemo(directory);
+let browser;
+try {
+  browser = await chromium.launch();
+  for (const name of Object.keys(builds)) await check(name);
+} finally {
+  try { await browser?.close(); }
+  finally { await new Promise(resolve => server.close(resolve)); }
+}
+
+async function check(name) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(15_000);
+  const errors = [];
+  // React 18's development build also re-dispatches errors a boundary
+  // caught as global error events; the assertions below show containment.
+  const expected = /unknown node bad|component failed|reporter failed/;
+  page.on("pageerror", error => {
+    if (!(name === "react18" && expected.test(error.message))) errors.push(error.message);
+  });
+  // React reports caught errors on the console, and the boundary a failing reporter.
+  page.on("console", message => {
+    if (message.type() === "error" && !/unknown node bad|component failed|reporter failed|BlueprintGraph|Fails|error boundary/i
+      .test(message.text())) errors.push(message.text());
+  });
+  await page.goto(new URL(`${name}.html`, url).href);
+  await page.waitForFunction(() => window.castHost);
+  const version = await page.evaluate(() => window.castHost.version);
+  const label = name === "preact" ? "preact/compat" : `${name} (${version})`;
+  const show = async (version, focus = "") => {
+    const revision = await page.evaluate(([version, focus]) => window.castHost.render(version, focus),
+      [version, focus]);
+    await page.waitForFunction(revision => window.castHost.committed() >= revision, revision);
+  };
+  const runs = () => page.evaluate(() => window.castHost.runs());
+  // Effects may run after the commit (Preact defers them to a frame): wait for
+  // the run a render should start, then check that it is the only live one.
+  const liveRun = async source => {
+    await page.waitForFunction(source => window.castHost.runs().some(run => !run.aborted && run.source === source),
+      source);
+    return (await runs()).filter(run => !run.aborted);
+  };
+  const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))));
+
+  await show(1);
+  const placement = page.locator("section[data-run=p1]");
+  await placement.waitFor();
+  assert.equal(await placement.textContent(), "run p1: #eval 1");
+  assert.equal(await placement.getAttribute("data-verso-extension"), "run-placement",
+    `${label}: the component receives Cast's attributes for its root`);
+  const path = await placement.getAttribute("data-verso-block");
+  assert.ok(path, `${label}: source navigation reaches the component's root`);
+  assert.equal(await page.locator("figure[data-graph='a,b,c']").count(), 1);
+  assert.equal(await page.locator("p mark[data-badge=new]").count(), 1, `${label}: inline mount in its paragraph`);
+  const theorem = page.locator("div[data-theorem=thm-1]");
+  assert.equal(await theorem.locator("p").textContent(), "Every graph is finite here.",
+    `${label}: a memoized component wraps the extension's rendered children`);
+  assert.match(await page.locator("#app").textContent(), /\[block extension: absent\][^]*\[block extension: toString\]/);
+  assert.deepEqual((await liveRun("#eval 1")).map(run => run.source), ["#eval 1"],
+    `${label}: one live run; StrictMode's simulated unmount aborted the others`);
+
+  await settle();
+  const started = (await runs()).length;
+  const layouts = await page.evaluate(() => window.castHost.layouts());
+  await show(1, path);
+  assert.equal(await placement.getAttribute("data-verso-focus"), "cursor");
+  await settle();
+  assert.equal((await runs()).length, started, `${label}: a cursor move does not restart the placement`);
+  assert.equal(await page.evaluate(() => window.castHost.layouts()), layouts,
+    `${label}: a cursor move gives the graph the same nodes array`);
+
+  await show(2);
+  const alert = page.locator("[role=alert][data-verso-host=blueprint-graph]");
+  await alert.waitFor();
+  assert.equal(await alert.evaluate(node => node.tagName), "DIV");
+  assert.ok(await alert.getAttribute("data-verso-block"), `${label}: the error fallback keeps navigation`);
+  assert.equal(await alert.locator("button").getAttribute("aria-label"), "Retry blueprint-graph");
+  assert.equal(await placement.count(), 1, `${label}: a failing component leaves the document`);
+  assert.match(await page.locator("#app").textContent(), /The end\./);
+  await settle();
+  assert.equal((await runs()).length, started, `${label}: another block's failure restarts nothing`);
+  const caught = await page.evaluate(() => window.castHost.caught());
+  assert.ok(caught.length >= 1 && caught.every(entry => entry.name === "blueprint-graph" &&
+    entry.message === "unknown node bad"), `${label}: onError receives the error and the mount's name`);
+
+  await alert.locator("button").click();
+  await alert.waitFor();
+  assert.ok((await page.evaluate(() => window.castHost.caught())).length > caught.length,
+    `${label}: retry renders the component again`);
+
+  await show(1);
+  await page.locator("figure[data-graph='a,b,c']").waitFor();
+  assert.equal(await alert.count(), 0, `${label}: new props reset the boundary`);
+
+  await show(3);
+  await page.waitForFunction(() => document.querySelector("section[data-run=p1]")?.textContent === "run p1: #eval 2");
+  assert.deepEqual((await liveRun("#eval 2")).map(run => run.source), ["#eval 2"],
+    `${label}: new props abort the old run's signal and start one`);
+
+  await page.evaluate(() => window.castHost.unmount());
+  assert.deepEqual((await runs()).filter(run => !run.aborted), [],
+    `${label}: unmounting aborts the live signal, at once`);
+
+  await page.evaluate(() => window.castHost.checkThrowingReporter());
+  await page.locator("#reporter [role=alert]").waitFor();
+  assert.equal(await page.locator("#reporter p").textContent(), "kept fails failed to render. Retry",
+    `${label}: a throwing onError still leaves the fallback in place`);
+
+  const recoverable = await page.evaluate(html => window.castHost.hydrate(html), hydration[name]);
+  await page.locator("#hydrated b[data-client]").waitFor();
+  assert.equal(await page.locator("#hydrated").innerHTML(), '<b data-verso-block="b1" data-client="">live</b>',
+    `${label}: hydration starts from the server's fallback, then the component replaces it`);
+  assert.deepEqual(recoverable, [], `${label}: no hydration mismatch`);
+
+  assert.deepEqual(errors, [], `${label}: no uncaught errors or unexpected console errors`);
+  await page.close();
+  console.log(`Host components Chromium on ${label}: mount, attributes, children, inline, cursor stability, crash containment, retry, reset, signals, reporter failure and hydration PASS`);
+}
