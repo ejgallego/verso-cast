@@ -9,8 +9,54 @@ require lean_vir from git "https://github.com/leanprover/lean-vir" @
 package «verso-cast» where
   leanOptions := #[⟨`experimental.module, true⟩]
 
+/- Lake `roots` claim all descendants, even when `globs` build only the root.
+Use `roots := #[]` with disjoint explicit `globs` (matching `lean-vir`) so
+native `precompileModules := true` consumers importing pure server/data
+modules never pull in the browser-VIR library or its `@[vir_js]` externs. -/
+
+/-- Pure-native server and data modules (no browser-VIR or Infoview imports). -/
+@[default_target]
+lean_lib VersoCastServer where
+  precompileLibrary := true
+  roots := #[`VersoCastServer]
+  globs := #[
+    .one `VersoCastServer,
+    .one `VersoCast.RenderPath,
+    .one `VersoCast.Fingerprint,
+    .one `VersoCast.SourceMap,
+    .one `VersoCast.SourceMap.Concrete,
+    .one `VersoCast.Debug.Types,
+    .one `VersoCast.Renderer.Style.Sheet,
+    .one `VersoCast.Manual.Preview.Changes,
+    .one `VersoCast.Manual.Preview.Server,
+    .one `VersoCast.Manual.Codec
+  ]
+  requiresModuleSystem := true
+
+/-- Browser-VIR renderer and genre adapters (Infoview-free, no Node/esbuild needed). -/
 @[default_target]
 lean_lib VersoCast where
+  roots := #[]
+  globs := #[
+    .one `VersoCast,
+    .one `VersoCast.JsStrings,
+    .one `VersoCast.Renderer.Style,
+    .one `VersoCast.Renderer.Config,
+    .one `VersoCast.Renderer.Identity,
+    .one `VersoCast.Renderer.Changes,
+    .one `VersoCast.Renderer.Table,
+    .one `VersoCast.Renderer,
+    .one `VersoCast.Highlighting,
+    .one `VersoCast.Blog,
+    .one `VersoCast.Manual,
+    .one `VersoCast.Debug
+  ]
+  requiresModuleSystem := true
+
+/-- Optional Infoview preview client bridge (depends on `Vir.Infoview.Client.Types`). -/
+lean_lib VersoCastPreview where
+  roots := #[]
+  globs := #[.one `VersoCast.Manual.Preview]
   requiresModuleSystem := true
 
 @[test_driver]

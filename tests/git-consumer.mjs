@@ -49,9 +49,9 @@ async function checkLock(directory, dependency, manifest = "lake-manifest.json")
 try {
   console.log(`Clean Git consumers: committed Cast ${revision} (not working-tree edits)`);
   const gitSource = `from git ${JSON.stringify(sourceUrl)} @ ${JSON.stringify(revision)}`;
-  const core = await prepare("core", "tests/downstream", ["Consumer.lean", "Consumer/GenreAdapters.lean", "Main.lean"],
+  const core = await prepare("core", "tests/downstream", ["Consumer.lean", "Consumer/GenreAdapters.lean", "ConsumerServer.lean", "Main.lean"],
     'require «verso-cast» from "../.."', `require «verso-cast» ${gitSource}`);
-  lake(core, "build", "Consumer", "Consumer.GenreAdapters");
+  lake(core, "build", "Consumer", "Consumer.GenreAdapters", "ConsumerServer");
   lake(core, "exe", "consumer");
   const coreLock = await checkLock(core, "«verso-cast»");
   assert.ok(!coreLock.packages.some(pkg => pkg.name === "«verso-slides»"), "core does not depend on Slides");
