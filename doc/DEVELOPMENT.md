@@ -14,6 +14,7 @@ dependencies.
 lake build VersoCast VersoCastTests cast-assets cast-standard-html cast-blog-html
 lake test
 npm ci
+npm run setup:host-runtimes
 npx playwright install chromium
 lake build VersoCastExamples
 npm test
@@ -22,7 +23,10 @@ npm run test:reference-setup
 ```
 
 On Linux, `npx playwright install --with-deps chromium` also installs the system
-libraries needed by the browser tests.
+libraries needed by the browser tests. `setup:host-runtimes` installs React 18
+(the VS Code Infoview's) and `preact/compat` (static sites') in
+`tests/host-runtimes`, apart from the package's React 19: browser tests of
+host-facing components run on all three.
 
 ### Testing an unreleased VIR revision
 
@@ -92,6 +96,7 @@ Each named test below runs with `npm run <name>`.
 | `test:identity`, `test:navigation` | Retained state, focus addresses and change markers |
 | `test:widget`, `test:showcase` | Component state, callbacks, retained DOM and disposal |
 | `test:math`, `test:manual`, `test:blog`, `test:slides` | Math and genre adapters |
+| `test:snippet` | Embedding, token markup and exports; token hovers on React 19, React 18 and `preact/compat`, including release after unmount |
 | `test:debug` | Debug timing panel: last update, trend, auto range, fixed scales, markup and Chromium widths |
 | `test:reference-setup` | Reference-manual patching, edit-protection preflight and idempotent recovery |
 | `test:preview-server` | Actual Lean LSP/RPC references, version guards, same-version worker restart and error admission |
@@ -210,8 +215,14 @@ code --new-window .local/reference-manual --goto .local/reference-manual/Manual/
 ```
 
 Select a position in a page under `Manual/`. The widget displays that module's
-checked document and refreshes on edits. Setup builds six sample pages; other
-pages may build imports when opened. To prepare every page, run `lake build Manual`
+checked document and refreshes on edits. Setup builds seven sample pages; other
+pages may build imports when opened.
+
+Setup also installs Cast's own example page, `Manual/CastHoverTour.lean`, from
+[the fixtures](../tests/reference-manual/CastHoverTour.lean). Open it to try
+token hovers on definitions, structures, proofs, literals and a wide line. Like
+the helpers, the page is managed: setup keeps your edits and refuses to
+overwrite it. To prepare every page, run `lake build Manual`
 inside the copy. Legacy pages may emit missing-`module` warnings.
 
 Refreshes retain the last successful preview. Loading and error feedback keeps

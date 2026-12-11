@@ -11,6 +11,7 @@
 /tests/preview-consumer/.beam/
 /tests/preview-consumer/lake-manifest.json
 /tests/preview-consumer/node_modules/
+/tests/host-runtimes/node_modules/
 /tests/slides/.lake/
 /tests/slides/.beam/
 /packages/slides/.lake/

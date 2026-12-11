@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
+import { resolve } from "node:path";
 import { chromium } from "playwright";
-import { openTestRuntime } from "./runtime.mjs";
+import { hostRuntimeBuilds, openTestRuntime, root } from "./runtime.mjs";
+import { writeFile } from "node:fs/promises";
+import { build } from "esbuild";
+import { stageProgram, serveDemo } from "../tools/demo.mjs";
 
 const { runtime } = await openTestRuntime("+VersoCastTests.SnippetCapabilities:vir");
 let docHtml, bareHtml, blocksHtml, inlinesHtml;
@@ -31,11 +35,19 @@ try {
   assert.doesNotMatch(docHtml, /color-scheme/i, "Cast never forces color-scheme");
   assert.doesNotMatch(docHtml, /<article[^>]*style=/, "document root uses the stylesheet");
   assert.doesNotMatch(docHtml, /<span[^>]*data-verso-token="true"[^>]*style=/, "tokens carry no inline style");
-  assert.match(docHtml, /<code[^>]*class="hl lean"/, "highlighted code is wrapped in .hl.lean");
-  assert.match(docHtml, /<span class="keyword token" data-verso-token="true">theorem<\/span>/);
-  assert.match(docHtml, /<span class="const token" data-verso-token="true" data-binding="const-Nat\.add">Nat\.add<\/span>/);
-  assert.match(docHtml, /<span class="literal string token" data-verso-token="true">&quot;ok&quot;<\/span>/);
-  assert.match(docHtml, /<span class="comment line token" data-verso-token="true">-- note<\/span>/);
+  assert.match(docHtml, /<code class="hl lean" data-verso-hovers="true">/,
+    "highlighted code is wrapped in .hl.lean, marked for its hovers");
+  // Tokens carry their index in the hover table; no hover is open before a pointer.
+  assert.match(docHtml, /<span class="keyword token" data-verso-token="true" data-verso-token-index="0">theorem<\/span>/);
+  assert.match(docHtml, /<span class="const token" data-verso-token="true" data-binding="const-Nat\.add" data-verso-token-index="1">Nat\.add<\/span>/);
+  assert.match(docHtml, /<span class="literal string token" data-verso-token="true" data-verso-token-index="2">&quot;ok&quot;<\/span>/);
+  assert.match(docHtml, /<span class="comment line token" data-verso-token="true" data-verso-token-index="3">-- note<\/span>/);
+  assert.doesNotMatch(docHtml, /<span[^>]*data-verso-hover-popover|@scope/, "SSR renders no open hover");
+  assert.doesNotMatch(docHtml, /data-verso-hover=/, "Verso's own hover attribute keeps its meaning");
+  const staticHtml = renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderStatic"));
+  assert.match(staticHtml, /<code class="hl lean"><span class="keyword token" data-verso-token="true">theorem<\/span>/,
+    "Highlighter.plain draws static code");
+  assert.doesNotMatch(staticHtml, /<code[^>]*data-verso-hovers|<span[^>]*data-verso-token-index/);
 
   // renderExport draws the dedup tables directly, with the same token markup.
   const constant = '<span class="const token" data-verso-token="true" data-binding="const-Nat.add">Nat.add</span>';
@@ -112,4 +124,201 @@ try {
   console.log("Snippet Chromium: host color-scheme, bare chrome, container layout, --verso-* and class overrides PASS");
 } finally {
   await browser.close();
+}
+
+// Chromium, live, on each runtime hosts use: React 19, React 18 (the VS Code
+// Infoview) and preact/compat (static sites), from tests/host-runtimes. Hovers
+// open on a resting pointer, at their token, outside the scrolling pre and
+// inside the viewport; other code closes them; clicks reach the hook once.
+const { nodePaths, aliases: builds } = hostRuntimeBuilds();
+const directory = resolve(root, "_out/snippet-hovers");
+await stageProgram("VersoCastTests.SnippetCapabilities", directory);
+for (const [name, alias] of Object.entries(builds)) {
+  await build({ absWorkingDir: root, entryPoints: ["tests/browser/snippet-hovers.mjs"],
+    outfile: resolve(directory, `${name}.js`), bundle: true, format: "esm", target: "es2022",
+    alias, nodePaths, logLevel: "error" });
+  // The spacer lets a token sit at the bottom of the viewport.
+  await writeFile(resolve(directory, `${name}.html`), `<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Cast token hovers · ${name}</title><body style="margin:8px"><div id="app"></div>
+<div id="spacer" style="height:2000px"></div><script type="module" src="${name}.js"></script></body></html>`);
+}
+const { server, url } = await serveDemo(directory);
+const live = await chromium.launch();
+try {
+  for (const name of Object.keys(builds)) await checkHovers(name);
+} finally {
+  try { await live.close(); }
+  finally { await new Promise(resolve => server.close(resolve)); }
+}
+
+async function checkHovers(name) {
+  const page = await live.newPage({ viewport: { width: 900, height: 600 } });
+  page.setDefaultTimeout(15_000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  await page.goto(new URL(`${name}.html`, url).href);
+  await page.waitForFunction(() => window.castHoversReady);
+  const app = page.locator("#app");
+  const block = app.locator('[data-verso-kind="lean"]');
+  await block.waitFor();
+  const popover = page.locator("[data-verso-hover-popover]");
+  const shown = () => page.waitForFunction(() => {
+    const popover = document.querySelector("[data-verso-hover-popover]");
+    return popover && getComputedStyle(popover).visibility === "visible";
+  });
+
+  // The constant sits past the pre's right edge: scroll it into view first.
+  const constant = block.locator(".const.token");
+  await constant.scrollIntoViewIfNeeded();
+  await constant.hover();
+  await popover.waitFor();
+  assert.equal(await popover.count(), 1);
+  assert.equal(await popover.locator("code").textContent(), "Nat → Nat → Nat");
+  assert.equal(await popover.locator(".sep").count(), 1, "Verso's separator");
+  assert.equal(await popover.locator(".docstring").textContent(), "Addition of natural numbers.");
+  await shown();
+  const geometry = await page.evaluate(() => {
+    const box = element => element.getBoundingClientRect().toJSON();
+    const popover = document.querySelector("[data-verso-hover-popover]");
+    const token = document.querySelector('#app [data-verso-kind="lean"] .const.token');
+    const pre = document.querySelector('#app [data-verso-kind="lean"]');
+    const p = box(popover);
+    const hit = document.elementFromPoint(p.left + p.width / 2, p.bottom - 4);
+    return { popover: p, token: box(token), pre: box(pre), hitInside: popover.contains(hit) };
+  });
+  assert.ok(Math.abs(geometry.popover.top - geometry.token.bottom) <= 1,
+    `${name}: the popover hangs from its token (${geometry.popover.top} vs ${geometry.token.bottom})`);
+  assert.ok(Math.abs(geometry.popover.left - geometry.token.left) <= 1, `${name}: the popover starts at its token`);
+  assert.ok(geometry.popover.bottom > geometry.pre.bottom, "the popover extends past its pre");
+  assert.ok(geometry.hitInside, "the scrolling pre does not clip the popover");
+
+  // An edit that changes the token under an open hover, even keeping its
+  // text, closes that hover; hovering again shows the new token in a new
+  // host component, without the old one's state.
+  await page.evaluate(() => { document.querySelector("[data-host-hover]").dataset.before = "true"; });
+  await page.evaluate(() => window.castHovers.render("app", { variant: 1 }));
+  await popover.waitFor({ state: "detached" });
+  await page.mouse.move(0, 0);
+  await constant.hover();
+  await popover.waitFor();
+  assert.equal(await popover.locator(".docstring").textContent(), "Addition, revised.");
+  assert.equal(await popover.locator("[data-before]").count(), 0,
+    `${name}: an edited token gets a new hover, not the old one's state`);
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => window.castHovers.render("app", { variant: 0 }));
+  await constant.hover();
+  await popover.waitFor();
+
+  // The pointer can travel from the token into the popover.
+  await popover.hover();
+  assert.equal(await popover.count(), 1, "the popover stays under the pointer");
+
+  // Other code, or a token without a hover, closes it; leaving the code too.
+  await block.locator(".keyword.token").hover();
+  await popover.waitFor({ state: "detached" });
+  await block.locator(".var.token").hover();
+  await popover.waitFor();
+  assert.equal(await popover.textContent(), "Nat");
+  await page.mouse.move(0, 0);
+  await popover.waitFor({ state: "detached" });
+
+  // Inline code and exports hover the same way.
+  await app.locator("p .const.token").hover();
+  await popover.waitFor();
+  assert.equal(await popover.locator("code").textContent(), "Nat → Nat → Nat");
+  // An export repeats `Nat.add` through one token key: each occurrence
+  // anchors its own hover, and only it is highlighted, once the hover shows.
+  const occurrences = app.locator(".exported .const.token");
+  assert.equal(await occurrences.count(), 2);
+  for (const which of [0, 1, 0]) {
+    await occurrences.nth(which).hover();
+    await popover.waitFor();
+    assert.equal(await popover.count(), 1, "one hover at a time");
+    assert.equal(await popover.locator("[data-host-hover] code").textContent(), "Nat → Nat → Nat",
+      "a host hover that uses hooks renders");
+    await shown();
+    const placed = await page.evaluate(which => {
+      const tokens = [...document.querySelectorAll("#app .exported .const.token")];
+      const hover = document.querySelector("[data-verso-hover-popover]").getBoundingClientRect();
+      const lit = tokens.map(token => getComputedStyle(token).backgroundColor !== "rgba(0, 0, 0, 0)");
+      return { left: hover.left, token: tokens[which].getBoundingClientRect().left, lit };
+    }, which);
+    assert.ok(Math.abs(placed.left - placed.token) <= 1, `${name}: occurrence ${which} anchors its hover (${placed.left} vs ${placed.token})`);
+    assert.deepEqual(placed.lit, [which === 0, which === 1], `${name}: only the hovered occurrence is highlighted`);
+  }
+
+  // Another root on the page, with the same markup: a hover in one root
+  // highlights nothing in the other.
+  await page.evaluate(() => window.castHovers.render("second"));
+  const second = page.locator("#second .exported .const.token");
+  await second.first().waitFor();
+  await occurrences.first().hover();
+  await shown();
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#second .hl.lean [data-verso-token-index]")]
+    .filter(token => getComputedStyle(token).backgroundColor !== "rgba(0, 0, 0, 0)").length), 0,
+    `${name}: a hover highlights only in its own root`);
+  await second.first().hover();
+  await shown();
+  assert.equal(await page.locator("#second [data-verso-hover-popover]").count(), 1);
+  assert.equal(await app.locator("[data-verso-hover-popover]").count(), 0);
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => window.castHovers.unmount("second"));
+
+  // A token at the bottom of the viewport opens its hover above it.
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    const token = document.querySelector("#app .exported .const.token");
+    document.getElementById("app").style.marginTop =
+      `${window.innerHeight - token.getBoundingClientRect().bottom - 2}px`;
+  });
+  // Point at it directly: a locator's hover would scroll it to the middle.
+  const at = await occurrences.first().evaluate(token => {
+    const box = token.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  });
+  await page.mouse.move(at.x, at.y);
+  await shown();
+  const bottom = await page.evaluate(() => ({
+    popover: document.querySelector("[data-verso-hover-popover]").getBoundingClientRect().toJSON(),
+    token: document.querySelector("#app .exported .const.token").getBoundingClientRect().toJSON(),
+    height: window.innerHeight }));
+  assert.ok(bottom.popover.top >= 0 && bottom.popover.bottom <= bottom.height,
+    `${name}: the hover stays in the viewport (${bottom.popover.top}–${bottom.popover.bottom} of ${bottom.height})`);
+  assert.ok(bottom.popover.bottom <= bottom.token.top + 1, `${name}: it opens above its token (${JSON.stringify(bottom)})`);
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => { document.getElementById("app").style.marginTop = ""; });
+
+  assert.equal(await occurrences.first().getAttribute("data-verso-token-action"), "true");
+  assert.equal(await occurrences.first().evaluate(n => getComputedStyle(n).cursor), "pointer",
+    "a token with an action shows a pointer");
+  assert.equal(await app.locator(".exported .keyword.token").getAttribute("data-verso-token-action"), null);
+
+  // A click reaches activate?, once; a double click, which selects, acts once.
+  await occurrences.first().click();
+  assert.equal(await page.locator("body").getAttribute("data-inspected"), "Nat.add");
+  assert.equal(await page.locator("body").getAttribute("data-actions"), "1");
+  await occurrences.first().dblclick();
+  assert.equal(await page.locator("body").getAttribute("data-actions"), "2",
+    `${name}: a double click acts once`);
+
+  // Unmounted highlighters are released: mount, hover and unmount several
+  // roots, then collect. A runtime may keep the last root's nodes alive.
+  const cdp = await page.context().newCDPSession(page);
+  for (let i = 0; i < 4; i++) {
+    const id = `cycle-${i}`;
+    await page.evaluate(id => window.castHovers.render(id), id);
+    await page.locator(`#${id} .exported .const.token`).first().hover();
+    await page.locator(`#${id} [data-verso-hover-popover]`).waitFor();
+    await page.mouse.move(0, 0);
+    await page.evaluate(id => window.castHovers.unmount(id), id);
+  }
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
+  for (let i = 0; i < 3; i++) await cdp.send("HeapProfiler.collectGarbage");
+  const retained = await page.evaluate(() => window.castHovers.retained());
+  assert.ok(retained <= 3, `${name}: unmounted highlighters are collected (${retained} of 12 code elements retained)`);
+
+  assert.deepEqual(errors, [], `${name}: no errors`);
+  await page.close();
+  console.log(`Snippet hovers on ${name}: delayed popover at its token, unclipped, in the viewport, edited tokens, pointer travel, inline, repeated export tokens, separate roots, host hooks, single activation and release PASS`);
 }

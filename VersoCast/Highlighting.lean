@@ -5,6 +5,7 @@ public import Vir.React
 public import Vir.ProofWidgets.Jsx
 public import SubVerso.Highlighting
 public import SubVerso.Highlighting.Export
+public import VersoCast.Renderer.Style.Sheet
 
 /-! Highlighted Lean as React nodes, with Verso's own markup: each token is a
 `<span class="{Token.Kind.cssClass} token" data-verso-token="true">`, with
@@ -17,49 +18,68 @@ namespace VersoCast.Highlighting
 open Lean.Vir Lean.Vir.React SubVerso.Highlighting
 open scoped Lean.Vir.Js Lean.Vir.ProofWidgets.Jsx
 
-/-- One token, as Verso's HTML draws it. -/
-private def renderToken (key : String) (token : Token) : ReactM Node := do
+/-- How a `Highlighter` marks a token: its index among the code element's
+token occurrences, and whether a click on it has an action. -/
+private structure Mark where
+  index : Nat
+  actionable : Bool
+
+/-- One token, as Verso's HTML draws it, with a `Highlighter`'s mark. -/
+private def renderToken (key : String) (token : Token) (mark? : Option Mark := none) :
+    ReactM Node := do
   let props ← js%{ "key" := (← JsValue.ofString key),
     "className" := (← JsValue.ofString (token.kind.cssClass ++ " token")),
     "data-verso-token" := (← js#"true") }
   let binding := token.kind.binding
   unless binding.isEmpty do Js.Object.set props (← js#"data-binding") (← JsValue.ofString binding)
+  if let some mark := mark? then
+    Js.Object.set props (← js#"data-verso-token-index") (← JsValue.ofString (toString mark.index))
+    if mark.actionable then Js.Object.set props (← js#"data-verso-token-action") (← js#"true")
   jsx%{<span @props={props}>{ProofWidgets.Html.text token.content}</span>}
 
-/-- Render the typed highlighting tree, preserving source whitespace and escaping. -/
-private partial def renderAt (key : String) : Highlighted → ReactM Node
-  | .token token => renderToken key token
+/-- A token, marked when `actionable?` is given: it joins the state's
+occurrence table and is marked with its index there. -/
+private def renderLeaf (actionable? : Option (Token → Bool)) (key : String) (token : Token) :
+    StateT (Array Token) ReactM Node := do
+  let some actionable := actionable? | renderToken key token
+  let index := (← get).size
+  modify (·.push token)
+  renderToken key token (some { index, actionable := actionable token })
+
+/-- Render the typed highlighting tree, preserving source whitespace and
+escaping. -/
+private partial def renderAt (actionable? : Option (Token → Bool)) (key : String) :
+    Highlighted → StateT (Array Token) ReactM Node
+  | .token token => renderLeaf actionable? key token
   | .text text | .unparsed text => do Node.text (← JsValue.ofString text)
   | .seq values => do
-    let values ← values.mapIdxM fun index => renderAt (toString index)
+    let values ← values.mapIdxM fun index => renderAt actionable? (toString index)
     let props ← js%{ "key" := (← JsValue.ofString key) }
     Node.fragment props (← Js.Array.ofArray values)
-  | .span _ content | .tactics _ _ _ content => renderAt key content
+  | .span _ content | .tactics _ _ _ content => renderAt actionable? key content
   | .point .. => do Node.text (← js#"")
 
 /-- The caller may provide a sibling-local root key when composing highlighting
 leaves into another typed renderer. Descendant token keys stay local. -/
 def render (value : Highlighted) (key : String := "root") : ReactM Node :=
-  renderAt key value
+  (·.1) <$> (renderAt none key value).run #[]
 
-/-- Render SubVerso's deduplicated export (`SubVerso.Highlighting.Export`, with
-its tables as arrays indexed by key) from the code node `root`, without first
-rebuilding the `Highlighted` tree: shared subtrees are drawn where they occur,
-and messages and goals are not decoded. `none` if a key is missing or the code
-nodes form a cycle. -/
-def renderExport (tokens : Array Token) (code : Array Export.Highlighted) (root : Nat)
-    (key : String := "root") : ReactM (Option Node) :=
+/-- Draw an export from `root`, collecting marked token occurrences as
+`renderAt` does: a token key shared by several occurrences gets one index each. -/
+private def renderExportAt (actionable? : Option (Token → Bool)) (tokens : Array Token)
+    (code : Array Export.Highlighted) (root : Nat) (key : String) :
+    StateT (Array Token) ReactM (Option Node) :=
   -- A path in an acyclic table visits each code node at most once.
   go (code.size + 1) key root
 where
-  go : Nat → String → Nat → ReactM (Option Node)
+  go : Nat → String → Nat → StateT (Array Token) ReactM (Option Node)
   | 0, _, _ => pure none
   | fuel + 1, key, index => do
     let some node := code[index]? | return none
     match node with
-    | .token token =>
-      let some token := tokens[token]? | return none
-      return some (← renderToken key token)
+    | .token tokenKey =>
+      let some token := tokens[tokenKey]? | return none
+      return some (← renderLeaf actionable? key token)
     | .text text | .unparsed text => return some (← Node.text (← JsValue.ofString text))
     | .seq children =>
       let mut nodes := #[]
@@ -69,6 +89,229 @@ where
       return some (← Node.fragment (← js%{ "key" := (← JsValue.ofString key) }) (← Js.Array.ofArray nodes))
     | .span _ content | .tactics _ _ _ content => go fuel key content
     | .point .. => return some (← Node.text (← js#""))
+
+/-- Render SubVerso's deduplicated export (`SubVerso.Highlighting.Export`, with
+its tables as arrays indexed by key) from the code node `root`, without first
+rebuilding the `Highlighted` tree: shared subtrees are drawn where they occur,
+and messages and goals are not decoded. `none` if a key is missing or the code
+nodes form a cycle. -/
+def renderExport (tokens : Array Token) (code : Array Export.Highlighted) (root : Nat)
+    (key : String := "root") : ReactM (Option Node) :=
+  (·.1) <$> (renderExportAt none tokens code root key).run #[]
+
+/-! ## Hovers -/
+
+/-- A docstring as written: its Markdown source, line breaks kept. -/
+def plainDocs (markdown : String) : ReactM Node := do
+  Node.text (← JsValue.ofString markdown)
+
+private def codeText (key text : String) : ReactM Node :=
+  jsx%{<code key={← JsValue.ofString key}>{ProofWidgets.Html.text text}</code>}
+
+/-- A literal and its type, as Verso shows a string's or character's hover. -/
+private def literalType (literalClass literal type : String) : ReactM Node := do
+  jsx%{<code key="type"><span className={← JsValue.ofString literalClass}>
+    {ProofWidgets.Html.text literal}</span>{ProofWidgets.Html.text s!" : {type}"}</code>}
+
+/-- Verso's hover for a token kind: a constant's signature and docstring, a
+variable's or literal's type, a keyword's or option's documentation, and
+universe notes, in Verso's markup (`code`, then `span.sep` and
+`.docstring`). Beyond Verso's HTML, the other syntax atoms (operators,
+delimiters, brackets, separators) show their docstrings and holes their types.
+`none` for no hover. `docs` renders a docstring's Markdown into its
+`.docstring` span; the default shows the source text. -/
+def hoverContent (docs : String → ReactM Node := plainDocs) :
+    Token.Kind → ReactM (Option Node)
+  | .const _ signature doc _ _ | .anonCtor _ signature doc _ => withDocs signature doc
+  | .option name _ doc => withDocs name.toString doc
+  | .keyword _ _ (some doc) | .delim _ _ (some doc) | .operator _ _ (some doc)
+  | .bracket _ _ (some doc) | .separator _ _ (some doc) | .sort (some doc) => docstring doc
+  | .var _ type _ | .wildcard type _ | .withType type | .num (some type) _ => some <$> codeText "type" type
+  | .str (some value) _ => some <$> literalType "literal string" value.quote "String"
+  | .char c => some <$> literalType "literal char" s!"{repr c}" "Char"
+  | .levelConst i => docstring s!"The universe level {i}"
+  | .levelVar x => docstring s!"The universe parameter {x}"
+  | .levelOp "max" => docstring "The maximum of two universes."
+  | .levelOp "imax" =>
+    docstring "The impredicative maximum of two universes:\n\n * `imax u 0 = 0`\n * `imax u (v+1) = max u (v+1)`"
+  | _ => pure none
+where
+  docstringNode (doc : String) : ReactM Node := do
+    jsx%{<span key="docs" className="docstring">{docs doc}</span>}
+  docstring (doc : String) : ReactM (Option Node) := some <$> docstringNode doc
+  withDocs (code : String) (doc : Option String) : ReactM (Option Node) := do
+    let code ← codeText "signature" code
+    let some doc := doc | return some code
+    let separator ← jsx%{<span key="sep" className="sep"></span>}
+    return some (← Node.fragment (← Js.Object.empty)
+      (← Js.Array.ofArray #[code, separator, ← docstringNode doc]))
+
+/-- What a `Highlighter` does with tokens. -/
+structure TokenHooks where
+  /-- A token's hover, or `none` for no hover. It renders in its own
+  component, so it may use React hooks, and inside the code element, so it
+  should be phrasing content (spans styled as blocks). Default: Verso's own,
+  `hoverContent`; use `hoverContent (docs := ...)` to render docstrings'
+  Markdown. -/
+  hover : Token → ReactM (Option Node) := fun token => hoverContent plainDocs token.kind
+  /-- An action for a click on a token, such as opening its declaration, or
+  `none` to leave the click alone. Tokens with an action are marked
+  `data-verso-token-action` and show a pointer. A double click, which selects
+  the token's text, does not act. -/
+  activate? : Token → Option (RuntimeM Unit) := fun _ => none
+
+/-- Highlighted code, with hovers unless made by `Highlighter.plain`. Create
+it once in a component factory, like `Renderer.Styles`, so its component keeps
+one identity across renders. -/
+structure Highlighter where
+  private ofParts ::
+  private parts : Option (TokenHooks × FunctionComponent (Props.WithData (Array Token)))
+
+/-- Highlighted code without hovers: `code` and `codeExport` wrap `render` and
+`renderExport` in `code.hl.lean`. -/
+def Highlighter.plain : Highlighter := .ofParts none
+
+/-- The open hover of the token at `index`, for the component in
+`Highlighter.create`, which keys it by its token so that a host's `hover`
+may use hooks: the hover itself, and a `style` element that highlights the
+token and makes it the hover's anchor. The rule is scoped to the style's parent,
+the code element, and anchor names do not leave it (`anchor-scope`), so one
+anchor name serves every code element on a page. Nothing when `hover` gives
+none. -/
+private def createPopover (hooks : TokenHooks) :
+    RuntimeM (FunctionComponent (Props.WithData (Nat × Token))) := do
+  -- Events inside the hover are not the code's: no new hover, no click action.
+  let stop ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) =>
+    Browser.DomM.toRuntime (ReactM.run (SyntheticEvent.stopPropagation event))
+  FunctionComponent.ofLean fun props => do
+    let (index, token) ← LeanRef.fromJSL (← Props.WithData.data props)
+    let some content ← hooks.hover token | return ← Node.text (← js#"")
+    let rule := s!"@scope \{ [data-verso-token-index=\"{index}\"] \{ anchor-name: --verso-hover; " ++
+      s!"padding-block: 0.25em; border-radius: 2px; background: {Renderer.Style.hoverHighlight}; " ++
+      s!"animation: vir-verso-hover-mark 0s {Renderer.Style.hoverDelay} both; } }"
+    let style ← jsx%{<style key="anchor">{ProofWidgets.Html.text rule}</style>}
+    let hover ← jsx%{<span key="hover" data-verso-hover-popover="true"
+      onMouseOver={stop} onClick={stop}>{pure content}</span>}
+    Node.fragment (← Js.Object.empty) (← Js.Array.ofArray #[style, hover])
+
+/-- How a highlighter's event handlers reach its state. They are Lean closures,
+and a closure that captured React's setter directly would keep the component,
+and the closures themselves, alive after unmounting on runtimes whose setter
+outlives the component (Preact). So the setter is held here, only while
+mounted: an unmount clears it after the current task, unless StrictMode's
+simulated unmount is followed by its remount. -/
+private structure Dispatch where
+  setter : RuntimeRef (Option (StateSetter Js.String))
+  mounted : RuntimeRef Bool
+
+/-- Highlighted code with hovers. Each code element is a component around its
+rendered tokens, which tracks the token under the pointer. Moving onto a token
+with a hover shows it; moving onto other code, or out of the element, hides it.
+The token tree arrives as children, so a hover changes only this element's own
+nodes. Anchor positioning, where the browser has it, puts the hover at its
+token. -/
+def Highlighter.create (hooks : TokenHooks := {}) : ReactM Highlighter := do
+  let indexKey ← js#"data-verso-token-index"
+  let detailKey ← js#"detail"
+  let empty ← js#""
+  let popover ← createPopover hooks
+  let component ← FunctionComponent.ofLean fun (props : Props.WithData (Array Token)) => do
+    let tokens : Array Token ← LeanRef.fromJSL (← Props.WithData.data props)
+    -- The open token as `index:hash`: after an edit, an index whose token
+    -- changed, even with the same text, no longer counts as open.
+    js#let (active, setActive) ← Hooks.useState (α := Js.String) empty
+    let slot ← Hooks.useRef (← Js.UndefinedOr.undefined (α := JSL Dispatch))
+    let dispatch ← match ← Js.UndefinedOr.toOption (← Ref.get slot) with
+      | some value => LeanRef.fromJSL value
+      | none => do
+        let dispatch : Dispatch := { setter := ← RuntimeRef.new none, mounted := ← RuntimeRef.new false }
+        Ref.set slot (Js.UndefinedOr.ofJs (← LeanRef.toJSL dispatch))
+        pure dispatch
+    dispatch.setter.set (some setActive)
+    let lifetime ← Js.Function.ofLean0 do
+      dispatch.mounted.set true
+      let cleanup ← Js.Function.ofLean0Void do
+        dispatch.mounted.set false
+        discard <| Browser.DomM.toRuntime <| Browser.Timer.setTimeout (delayMs := 0) do
+          unless ← dispatch.mounted.get do dispatch.setter.set none
+      pure (Js.UndefinedOr.ofJs cleanup)
+    Hooks.useEffect lifetime (Js.UndefinedOr.ofJs (← Js.Array.empty))
+    let setOpen (value : Js.String) : RuntimeM Unit := do
+      if let some setter ← dispatch.setter.get then
+        Js.Function.callVoid setter (SetStateAction.ofValue value)
+    let tokenAt (event : SyntheticEvent) : RuntimeM (Option Nat) := do
+      Browser.DomM.toRuntime do
+        let target ← ReactM.run (SyntheticEvent.target event)
+        let some element := Js.Nullable.toOption (← Browser.Element.fromAnyNullable (Js.erase target))
+          | return none
+        let some index := Js.Nullable.toOption (← Browser.Element.getAttribute element indexKey)
+          | return none
+        return (← JsValue.toString index).toNat?
+    let over ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
+      let next ← match ← tokenAt event with
+        | some index => match tokens[index]? with
+          | some token => JsValue.ofString s!"{index}:{hash token}"
+          | none => pure empty
+        | none => pure empty
+      setOpen next
+    let leave ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) => setOpen empty
+    let click ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
+      -- The second click of a double click selects text: it is not an action.
+      if let some clicks ← Js.cast? (target := Js Float) (← Js.Object.get event detailKey) then
+        if (← JsValue.toFloat clicks) > 1 then return
+      let some index ← tokenAt event | return
+      let some token := tokens[index]? | return
+      if let some action := hooks.activate? token then action
+    let activeText ← JsValue.toString active
+    let open? := match activeText.splitOn ":" with
+      | [indexText, hashText] => indexText.toNat? >>= fun index => tokens[index]? >>= fun token =>
+        if toString (hash token) == hashText then some (index, token) else none
+      | _ => none
+    let hover ← match open? with
+      | none => Js.Nullable.null
+      | some (index, token) =>
+        let data ← Props.WithData.make (← LeanRef.toJSL (index, token))
+        Js.Object.set (Props.WithData.asProps data) (← js#"key") active
+        pure (Js.Nullable.ofJs (← Node.functionComponent popover data (← Js.Array.empty)))
+    jsx%{<code className="hl lean" data-verso-hovers="true"
+      onMouseOver={over} onMouseLeave={leave} onClick={click}>
+      {Props.WithData.children props}{pure hover}</code>}
+  return .ofParts (some (hooks, component))
+
+private def Highlighter.wrap (component : FunctionComponent (Props.WithData (Array Token)))
+    (key : Option String) (tokens : Array Token) (node : Node) : ReactM Node := do
+  let props ← Props.WithData.make (← LeanRef.toJSL tokens)
+  if let some key := key then
+    Js.Object.set (Props.WithData.asProps props) (← js#"key") (← JsValue.ofString key)
+  Node.functionComponent component props (← Js.Array.ofArray #[node])
+
+private def plainCode (key : Option String) (node : Node) : ReactM Node := do
+  let props ← js%{ "className" := (← js#"hl lean") }
+  if let some key := key then Js.Object.set props (← js#"key") (← JsValue.ofString key)
+  jsx%{<code @props={props}>{pure node}</code>}
+
+/-- `value` as `<code class="hl lean">`, with hovers; wrap it in `pre` for a
+block. `key` keys the element among its siblings. -/
+def Highlighter.code (highlighter : Highlighter) (value : Highlighted)
+    (key : Option String := none) : ReactM Node := do
+  match highlighter.parts with
+  | none => plainCode key (← render value)
+  | some (hooks, component) =>
+    let (node, tokens) ← (renderAt (some fun token => (hooks.activate? token).isSome) "root" value).run #[]
+    Highlighter.wrap component key tokens node
+
+/-- `renderExport` as `<code class="hl lean">`, with hovers. -/
+def Highlighter.codeExport (highlighter : Highlighter) (tokens : Array Token)
+    (code : Array Export.Highlighted) (root : Nat) (key : Option String := none) :
+    ReactM (Option Node) := do
+  match highlighter.parts with
+  | none =>
+    let some node ← renderExport tokens code root | return none
+    return some (← plainCode key node)
+  | some (hooks, component) =>
+    let (some node, occurrences) ← (renderExportAt (some fun token => (hooks.activate? token).isSome)
+        tokens code root "root").run #[] | return none
+    return some (← Highlighter.wrap component key occurrences node)
 
 /-- Mark fresh props as a compiler message of this severity: the sheet frames
 it with the severity's colour and keeps its line breaks. -/

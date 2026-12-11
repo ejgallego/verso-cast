@@ -49,6 +49,7 @@ These are the hooks for host CSS:
 | `code.hl.lean` | highlighted Lean |
 | `.hl.lean .token` | a token; SubVerso's `Token.Kind.cssClass` words name its kind |
 | `[data-verso-message-severity]` | a compiler message: `error`, `warning` or `info` |
+| `[data-verso-hover-popover]` | an open token hover, see [Token hovers](#token-hovers) |
 | `.vir-verso-block-focused`, `.vir-verso-block-changed` | focus and change markers |
 
 Tokens use the markup Verso's own HTML emits (`<span class="keyword token">`,
@@ -187,8 +188,10 @@ Valid `index` and `see` annotations do not display their indexing metadata;
 any supplied children remain visible. No index or target anchors are generated,
 and malformed annotation data keeps the visible fallback.
 
-Tokens and messages use the shared stylesheet. Hovers, such as a
-constant's signature and docstring, are not rendered yet.
+Tokens and messages use the shared stylesheet. Tokens show Verso's hovers.
+`Manual.createRenderers styles (some highlighter)` uses your highlighter, to
+change them, act on clicks, or share it with your own code; `some .plain`
+draws static code; see [Token hovers](#token-hovers).
 `Manual.renderers` is a smaller record that supplies extension names only,
 useful when building your own adapter. The core `VersoCast` import does not
 import Manual.
@@ -318,6 +321,102 @@ message, and `Highlighting.markSeverity` marks your own element as one.
 `Export` tables, given as arrays indexed by key, without rebuilding the
 `Highlighted` tree. It returns `none` for a missing key or a cyclic table.
 
+### Token hovers
+
+A `Highlighting.Highlighter` draws highlighted code whose tokens show hovers.
+Create it once in the component factory with `Highlighter.create hooks`, then
+call `highlighter.code value key?` or
+`highlighter.codeExport tokens code root key?`. Both return a `code.hl.lean`
+element; wrap it in a `pre` for a block. `Highlighter.plain` draws the same
+code without hovers. The Manual and Blog adapters create one with the default
+hooks; pass yours as `some highlighter`, which also lets your own code share
+it, or `some .plain` for static code. To try hovers in VS Code, open the
+[hover tour](DEVELOPMENT.md#lean-reference-manual-validation) in the reference
+manual copy.
+
+```lean
+let highlighter ← Highlighting.Highlighter.create {
+  hover := fun token => Highlighting.hoverContent renderMarkdown token.kind
+  activate? := fun token => match token.kind with
+    | .const name .. => some (openDeclaration name)
+    | _ => none }
+```
+
+- **What a hover shows.** `TokenHooks.hover` maps a token to its content.
+  - The default, `Highlighting.hoverContent`, matches Verso's pages and
+    markup: a constant's signature, then `span.sep` and its `.docstring`; a
+    variable's or literal's type; a keyword's or option's docstring; and
+    universe notes.
+  - It also shows the docstrings of operators, delimiters, brackets and
+    separators, and the types of holes.
+  - Docstrings are Markdown. By default they show as written; pass a renderer
+    as `hoverContent`'s `docs`.
+- **Where it renders.**
+  - A hover renders in its own component, so it may use React hooks.
+  - It renders inside the code element, which may sit in a paragraph, so it
+    should be phrasing content: spans styled as blocks. Block elements such as
+    rendered Markdown's `p` work in the browser, but React's development build
+    logs a nesting warning for inline code. Rendering hovers elsewhere needs a
+    portal, which VIR does not bind yet.
+  - An open hover, and a `style` element that marks its token, are part of
+    the code element's `textContent`, for example for a copy button; use
+    `innerText` for the code's visible text.
+  - `hover` runs when the pointer reaches the token, before the delay, so it
+    should be cheap; start slow work in an effect.
+- **Clicks.** `TokenHooks.activate?` returns an action for a token, for example
+  to open its declaration, or `none`. Tokens with an action are marked
+  `data-verso-token-action` and show a pointer. A double click, which selects
+  the token's text, acts once.
+- **Pointer behaviour.**
+  - A hover opens once the pointer rests on its token for
+    `--verso-hover-delay` (300ms), and its token is highlighted then.
+  - Moving onto other code, or out of the code element, closes it.
+  - The pointer can move into the hover, for example to select text or press a
+    link. Mouse-over and click events inside a hover stop there, so handlers
+    above the code element, including document listeners, do not see them.
+  - When the code changes under an open hover, the hover closes unless the
+    same token, kind and target included, is still at its place.
+- **Placement.**
+  - Where the browser supports CSS anchor positioning, the hover is fixed to
+    the viewport, hangs below its token and flips to stay on screen. An
+    ancestor with a `transform` or `filter` becomes its containing block
+    instead, and it flips within that.
+  - Elsewhere it sits below the code, at the start of the line, so reaching it
+    can cross other tokens.
+  - A scrolling `pre` does not clip it, as long as the `pre` itself is not
+    positioned. A host rule such as `pre { position: relative }` turns
+    clipping back on.
+  - Each code element scopes its anchor and highlight (`anchor-scope`,
+    `@scope`), so pages may hold any number of code elements and React roots.
+- **Markup.**
+  - Code elements with hovers carry `data-verso-hovers`, and tokens
+    `data-verso-token-index`, their index among the code element's token
+    occurrences. The pointer's token is found from the event target itself, so
+    tokens hold text only.
+  - Verso's own `data-verso-hover` is not used, so Verso themes keyed on it
+    do not apply to Cast's tokens.
+  - The open hover is `[data-verso-hover-popover]`.
+- **Cost.**
+  - A token's hover is built only when the pointer reaches it.
+  - Moving between tokens re-renders only the code element's own nodes, not
+    its tokens.
+  - Server rendering emits no open hover.
+  - An unmounted highlighter holds nothing alive. `test:snippet` checks this,
+    and the rest of its hover behaviour, on React 19, React 18 and
+    `preact/compat`.
+- **Theming.** Set `--verso-hover-bg`, `--verso-hover-text`,
+  `--verso-hover-border` and `--verso-token-hover` on any ancestor. In VS Code
+  they fall back to the editor's hover-widget colours.
+- **Not yet covered.**
+  - Keyboard and touch: tokens are not focusable, as on Verso's pages, so
+    `activate?` actions and hovers need a pointer, and the hover has no
+    tooltip role. There is no Escape to dismiss a hover, and a touch opens one
+    that stays until another touch. Offer another way to reach what an action
+    opens.
+  - Verso's rich signature formats (`signatureFormat`): signatures show as
+    plain text.
+  - Goals and messages attached to tactic spans.
+
 ## Blog pages and posts
 
 Import `VersoCast.Blog` and create `Blog.createRenderers genre styles` in the
@@ -332,7 +431,9 @@ or an out-of-range level keeps the visible fallback and its children.
 
 The client supplies publication metadata, heading IDs, authors/dates and themes.
 References, registered site components and arbitrary HTML blobs/wrappers/details
-retain named fallbacks. Hover data is not interactive. The
+retain named fallbacks. Highlighted Lean shows Verso's hovers, and
+`Blog.createRenderers genre styles highlighter` takes a
+[highlighter](#token-hovers) as Manual does. The
 [Post fixture](../tests/VersoCastTests/Blog.lean) shows the metadata hook and
 distinct DOM ID prefixes for multiple document instances.
 
