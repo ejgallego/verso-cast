@@ -453,13 +453,16 @@ const { Boundary, useBoundarySignal } = createBoundary(React, { onError });
 const registry = { "run-placement": RunPlacement, "blueprint-graph": Graph };
 ```
 
-In Lean, pass both to the renderer, and map extensions to mounts:
+In Lean, create the host components once, in the component factory, and map
+extensions to mounts:
 
 ```lean
 let found ← names.filterMapM fun name => do
   return (← Renderer.hostComponent? registry (← JsValue.ofString name)).map (name, ·)
+let host ← Renderer.HostComponents.create boundary fun name =>
+  (found.find? (·.1 == name)).map (·.2)
 let renderers : Renderers g := {
-  host? := some { boundary, components := fun name => (found.find? (·.1 == name)).map (·.2) }
+  host? := some host
   hostBlock? := fun
     | .graph nodes => some { name := "blueprint-graph",
         props := #[("nodes", .arr (nodes.map .str))],
@@ -467,42 +470,69 @@ let renderers : Renderers g := {
     | _ => none }
 ```
 
-- **Lookup.** `Renderer.hostComponent? props name` returns a function-valued
-  prop, checked with `typeof`, or `none`. Memoized or forward-ref components
-  are objects: wrap them in a function component. A name the registry lacks
-  leaves the extension to `renderBlock?` / `renderInline?` and then to the
-  visible fallback.
+- **Lookup.** `Renderer.hostComponent? registry name` returns an own property
+  of the registry that is a component: a function, or one of React's component
+  objects (`memo`, `forwardRef`, `lazy`). Anything else, including inherited
+  properties such as `toString`, is `none`. A name the host lacks leaves the
+  extension to `renderBlock?` / `renderInline?` and then to the visible
+  fallback.
 - **Props.** A mount's props are JSON, so no Lean closure or runtime handle
   reaches the component, and server and client renders receive the same
-  values. Cast adds `attributes`: fresh props for the component's root, with
-  the block's source address, focus and change markers (`data-verso-block`,
-  `data-verso-focus`, ...). Spread them to keep navigation and highlights.
-  Inline mounts get empty `attributes` and must render phrasing content.
+  values. The boundary parses them once per text, so arrays and objects keep
+  their identity across renders that do not change them, such as cursor moves:
+  effects that list them do not re-run, and `memo` works. Cast adds
+  `attributes`: fresh props for the component's root, with the block's source
+  address, focus and change markers (`data-verso-block`, `data-verso-focus`,
+  ...). Spread them to keep navigation and highlights. `key`, `ref`,
+  `children` and `__proto__` are dropped. Inline mounts get empty
+  `attributes` and must render phrasing content.
+- **Children.** With `children := true`, the extension's rendered children
+  reach the component as `children`, for a component that wraps Verso content.
 - **Errors.** A component that throws while rendering or in a lifecycle method
-  shows the fallback in its place: by default an inline `[role="alert"]`
-  (`[data-verso-kind="host-error"]` in Cast's stylesheet) with a Retry button.
-  `createBoundary(React, { fallback })` replaces it; `fallback` receives
-  `{ error, name, inline, retry }` and must stay phrasing content when
-  `inline`. `onError(error, { name, resetKey, componentStack })` reports it.
-  Errors in event handlers and in asynchronous work are not render errors:
-  handle them in the component.
-- **Resets.** The boundary resets, clearing an error, when the block's identity
-  or the mount's props change. Moving the cursor, or changing another block,
-  does not reset it.
-- **Signal.** `useBoundarySignal()` returns an `AbortSignal` that aborts when
-  the boundary unmounts, when its component fails, and when it resets. A reset
-  gives a new signal: list it in the effect that starts the work, which then
-  re-runs. `null` outside a boundary.
-- **Server rendering.** On the server, and in the first render of a hydrated
-  root, the boundary renders the mount's `staticFallback?`, or nothing, so
-  client-only components never run there and hydration matches. Client roots
-  render the component directly.
+  shows the fallback in its place: by default an `[role="alert"]`
+  (`[data-verso-kind="host-error"]` in Cast's stylesheet), a `span` inline,
+  with the block's attributes and a Retry button. `createBoundary(React,
+  { fallback })` replaces it; `fallback` receives `{ error, name, inline,
+  retry, attributes }` and must stay phrasing content when `inline`.
+  `onError(error, { name, resetKey, componentStack })` reports it; an
+  exception in `onError` is logged, not raised. Errors in event handlers and
+  in asynchronous work are not render errors: handle them in the component.
+- **Resets.** The boundary resets, clearing an error, when the block's
+  identity, the component's name, or its props change; set `resetKey?` to
+  choose what resets it instead of the props. Moving the cursor, or changing
+  another block, does not reset it. A reset keeps the component mounted, with
+  its state.
+- **Signal.** `useBoundarySignal()` returns an `AbortSignal` that aborts,
+  synchronously at commit, when the boundary unmounts, when its component
+  fails, and when it resets. A reset gives a new signal: list it in the effect
+  that starts the work, which then re-runs. Under StrictMode an effect may
+  first see an aborted signal, replaced at once: check `signal.aborted` before
+  starting. `null` outside a boundary.
+- **Server rendering.** On the server the boundary renders the mount's
+  `staticFallback?`, built only then, with the block's attributes, or nothing,
+  so client-only components never run there. A host that hydrates
+  server-rendered markup creates the boundary with `{ hydrate: true }`: its
+  first render repeats the server's, and the component renders right after.
+  Other client roots render the component directly.
 - **Render time.** `HostComponents.mount` mounts by hand, for instance from a
   `renderBlock?` callback or a hover hook.
 
 Loading a component's code (dynamic `import`, asset URLs, CSP) and the services
 a component needs stay with the host: register the loaded component, and close
-over services when creating it.
+over services when creating it, or provide them through the host's own React
+context around the rendered document. Per-page values, such as a Verso Run
+page and whether it matches the editor, belong in that context, not in a
+mount's props: props reset the boundary, and the page changes with every edit.
+
+```js
+const RunPageContext = React.createContext(null);
+root.render(<RunPageContext value={{ page, matchesSelection }}>{document}</RunPageContext>);
+function RunPlacement({ description, attributes }) {
+  const { page } = React.useContext(RunPageContext);
+  const signal = useBoundarySignal();
+  // ...
+}
+```
 
 ## Identities and retained state
 

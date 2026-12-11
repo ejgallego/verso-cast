@@ -43,6 +43,7 @@ jobs:
       - name: Install locked browser test dependencies
         run: |
           npm ci
+          npm run setup:host-runtimes
           npx playwright install --with-deps chromium
       - name: Check packaged JavaScript helper
         run: npm run test:js-package
