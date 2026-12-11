@@ -25,14 +25,17 @@ def renderers : Renderer.Renderers Verso.Genre.Manual where
 
 /-- Readable source and compiler output for Verso's built-in Lean blocks.
 Create once in the component factory. This presentation preserves text,
-severity, token colouring and trace expansion. Tokens show Verso's hovers;
-`hooks` changes them or acts on clicks, and `none` draws static code. Invalid
-extension data delegates to the normal visible fallback. -/
-def createRenderers (styles : Renderer.Styles) (hooks : Option Highlighting.Hooks := some {}) :
+severity, token colouring and trace expansion. Tokens show Verso's hovers,
+from `Highlighter.create {}` unless `highlighter` is given: pass one to change
+them or act on clicks, and to share it with your own `Highlighter.codeExport`;
+`some .plain` draws static code. Invalid extension data delegates to the normal
+visible fallback. -/
+def createRenderers (styles : Renderer.Styles)
+    (highlighter : Option Highlighting.Highlighter := none) :
     ReactM (Renderer.Renderers Verso.Genre.Manual) := do
-  let highlighter ← match hooks with
-    | some hooks => Highlighting.Highlighter.create hooks
-    | none => pure .plain
+  let highlighter ← match highlighter with
+    | some highlighter => pure highlighter
+    | none => Highlighting.Highlighter.create
   let tableStyles ← Renderer.Table.Styles.create
   let labelStyle ← js%{ "fontWeight" := (← js#"600"), "fontSize" := (← js#"0.8rem") }
   return { renderers with

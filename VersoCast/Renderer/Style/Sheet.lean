@@ -148,7 +148,8 @@ def rules : List String := [
     infoColor ++ "; padding-left: 10px; white-space: pre-wrap; }",
   -- Token hovers (`Highlighting.Highlighter`). The popover sits in the code
   -- element, at the end of its text unless anchor positioning places it at
-  -- its token; it shows once the pointer has rested for `hoverDelay`.
+  -- its token; it, and its token's highlight, show once the pointer has
+  -- rested for `hoverDelay`.
   ":where([data-verso-hover-popover]) { position: absolute; z-index: 1000; display: block; box-sizing: border-box; " ++
     "width: max-content; max-width: min(36rem, calc(100vw - 16px)); max-height: min(20rem, 60vh); overflow: auto; " ++
     "margin: 0; padding: 6px 9px; border: " ++ border hoverBorder ++ "; border-radius: " ++ radius ++ "; background: " ++
@@ -160,10 +161,13 @@ def rules : List String := [
     monoFamily ++ "; font-size: 0.95em; white-space: pre-wrap; }",
   ":where([data-verso-hover-popover] > .docstring) { display: block; white-space: pre-wrap; }",
   "@keyframes vir-verso-hover-in { from { visibility: hidden; } }",
+  "@keyframes vir-verso-hover-mark { from { background: transparent; } }",
   -- Anchor names stay within their code element; clickable tokens point.
-  ":where(code.hl.lean[data-verso-code]) { anchor-scope: all; }",
+  ":where(code.hl.lean[data-verso-hovers]) { anchor-scope: all; }",
   ":where(.hl.lean [data-verso-token-action]) { cursor: pointer; }",
-  "@supports (anchor-name: --verso) { :where([data-verso-hover-popover]) { position-area: block-end span-inline-end; " ++
+  -- Fixed, so fallbacks flip against the viewport, not a scrolling ancestor.
+  "@supports (anchor-name: --verso) { :where([data-verso-hover-popover]) { position: fixed; " ++
+    "position-anchor: --verso-hover; position-area: block-end span-inline-end; " ++
     "position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; } }"
 ]
 
