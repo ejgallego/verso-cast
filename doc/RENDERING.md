@@ -359,8 +359,9 @@ let highlighter ← Highlighting.Highlighter.create {
     logs a nesting warning for inline code. Rendering hovers elsewhere needs a
     portal, which VIR does not bind yet.
   - An open hover, and a `style` element that marks its token, are part of
-    the code element's `textContent`, for example for a copy button; use
-    `innerText` for the code's visible text.
+    the code element's `textContent`. A visible hover also contributes to
+    `innerText`. Copy the original source or remove the popover and its
+    style from a clone before reading the clone's text.
   - `hover` runs when the pointer reaches the token, before the delay, so it
     should be cheap; start slow work in an effect.
 - **Clicks.** `TokenHooks.activate?` returns an action for a token, for example
@@ -372,7 +373,7 @@ let highlighter ← Highlighting.Highlighter.create {
     `--verso-hover-delay` (300ms), and its token is highlighted then.
   - Moving onto other code, or out of the code element, closes it.
   - The pointer can move into the hover, for example to select text or press a
-    link. Mouse-over and click events inside a hover stop there, so handlers
+    link. Mouse-over, click and double-click events inside a hover stop there, so handlers
     above the code element, including document listeners, do not see them.
   - When the code changes under an open hover, the hover closes unless the
     same token, kind and target included, is still at its place.
