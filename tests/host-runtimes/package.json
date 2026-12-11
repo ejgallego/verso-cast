@@ -1,0 +1,11 @@
+{
+  "name": "cast-host-runtimes",
+  "private": true,
+  "description": "Other React runtimes for the boundary parity test: React 18 (the VS Code Infoview) and preact/compat (static sites).",
+  "devDependencies": {
+    "preact": "10.27.2",
+    "preact-render-to-string": "6.6.3",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

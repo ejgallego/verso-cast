@@ -39,13 +39,13 @@ private def inlineName : Genre.Blog.InlineExt → String
 /-- A raw-document adapter shared by Page/Post through BlogGenre. Publication
 metadata is client-owned. References, registered site components and arbitrary
 HTML keep visible fallbacks; no site traversal or scripting is copied here.
-Highlighted Lean shows Verso's hovers; `hooks` changes them or acts on clicks,
-and `none` draws static code. -/
+Highlighted Lean shows Verso's hovers, from `Highlighter.create {}` unless
+`highlighter` is given; `some .plain` draws static code. -/
 def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles)
-    (hooks : Option Highlighting.Hooks := some {}) : ReactM (Renderer.Renderers g) := do
-  let highlighter ← match hooks with
-    | some hooks => Highlighting.Highlighter.create hooks
-    | none => pure .plain
+    (highlighter : Option Highlighting.Highlighter := none) : ReactM (Renderer.Renderers g) := do
+  let highlighter ← match highlighter with
+    | some highlighter => pure highlighter
+    | none => Highlighting.Highlighter.create
   let labelStyle ← js%{ "fontWeight" := (← js#"600"), "fontSize" := (← js#"0.8rem") }
   let lexed := fun (content : Genre.Blog.LexedText) => do
     content.content.mapIdxM fun index (category, text) => do

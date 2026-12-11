@@ -147,7 +147,7 @@ where
       (← Js.Array.ofArray #[code, separator, ← docstringNode doc]))
 
 /-- What a `Highlighter` does with tokens. -/
-structure Hooks where
+structure TokenHooks where
   /-- A token's hover, or `none` for no hover. It renders in its own
   component, so it may use React hooks, and inside the code element, so it
   should be phrasing content (spans styled as blocks). Default: Verso's own,
@@ -156,7 +156,8 @@ structure Hooks where
   hover : Token → ReactM (Option Node) := fun token => hoverContent plainDocs token.kind
   /-- An action for a click on a token, such as opening its declaration, or
   `none` to leave the click alone. Tokens with an action are marked
-  `data-verso-token-action` and show a pointer. -/
+  `data-verso-token-action` and show a pointer. A double click, which selects
+  the token's text, does not act. -/
   activate? : Token → Option (RuntimeM Unit) := fun _ => none
 
 /-- Highlighted code, with hovers unless made by `Highlighter.plain`. Create
@@ -164,34 +165,44 @@ it once in a component factory, like `Renderer.Styles`, so its component keeps
 one identity across renders. -/
 structure Highlighter where
   private ofParts ::
-  private parts : Option (Hooks × FunctionComponent (Props.WithData (Array Token)))
+  private parts : Option (TokenHooks × FunctionComponent (Props.WithData (Array Token)))
 
 /-- Highlighted code without hovers: `code` and `codeExport` wrap `render` and
 `renderExport` in `code.hl.lean`. -/
 def Highlighter.plain : Highlighter := .ofParts none
 
-/-- A CSS name from a `useId` result: its letters and digits. -/
-private def cssName (id : String) : String :=
-  "--verso-hover-" ++ String.ofList (id.toList.filter Char.isAlphanum)
-
 /-- The open hover of the token at `index`, for the component in
 `Highlighter.create`, which keys it by its token so that a host's `hover`
 may use hooks: the hover itself, and a `style` element that highlights the
-token and names it as the hover's anchor. Nothing when `hover` gives none. -/
-private def createPopover (hooks : Hooks) :
-    ReactM (FunctionComponent (Props.WithData (String × Nat × Token))) := do
+token and makes it the hover's anchor. The rule is scoped to the style's parent,
+the code element, and anchor names do not leave it (`anchor-scope`), so one
+anchor name serves every code element on a page. Nothing when `hover` gives
+none. -/
+private def createPopover (hooks : TokenHooks) :
+    RuntimeM (FunctionComponent (Props.WithData (Nat × Token))) := do
+  -- Events inside the hover are not the code's: no new hover, no click action.
+  let stop ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) =>
+    Browser.DomM.toRuntime (ReactM.run (SyntheticEvent.stopPropagation event))
   FunctionComponent.ofLean fun props => do
-    let (anchor, index, token) ← LeanRef.fromJSL (← Props.WithData.data props)
+    let (index, token) ← LeanRef.fromJSL (← Props.WithData.data props)
     let some content ← hooks.hover token | return ← Node.text (← js#"")
-    let stop ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) =>
-      Browser.DomM.toRuntime (ReactM.run (SyntheticEvent.stopPropagation event))
-    let rule := s!":where([data-verso-code=\"{anchor}\"] [data-verso-token-index=\"{index}\"]) \{ " ++
-      s!"anchor-name: {anchor}; padding-block: 0.25em; border-radius: 2px; background: {Renderer.Style.hoverHighlight}; }"
-    let position ← js%{ "positionAnchor" := (← JsValue.ofString anchor) }
+    let rule := s!"@scope \{ [data-verso-token-index=\"{index}\"] \{ anchor-name: --verso-hover; " ++
+      s!"padding-block: 0.25em; border-radius: 2px; background: {Renderer.Style.hoverHighlight}; " ++
+      s!"animation: vir-verso-hover-mark 0s {Renderer.Style.hoverDelay} both; } }"
     let style ← jsx%{<style key="anchor">{ProofWidgets.Html.text rule}</style>}
-    let hover ← jsx%{<span key="hover" data-verso-hover-popover="true" style={position}
+    let hover ← jsx%{<span key="hover" data-verso-hover-popover="true"
       onMouseOver={stop} onClick={stop}>{pure content}</span>}
     Node.fragment (← Js.Object.empty) (← Js.Array.ofArray #[style, hover])
+
+/-- How a highlighter's event handlers reach its state. They are Lean closures,
+and a closure that captured React's setter directly would keep the component,
+and the closures themselves, alive after unmounting on runtimes whose setter
+outlives the component (Preact). So the setter is held here, only while
+mounted: an unmount clears it after the current task, unless StrictMode's
+simulated unmount is followed by its remount. -/
+private structure Dispatch where
+  setter : RuntimeRef (Option (StateSetter Js.String))
+  mounted : RuntimeRef Bool
 
 /-- Highlighted code with hovers. Each code element is a component around its
 rendered tokens, which tracks the token under the pointer. Moving onto a token
@@ -199,16 +210,35 @@ with a hover shows it; moving onto other code, or out of the element, hides it.
 The token tree arrives as children, so a hover changes only this element's own
 nodes. Anchor positioning, where the browser has it, puts the hover at its
 token. -/
-def Highlighter.create (hooks : Hooks := {}) : ReactM Highlighter := do
+def Highlighter.create (hooks : TokenHooks := {}) : ReactM Highlighter := do
   let indexKey ← js#"data-verso-token-index"
+  let detailKey ← js#"detail"
   let empty ← js#""
   let popover ← createPopover hooks
   let component ← FunctionComponent.ofLean fun (props : Props.WithData (Array Token)) => do
     let tokens : Array Token ← LeanRef.fromJSL (← Props.WithData.data props)
-    -- The active occurrence as `index:content`: after an edit, an index whose
-    -- token changed no longer counts as active.
+    -- The open token as `index:hash`: after an edit, an index whose token
+    -- changed, even with the same text, no longer counts as open.
     js#let (active, setActive) ← Hooks.useState (α := Js.String) empty
-    let anchor := cssName (← JsValue.toString (← Hooks.useId))
+    let slot ← Hooks.useRef (← Js.UndefinedOr.undefined (α := JSL Dispatch))
+    let dispatch ← match ← Js.UndefinedOr.toOption (← Ref.get slot) with
+      | some value => LeanRef.fromJSL value
+      | none => do
+        let dispatch : Dispatch := { setter := ← RuntimeRef.new none, mounted := ← RuntimeRef.new false }
+        Ref.set slot (Js.UndefinedOr.ofJs (← LeanRef.toJSL dispatch))
+        pure dispatch
+    dispatch.setter.set (some setActive)
+    let lifetime ← Js.Function.ofLean0 do
+      dispatch.mounted.set true
+      let cleanup ← Js.Function.ofLean0Void do
+        dispatch.mounted.set false
+        discard <| Browser.DomM.toRuntime <| Browser.Timer.setTimeout (delayMs := 0) do
+          unless ← dispatch.mounted.get do dispatch.setter.set none
+      pure (Js.UndefinedOr.ofJs cleanup)
+    Hooks.useEffect lifetime (Js.UndefinedOr.ofJs (← Js.Array.empty))
+    let setOpen (value : Js.String) : RuntimeM Unit := do
+      if let some setter ← dispatch.setter.get then
+        Js.Function.callVoid setter (SetStateAction.ofValue value)
     let tokenAt (event : SyntheticEvent) : RuntimeM (Option Nat) := do
       Browser.DomM.toRuntime do
         let target ← ReactM.run (SyntheticEvent.target event)
@@ -220,28 +250,30 @@ def Highlighter.create (hooks : Hooks := {}) : ReactM Highlighter := do
     let over ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
       let next ← match ← tokenAt event with
         | some index => match tokens[index]? with
-          | some token => JsValue.ofString s!"{index}:{token.content}"
+          | some token => JsValue.ofString s!"{index}:{hash token}"
           | none => pure empty
         | none => pure empty
-      Js.Function.callVoid setActive (SetStateAction.ofValue next)
-    let leave ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) =>
-      Js.Function.callVoid setActive (SetStateAction.ofValue empty)
+      setOpen next
+    let leave ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) => setOpen empty
     let click ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
+      -- The second click of a double click selects text: it is not an action.
+      if let some clicks ← Js.cast? (target := Js Float) (← Js.Object.get event detailKey) then
+        if (← JsValue.toFloat clicks) > 1 then return
       let some index ← tokenAt event | return
       let some token := tokens[index]? | return
       if let some action := hooks.activate? token then action
     let activeText ← JsValue.toString active
     let open? := match activeText.splitOn ":" with
-      | indexText :: rest => indexText.toNat? >>= fun index => tokens[index]? >>= fun token =>
-        if token.content == ":".intercalate rest then some (index, token) else none
-      | [] => none
+      | [indexText, hashText] => indexText.toNat? >>= fun index => tokens[index]? >>= fun token =>
+        if toString (hash token) == hashText then some (index, token) else none
+      | _ => none
     let hover ← match open? with
       | none => Js.Nullable.null
       | some (index, token) =>
-        let data ← Props.WithData.make (← LeanRef.toJSL (anchor, index, token))
+        let data ← Props.WithData.make (← LeanRef.toJSL (index, token))
         Js.Object.set (Props.WithData.asProps data) (← js#"key") active
         pure (Js.Nullable.ofJs (← Node.functionComponent popover data (← Js.Array.empty)))
-    jsx%{<code className="hl lean" data-verso-code={← JsValue.ofString anchor}
+    jsx%{<code className="hl lean" data-verso-hovers="true"
       onMouseOver={over} onMouseLeave={leave} onClick={click}>
       {Props.WithData.children props}{pure hover}</code>}
   return .ofParts (some (hooks, component))
