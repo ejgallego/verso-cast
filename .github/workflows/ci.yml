@@ -29,14 +29,14 @@ jobs:
         with:
           auto-config: false
           build: true
-          build-args: VersoCast VersoCastTests cast-assets cast-standard-html cast-blog-html
+          build-args: VersoCastServer VersoCast VersoCastTests cast-assets cast-standard-html cast-blog-html
           test: true
           use-github-cache: false
           use-mathlib-cache: false
       - name: Check public consumer
         working-directory: tests/downstream
         run: |
-          lake build Consumer Consumer.GenreAdapters
+          lake build Consumer Consumer.GenreAdapters ConsumerServer
           lake exe consumer
       - name: Check clean Git package consumers
         run: node tests/git-consumer.mjs

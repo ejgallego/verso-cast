@@ -9,5 +9,9 @@ package cast_consumer
 lean_lib Consumer where
   requiresModuleSystem := true
 
+lean_lib ConsumerServer where
+  precompileModules := true
+  requiresModuleSystem := true
+
 lean_exe consumer where
   root := `Main
