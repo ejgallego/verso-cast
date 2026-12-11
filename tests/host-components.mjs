@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import * as React19 from "react";
@@ -66,6 +67,9 @@ for (const [name, alias] of Object.entries(builds)) {
 <div id="app"></div><script type="module" src="${name}.js"></script></html>`);
 }
 
+const fixture = resolve(directory, "document-18.html");
+execFileSync(process.execPath, ["tests/host-runtimes/host-ssr.mjs", fixture], { cwd: root, stdio: "inherit" });
+const document18 = await readFile(fixture, "utf8");
 const { server, url } = await serveDemo(directory);
 let browser;
 try {
@@ -82,13 +86,13 @@ async function check(name) {
   const errors = [];
   // React 18's development build also re-dispatches errors a boundary
   // caught as global error events; the assertions below show containment.
-  const expected = /unknown node bad|component failed|reporter failed/;
+  const expected = /unknown node bad|component failed|reporter failed|graph loader failed/;
   page.on("pageerror", error => {
     if (!(name === "react18" && expected.test(error.message))) errors.push(error.message);
   });
   // React reports caught errors on the console, and the boundary a failing reporter.
   page.on("console", message => {
-    if (message.type() === "error" && !/unknown node bad|component failed|reporter failed|BlueprintGraph|Fails|error boundary/i
+    if (message.type() === "error" && !/unknown node bad|component failed|reporter failed|graph loader failed|BlueprintGraph|Fails|Lazy|error boundary/i
       .test(message.text())) errors.push(message.text());
   });
   await page.goto(new URL(`${name}.html`, url).href);
@@ -174,11 +178,36 @@ async function check(name) {
   assert.equal(await page.locator("#reporter p").textContent(), "kept fails failed to render. Retry",
     `${label}: a throwing onError still leaves the fallback in place`);
 
-  const recoverable = await page.evaluate(html => window.castHost.hydrate(html), hydration[name]);
+  await page.evaluate(html => window.castHost.hydrate(html), hydration[name]);
   await page.locator("#hydrated b[data-client]").waitFor();
   assert.equal(await page.locator("#hydrated").innerHTML(), '<b data-verso-block="b1" data-client="">live</b>',
     `${label}: hydration starts from the server's fallback, then the component replaces it`);
-  assert.deepEqual(recoverable, [], `${label}: no hydration mismatch`);
+  for (const id of [1, 2]) {
+    await page.evaluate(id => window.castHost.insert(id), id);
+    await settle();
+    await page.locator("#inserted button").click();
+  }
+  assert.deepEqual(await page.evaluate(() => window.castHost.clicks()), [1, 2],
+    "post-hydration insertions start live and use the latest native callbacks");
+  if (name === "react18") {
+    await page.evaluate(html => window.castHost.hydrateDocument(html), document18);
+    const graph = page.locator("#whole figure[data-graph]");
+    await graph.waitFor();
+    assert.ok(await page.evaluate(() => window.castHost.preserved()), "hydration preserves the article");
+    assert.equal(await graph.getAttribute("data-static"), null, "fallback decorations stay local");
+  }
+  assert.deepEqual(await page.evaluate(() => window.castHost.errors()), [], `${label}: no hydration mismatch`);
+
+  for (const fail of [false, true]) {
+    await page.evaluate(() => window.castHost.lazyGraph());
+    const doc = page.locator(".lazy").last();
+    await doc.locator("section[data-run]").waitFor();
+    assert.match(await doc.innerText(), /The end/);
+    assert.equal(await doc.locator("[role=alert], figure").count(), 0, "only the pending mount waits");
+    await page.evaluate(fail => window.castHost.finishGraph(fail), fail);
+    await doc.locator(fail ? "[role=alert]" : "figure[data-graph]").waitFor();
+    assert.equal(await doc.locator("section[data-run]").count(), 1);
+  }
 
   assert.deepEqual(errors, [], `${label}: no uncaught errors or unexpected console errors`);
   await page.close();

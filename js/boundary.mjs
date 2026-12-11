@@ -4,7 +4,7 @@
  *
  * `createBoundary(React, options)` takes the host's React, so one module serves
  * React 18 (the VS Code Infoview), React 19 and `preact/compat` (static sites).
- * Create it once per runtime and pass `Boundary` to Cast's renderers.
+ * Create it once per hydrating root and pass `Boundary` to Cast's renderers.
  *
  * `<Boundary resetKey name inline attributes staticFallback component json>`,
  * or with `children` in place of `component` and `json`:
@@ -56,14 +56,22 @@ export function createBoundary(React, { fallback, onError, hydrate = false } = {
 
   function Mounted({ component, json, attributes, children }) {
     const props = useMemo(() => JSON.parse(json), [json]);
-    const fixed = useMemo(() => attributes, [JSON.stringify(attributes ?? null)]);
-    return createElement(component, { ...props, attributes: fixed }, children);
+    // Native decorations may include functions that change between renders.
+    return createElement(component, { ...props, attributes }, children);
   }
 
+  // All gates in the first commit repeat the server tree. Later insertions
+  // (including Retry) start live. Keep this flag local to the root's factory.
+  let hydrating = hydrate;
   function Gate({ live, staticFallback }) {
-    const [ready, setReady] = useState(!hydrate);
-    useCommitEffect(() => { if (!ready) setReady(true); }, []);
-    return !onServer && ready ? live() : staticFallback();
+    const [ready, setReady] = useState(!hydrating);
+    useCommitEffect(() => {
+      hydrating = false;
+      if (!ready) setReady(true);
+    }, []);
+    if (onServer || !ready) return staticFallback();
+    // A pending lazy host must suspend only its own mount.
+    return createElement(React.Suspense, { fallback: null }, live());
   }
 
   class Boundary extends Component {
@@ -114,14 +122,14 @@ export function createBoundary(React, { fallback, onError, hydrate = false } = {
       if (failure) {
         const retry = () => this.setState(state => state.error === failure ?
           { error: null, controller: new AbortController() } : null);
-        return showError({ error: failure.value, name, inline, retry, attributes });
+        return showError({ error: failure.value, name, inline, retry, attributes: { ...attributes } });
       }
       const live = () => component ? createElement(Mounted, { component, json, attributes }, children) : children;
       const placeholder = () => {
         const node = typeof staticFallback === "function" ? staticFallback() : staticFallback;
         if (!attributes || !isValidElement(node)) return node ?? null;
         // An element gets the attributes it lacks; a component, as `attributes`.
-        return cloneElement(node, typeof node.type === "string" ? merge(attributes, node.props) : { attributes });
+        return cloneElement(node, typeof node.type === "string" ? merge(attributes, node.props) : { attributes: { ...attributes } });
       };
       return createElement(SignalContext.Provider, { value: this.state.controller.signal },
         createElement(Gate, { live, staticFallback: placeholder }));

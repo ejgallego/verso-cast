@@ -396,8 +396,10 @@ private def stylesheet (styles : Styles) : ReactM Node := do
   let props ← Js.Object.empty
   Js.Object.set props styles.strings.keys.href styles.sheetId
   Js.Object.set props styles.strings.keys.precedence styles.sheetId
-  Node.createElement (← ElementType.tag styles.strings.values.styleTag) props
-    (← Js.Array.ofArray #[← Node.text styles.sheet])
+  -- React 18 escapes text children during SSR, but the HTML parser reads
+  -- style contents as raw text. Only the fixed library sheet goes here.
+  Js.Object.set props (← js#"dangerouslySetInnerHTML") (← js%{ "__html" := styles.sheet })
+  Node.createElement (← ElementType.tag styles.strings.values.styleTag) props (← Js.Array.empty)
 
 private def chromeClass (styles : Styles) : Chrome → Js.String
   | .document => styles.strings.values.documentClass
