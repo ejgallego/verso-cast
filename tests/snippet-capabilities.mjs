@@ -302,6 +302,39 @@ async function checkHovers(name) {
   assert.equal(await page.locator("body").getAttribute("data-actions"), "2",
     `${name}: a double click acts once`);
 
+  // In a short infoview a large scrollable hover must leave its anchor
+  // clickable. Simulate a host rendering a nested code sample in the docs.
+  await page.mouse.move(0, 0);
+  await page.setViewportSize({ width: 420, height: 360 });
+  await constant.evaluate(token => {
+    document.getElementById("app").style.marginTop = "400px";
+    token.scrollIntoView({ block: "center" });
+  });
+  await constant.hover();
+  await shown();
+  await popover.evaluate(el => {
+    const nested = el.appendChild(document.createElement("code"));
+    nested.className = "hl lean";
+    const token = nested.appendChild(document.createElement("span"));
+    token.dataset.versoTokenIndex = document.querySelector('#app [data-verso-kind="lean"] .const.token')
+      .dataset.versoTokenIndex;
+    token.textContent = "nested";
+    el.append(" long docstring".repeat(200));
+  });
+  assert.equal(await popover.locator("[data-verso-token-index]").evaluate(el =>
+    getComputedStyle(el).anchorName), "none", "an outer hover cannot mark nested code");
+  const center = await constant.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    return { x, y, hit: document.elementFromPoint(x, y) === el };
+  });
+  assert.ok(center.hit, "a long hover does not cover its own token");
+  await page.mouse.click(center.x, center.y);
+  assert.equal(await page.locator("body").getAttribute("data-actions"), "3");
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => { document.getElementById("app").style.marginTop = ""; });
+  await page.setViewportSize({ width: 900, height: 600 });
+
   // Unmounted highlighters are released: mount, hover and unmount several
   // roots, then collect. A runtime may keep the last root's nodes alive.
   const cdp = await page.context().newCDPSession(page);
@@ -315,6 +348,14 @@ async function checkHovers(name) {
   }
   await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
   for (let i = 0; i < 3; i++) await cdp.send("HeapProfiler.collectGarbage");
+  if (name === "preact") {
+    // Unmount before Preact has a chance to run deferred effects. DOM weak
+    // references alone miss cycles that keep only the VIR handles alive.
+    assert.equal(await page.evaluate(() => window.castHovers.immediate()), 15);
+    for (let i = 0; i < 8; i++) await cdp.send("HeapProfiler.collectGarbage");
+    assert.equal(await page.evaluate(() => window.retainedHandlers()), 0,
+      "same-task unmounts release their callbacks");
+  }
   const retained = await page.evaluate(() => window.castHovers.retained());
   assert.ok(retained <= 3, `${name}: unmounted highlighters are collected (${retained} of 12 code elements retained)`);
 

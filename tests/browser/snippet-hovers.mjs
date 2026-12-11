@@ -27,6 +27,26 @@ const unmount = id => {
   container.remove();
 };
 window.castHovers = Object.freeze({ render, unmount,
+  async immediate() {
+    // Observe the actual Lean callbacks, since detached DOM nodes alone
+    // cannot tell us whether Preact retained the highlighter.
+    const { options } = await import("preact");
+    const previous = options.vnode;
+    const handlers = [];
+    options.vnode = vnode => {
+      previous?.(vnode);
+      if (vnode.type === "code" && vnode.props["data-verso-hovers"])
+        handlers.push(new WeakRef(vnode.props.onMouseOver || vnode.props.onmouseover));
+    };
+    try {
+      for (let i = 0; i < 5; i++) {
+        render("immediate");
+        unmount("immediate");
+      }
+    } finally { options.vnode = previous; }
+    window.retainedHandlers = () => handlers.filter(ref => ref.deref()).length;
+    return handlers.length;
+  },
   retained: () => released.filter(ref => ref.deref()).length, released: () => released.length });
 render("app");
 window.castHoversReady = true;

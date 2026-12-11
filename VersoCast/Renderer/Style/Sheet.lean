@@ -149,9 +149,10 @@ def rules : List String := [
   -- Token hovers (`Highlighting.Highlighter`). The popover sits in the code
   -- element, at the end of its text unless anchor positioning places it at
   -- its token; it, and its token's highlight, show once the pointer has
-  -- rested for `hoverDelay`.
+  -- rested for `hoverDelay`. Leave room for a line of code near the viewport
+  -- midpoint so at least one vertical placement fits without covering it.
   ":where([data-verso-hover-popover]) { position: absolute; z-index: 1000; display: block; box-sizing: border-box; " ++
-    "width: max-content; max-width: min(36rem, calc(100vw - 16px)); max-height: min(20rem, 60vh); overflow: auto; " ++
+    "width: max-content; max-width: min(36rem, calc(100vw - 16px)); max-height: min(20rem, calc(50vh - 1.5rem)); overflow: auto; " ++
     "margin: 0; padding: 6px 9px; border: " ++ border hoverBorder ++ "; border-radius: " ++ radius ++ "; background: " ++
     hoverBackground ++ "; color: " ++ hoverForeground ++ "; box-shadow: 0 4px 12px rgb(0 0 0 / 0.18); font-family: " ++
     proseFamily ++ "; font-size: 0.85rem; font-style: normal; font-weight: 400; line-height: 1.45; text-align: start; " ++

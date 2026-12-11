@@ -157,7 +157,7 @@ structure TokenHooks where
   /-- An action for a click on a token, such as opening its declaration, or
   `none` to leave the click alone. Tokens with an action are marked
   `data-verso-token-action` and show a pointer. A double click, which selects
-  the token's text, does not act. -/
+  the token's text, activates only on its first click. -/
   activate? : Token → Option (RuntimeM Unit) := fun _ => none
 
 /-- Highlighted code, with hovers unless made by `Highlighter.plain`. Create
@@ -186,23 +186,18 @@ private def createPopover (hooks : TokenHooks) :
   FunctionComponent.ofLean fun props => do
     let (index, token) ← LeanRef.fromJSL (← Props.WithData.data props)
     let some content ← hooks.hover token | return ← Node.text (← js#"")
-    let rule := s!"@scope \{ [data-verso-token-index=\"{index}\"] \{ anchor-name: --verso-hover; " ++
+    let rule := s!"@scope to ([data-verso-hover-popover], code.hl) \{ [data-verso-token-index=\"{index}\"] \{ anchor-name: --verso-hover; " ++
       s!"padding-block: 0.25em; border-radius: 2px; background: {Renderer.Style.hoverHighlight}; " ++
       s!"animation: vir-verso-hover-mark 0s {Renderer.Style.hoverDelay} both; } }"
     let style ← jsx%{<style key="anchor">{ProofWidgets.Html.text rule}</style>}
     let hover ← jsx%{<span key="hover" data-verso-hover-popover="true"
-      onMouseOver={stop} onClick={stop}>{pure content}</span>}
+      onMouseOver={stop} onClick={stop} onDoubleClick={stop}>{pure content}</span>}
     Node.fragment (← Js.Object.empty) (← Js.Array.ofArray #[style, hover])
 
-/-- How a highlighter's event handlers reach its state. They are Lean closures,
-and a closure that captured React's setter directly would keep the component,
-and the closures themselves, alive after unmounting on runtimes whose setter
-outlives the component (Preact). So the setter is held here, only while
-mounted: an unmount clears it after the current task, unless StrictMode's
-simulated unmount is followed by its remount. -/
-private structure Dispatch where
-  setter : RuntimeRef (Option (StateSetter Js.String))
-  mounted : RuntimeRef Bool
+/-- Handlers only retain this slot. Publish the React setter at commit and
+release it on cleanup, including StrictMode and Activity effect replays.
+Server renders and uncommitted trees never own a setter. -/
+private abbrev Dispatch := RuntimeRef (Option (StateSetter Js.String))
 
 /-- Highlighted code with hovers. Each code element is a component around its
 rendered tokens, which tracks the token under the pointer. Moving onto a token
@@ -224,20 +219,16 @@ def Highlighter.create (hooks : TokenHooks := {}) : ReactM Highlighter := do
     let dispatch ← match ← Js.UndefinedOr.toOption (← Ref.get slot) with
       | some value => LeanRef.fromJSL value
       | none => do
-        let dispatch : Dispatch := { setter := ← RuntimeRef.new none, mounted := ← RuntimeRef.new false }
+        let dispatch : Dispatch ← RuntimeRef.new none
         Ref.set slot (Js.UndefinedOr.ofJs (← LeanRef.toJSL dispatch))
         pure dispatch
-    dispatch.setter.set (some setActive)
     let lifetime ← Js.Function.ofLean0 do
-      dispatch.mounted.set true
-      let cleanup ← Js.Function.ofLean0Void do
-        dispatch.mounted.set false
-        discard <| Browser.DomM.toRuntime <| Browser.Timer.setTimeout (delayMs := 0) do
-          unless ← dispatch.mounted.get do dispatch.setter.set none
+      dispatch.set (some setActive)
+      let cleanup ← Js.Function.ofLean0Void (dispatch.set none)
       pure (Js.UndefinedOr.ofJs cleanup)
     Hooks.useEffect lifetime (Js.UndefinedOr.ofJs (← Js.Array.empty))
     let setOpen (value : Js.String) : RuntimeM Unit := do
-      if let some setter ← dispatch.setter.get then
+      if let some setter ← dispatch.get then
         Js.Function.callVoid setter (SetStateAction.ofValue value)
     let tokenAt (event : SyntheticEvent) : RuntimeM (Option Nat) := do
       Browser.DomM.toRuntime do
