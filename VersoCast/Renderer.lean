@@ -83,37 +83,6 @@ private def listItemProps
   if focused then Js.Object.set props styles.strings.keys.dataVersoFocus styles.strings.values.cursor
   pure props
 
-/-- Mount a host component inside the host's boundary, keyed by `key`. Its props
-are `mount.props` and `attributes`: fresh props for its root element, such as
-navigation and change markers, without a key. The boundary resets when
-`identity` or the props change. Returns `none` when the host has no component of
-that name. Usable at render time, for instance from a hover hook. -/
-def HostComponents.mount (host : HostComponents) (key identity : String) (mount : HostMount)
-    (attributes : Props) (inline : Bool := false) : ReactM (Option Node) := do
-  let some component := host.components mount.name | return none
-  let reserved := ["key", "attributes", "children"]
-  let text := (Lean.Json.mkObj (mount.props.toList.filter (!reserved.contains ·.1))).compress
-  let props : Props := JsHandleView.unsafeCast (← Js.JSON.parse (← JsValue.ofString text))
-  Js.Object.set props (← JsValue.ofString "attributes") attributes
-  let child ← Node.functionComponent component props (← js#[])
-  let boundaryProps ← Js.Object.empty
-  Js.Object.set boundaryProps (← JsValue.ofString "key") (← JsValue.ofString key)
-  Js.Object.set boundaryProps (← JsValue.ofString "resetKey") (← JsValue.ofString s!"{identity}\n{text}")
-  Js.Object.set boundaryProps (← JsValue.ofString "name") (← JsValue.ofString mount.name)
-  Js.Object.set boundaryProps (← JsValue.ofString "inline") (← JsValue.ofBool inline)
-  if let some staticFallback := mount.staticFallback? then
-    Js.Object.set boundaryProps (← JsValue.ofString "staticFallback") (← staticFallback)
-  some <$> Node.functionComponent host.boundary boundaryProps (← js#[child])
-
-/-- A function-valued prop, such as a host component passed by a widget host;
-`none` for anything else, including a missing prop. -/
-def hostComponent? [JsHandleView α] (props : α) (name : Js.String) :
-    RuntimeM (Option (FunctionComponent Props)) := do
-  let value ← Js.Object.get props name
-  if (← JsValue.toString (← Js.typeof value)) == "function" then
-    return some (JsHandleView.unsafeCast value)
-  return none
-
 /-- Source-preserving math node with a sibling-local React key;
 caller attributes override style/class defaults. Key/mode and a component's
 source are reserved; caller native values are borrowed and never mutated. -/
@@ -188,8 +157,10 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g) (de
       Node.fragment props (← Js.Array.ofArray (← renderInlineArray styles renderers debug content))
   | .other extension content => do
       if let (some host, some mount) := (renderers.host?, renderers.hostInline? extension) then
-        if let some node ← host.mount key key mount (← Js.Object.empty) (inline := true) then
-          return node
+        if host.has mount.name then
+          let children ← if mount.children then renderInlineArray styles renderers debug content else pure #[]
+          if let some node ← host.mount key key mount (← Js.Object.empty) (inline := true) children then
+            return node
       match ← renderers.renderInline? key extension (fun _ => renderInlineArray styles renderers debug content) with
       | some rendered => pure rendered
       | none =>
@@ -317,10 +288,12 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
               (semanticChild list.semanticKey "item" key) path item.contents
             return (props, nodes)) }
       if let (some host, some mount) := (renderers.host?, renderers.hostBlock? extension) then
-        let props ← blockProps styles debug identity "host-component" changed focused decorate (keyed := false)
-        Js.Object.set props styles.strings.keys.dataVersoExtension (← JsValue.ofString mount.name)
-        if let some node ← host.mount identity.reactKey identity.semanticKey mount props then
-          return node
+        if host.has mount.name then
+          let props ← blockProps styles debug identity "host-component" changed focused decorate (keyed := false)
+          Js.Object.set props styles.strings.keys.dataVersoExtension (← JsValue.ofString mount.name)
+          let nodes ← if mount.children then children.render () else pure #[]
+          if let some node ← host.mount identity.reactKey identity.semanticKey mount props (children := nodes) then
+            return node
       match ← renderers.renderBlock? identity.reactKey attributes extension children with
       | some rendered => pure rendered
       | none =>
