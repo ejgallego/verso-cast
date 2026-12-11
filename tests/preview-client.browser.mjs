@@ -76,6 +76,8 @@ window.checkPreview = async () => {
   let obsoleteDecodes = 0;
   decoder = () => { obsoleteDecodes++; return { ok: true, value: "obsolete decoder" }; };
   await settle(render);
+  check(!state.lastGood && !state.previousGood,
+    "a replaced decoder never receives another decoder's page");
   const obsoleteRequest = calls.at(-1);
   // Resolve during the replacement commit, before passive effect cleanup.
   // Use normal browser scheduling here: act eagerly drains passive effects.
@@ -131,7 +133,9 @@ window.checkPreview = async () => {
   await settle(replace);
   const superseded = calls.at(-1);
   await settle(() => superseded.resolve(reply(selected)));
-  check(superseded.signal.aborted && state.lastGood.value === "good" && !state.matchesSelection,
+  // This decoder never accepted a page: had the superseded reply been
+  // published, it would be this decoder's lastGood.
+  check(superseded.signal.aborted && state.lastGood === null && !state.matchesSelection,
     "decoder reentry cannot publish a superseded reply");
   const pending = calls.at(-1);
   await settle(() => root.unmount());
@@ -162,6 +166,13 @@ window.checkPreview = async () => {
     check(state.lastGood.value === `page@${version}` && state.previousGood?.value === expected,
       `version ${version} is compared with ${expected}, also when refetched`);
   }
+  // A new bridge (decoder and view of another runtime) starts its own history.
+  decoder = (_session, _signal, value) => ({ ok: true, value: `${value.documentJson}@${value.version}'` });
+  await settle(render);
+  check(!state.lastGood && !state.previousGood, "a new decoder starts without the old runtime's pages");
+  await settle(() => calls.at(-1).resolve(reply(selected, "page")));
+  check(state.lastGood.value === "page@3'" && state.previousGood === null,
+    "a new decoder's first page is not compared with another runtime's page");
   await settle(() => root.unmount());
   calls = []; selected = makeSelection();
   const fatal = Error("runtime unavailable");

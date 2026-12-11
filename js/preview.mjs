@@ -11,6 +11,9 @@ import { createElement, useEffect, useLayoutEffect, useRef, useState } from "rea
  * request, reply and decode readings, so a host can time edit → content.
  * previousGood is the last successful page of an earlier version of the same
  * file, kept for change marking: it retains one more decoded page.
+ * Decoded pages are opaque data of the decoder's own runtime, so only pages from
+ * the current decode are returned: after a decoder (bridge) replacement, lastGood
+ * and previousGood are null until the new decoder accepts a page.
  */
 let nextUpdateId = 0;
 
@@ -78,9 +81,10 @@ export function usePage(selection, decode) {
           { key: "decode", label: "Decode", nanos: Math.round(decodeMs * 1e6) }];
         const lastUpdate = { id: ++nextUpdateId, ok: true, version: reply.version,
           bytes: utf8Bytes(reply.documentJson), phases, times: { notified, requested, received, decoded } };
-        const lastGood = { selection, value: result.value, version: reply.version };
+        const lastGood = { selection, decode, value: result.value, version: reply.version };
         publish(previous => {
-          const prior = previous.lastGood?.selection.uri === selection.uri ? previous.lastGood : null;
+          const prior = previous.lastGood?.decode === decode &&
+            previous.lastGood.selection.uri === selection.uri ? previous.lastGood : null;
           // A refetch of the same version keeps comparing with the version before it.
           const previousGood = !prior ? null : prior.version !== reply.version ? prior :
             previous.previousGood;
@@ -108,7 +112,9 @@ export function usePage(selection, decode) {
   const matchesSelection = !!selection && !selection.signal.aborted && matchesRequest &&
     state.lastGood?.selection === selection && state.status.kind === "ready";
   const status = !selection ? { kind: "idle" } : !matchesRequest ? { kind: "loading" } : state.status;
-  return { lastGood: state.lastGood, previousGood: state.previousGood, lastUpdate: state.lastUpdate,
+  // Another runtime's page must never reach this decoder's view.
+  const own = page => page?.decode === decode ? page : null;
+  return { lastGood: own(state.lastGood), previousGood: own(state.previousGood), lastUpdate: state.lastUpdate,
     status, matchesSelection };
 }
 

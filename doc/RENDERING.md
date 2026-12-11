@@ -242,7 +242,10 @@ the same object. The hook owns a separate request controller and aborts it on
 unmount, including when decoding/rendering fails. Cleanup never calls Wasm.
 Replacing the decoder also starts a new request; an old decoder's pending reply
 cannot become current. A bridge and its opaque snapshots belong to their owning
-runtime: unmount the preview before disposing that runtime.
+runtime: unmount the preview before disposing that runtime. Replacing the
+bridge, for example with one from a restarted runtime, hides the old runtime's
+pages: `lastGood` and `previousGood` are `null` until the new decoder accepts a
+page, so a view never receives another runtime's snapshot.
 Toolbar, status presentation and editor event mapping belong to the host;
 the reference-manual demo illustrates them without making them library policy.
 The hook preserves non-blank `invalidParams` messages from the preview RPC
