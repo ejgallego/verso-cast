@@ -36,6 +36,26 @@ structure BlockChildren where
   Useful for structured layouts without creating discarded ul/li nodes. -/
   listItems? : Unit → Option (Array (Unit → ReactM (Props × Array Node)))
 
+/-- A host component to mount in place of an extension. Props are JSON, so no
+Lean closure or runtime handle can reach the component, and server and client
+renders receive the same values. -/
+structure HostMount where
+  /-- The registry name, as in `HostComponents.components`. -/
+  name : String
+  /-- The component's props. Cast sets `attributes` and drops `key` and `children`. -/
+  props : Array (String × Lean.Json) := #[]
+  /-- Rendered on the server, and while hydrating, instead of the component. -/
+  staticFallback? : Option (ReactM Node) := none
+
+/-- The host's components and the error boundary they mount in. Both come from
+JavaScript: `boundary` is `createBoundary(React).Boundary` from
+`verso-cast/boundary`, and `components` looks up the host's registry, whose
+entries `hostComponent?` can check. There is no way to mount a host component
+outside the boundary. -/
+structure HostComponents where
+  boundary : FunctionComponent Props
+  components : String → Option (FunctionComponent Props)
+
 /--
 Application-owned genre renderers. Unhandled extensions remain visible together
 with their children. Callbacks may return ordinary component nodes, but are not
@@ -66,6 +86,16 @@ structure Renderers (g : Doc.Genre) where
       g.Block → (children : BlockChildren) →
       ReactM (Option Node) :=
     fun _ _ _ _ => pure none
+  /-- Host components for `hostBlock?` and `hostInline?`. -/
+  host? : Option HostComponents := none
+  /-- Mount a block extension as a host component, inside the host's boundary.
+  The boundary resets when the block's identity or props change, not when only
+  the cursor moves. Takes precedence over `renderBlock?`; when `host?` is absent
+  or lacks the name, the block goes to `renderBlock?` and then the fallback. -/
+  hostBlock? : g.Block → Option HostMount := fun _ => none
+  /-- Mount an inline extension as a host component, like `hostBlock?`. The
+  component must render phrasing content. -/
+  hostInline? : g.Inline → Option HostMount := fun _ => none
   /-- Optional opaque semantic identity; any string is accepted, including separators.
   Sibling duplicates are disambiguated by the renderer. -/
   blockIdentity? : g.Block → Option String := fun _ => none

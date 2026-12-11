@@ -13,6 +13,7 @@ import VersoCastTests.Identity
 public import VersoCastTests.Offline
 public import VersoCastTests.Retention
 public import VersoCastTests.Math
+public import VersoCastTests.HostComponents
 public import VersoCastTests.Manual
 public import VersoCastTests.Navigation
 public import VersoCastTests.Changes
