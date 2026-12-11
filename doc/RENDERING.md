@@ -615,7 +615,10 @@ let renderers : Renderers g := {
   so client-only components never run there. A host that hydrates
   server-rendered markup creates the boundary with `{ hydrate: true }`: its
   first render repeats the server's, and the component renders right after.
-  Other client roots render the component directly.
+  Create a separate factory per hydrating root. Later insertions in that root
+  render live. Other client roots render the component directly.
+- **Suspension.** A pending lazy component leaves just its mount empty until
+  it resolves. A rejected loader reaches that mount's error boundary.
 - **Render time.** `HostComponents.mount` mounts by hand, for instance from a
   `renderBlock?` callback or a hover hook.
 
@@ -628,7 +631,7 @@ mount's props: props reset the boundary, and the page changes with every edit.
 
 ```js
 const RunPageContext = React.createContext(null);
-root.render(<RunPageContext value={{ page, matchesSelection }}>{document}</RunPageContext>);
+root.render(<RunPageContext.Provider value={{ page, matchesSelection }}>{document}</RunPageContext.Provider>);
 function RunPlacement({ description, attributes }) {
   const { page } = React.useContext(RunPageContext);
   const signal = useBoundarySignal();

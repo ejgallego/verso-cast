@@ -41,6 +41,7 @@ lean_lib VersoCast where
     .one `VersoCast,
     .one `VersoCast.JsStrings,
     .one `VersoCast.Renderer.Style,
+    .one `VersoCast.Renderer.HostComponents,
     .one `VersoCast.Renderer.Config,
     .one `VersoCast.Renderer.Identity,
     .one `VersoCast.Renderer.Changes,
