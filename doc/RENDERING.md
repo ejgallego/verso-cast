@@ -438,6 +438,72 @@ on retaining the memo. TeX is untrusted (`trust: false`), parse failures remain
 visible, and every computation gets a fresh macro table. Only KaTeX-produced
 HTML enters the inner-HTML boundary. See the [math demo](DEVELOPMENT.md#demos).
 
+## Host components
+
+A host can mount its own React components in place of extensions: a Verso Run
+placement, a Blueprint graph. Cast mounts each one inside the host's error
+boundary, so a component that throws replaces only itself.
+
+In JavaScript, create the boundary once per React runtime, with the host's
+React: React 18 (the VS Code Infoview), React 19, or `preact/compat`.
+
+```js
+import { createBoundary } from "verso-cast/boundary";
+const { Boundary, useBoundarySignal } = createBoundary(React, { onError });
+const registry = { "run-placement": RunPlacement, "blueprint-graph": Graph };
+```
+
+In Lean, pass both to the renderer, and map extensions to mounts:
+
+```lean
+let found ← names.filterMapM fun name => do
+  return (← Renderer.hostComponent? registry (← JsValue.ofString name)).map (name, ·)
+let renderers : Renderers g := {
+  host? := some { boundary, components := fun name => (found.find? (·.1 == name)).map (·.2) }
+  hostBlock? := fun
+    | .graph nodes => some { name := "blueprint-graph",
+        props := #[("nodes", .arr (nodes.map .str))],
+        staticFallback? := some (graphPlaceholder nodes) }
+    | _ => none }
+```
+
+- **Lookup.** `Renderer.hostComponent? props name` returns a function-valued
+  prop, checked with `typeof`, or `none`. Memoized or forward-ref components
+  are objects: wrap them in a function component. A name the registry lacks
+  leaves the extension to `renderBlock?` / `renderInline?` and then to the
+  visible fallback.
+- **Props.** A mount's props are JSON, so no Lean closure or runtime handle
+  reaches the component, and server and client renders receive the same
+  values. Cast adds `attributes`: fresh props for the component's root, with
+  the block's source address, focus and change markers (`data-verso-block`,
+  `data-verso-focus`, ...). Spread them to keep navigation and highlights.
+  Inline mounts get empty `attributes` and must render phrasing content.
+- **Errors.** A component that throws while rendering or in a lifecycle method
+  shows the fallback in its place: by default an inline `[role="alert"]`
+  (`[data-verso-kind="host-error"]` in Cast's stylesheet) with a Retry button.
+  `createBoundary(React, { fallback })` replaces it; `fallback` receives
+  `{ error, name, inline, retry }` and must stay phrasing content when
+  `inline`. `onError(error, { name, resetKey, componentStack })` reports it.
+  Errors in event handlers and in asynchronous work are not render errors:
+  handle them in the component.
+- **Resets.** The boundary resets, clearing an error, when the block's identity
+  or the mount's props change. Moving the cursor, or changing another block,
+  does not reset it.
+- **Signal.** `useBoundarySignal()` returns an `AbortSignal` that aborts when
+  the boundary unmounts, when its component fails, and when it resets. A reset
+  gives a new signal: list it in the effect that starts the work, which then
+  re-runs. `null` outside a boundary.
+- **Server rendering.** On the server, and in the first render of a hydrated
+  root, the boundary renders the mount's `staticFallback?`, or nothing, so
+  client-only components never run there and hydration matches. Client roots
+  render the component directly.
+- **Render time.** `HostComponents.mount` mounts by hand, for instance from a
+  `renderBlock?` callback or a hover hook.
+
+Loading a component's code (dynamic `import`, asset URLs, CSP) and the services
+a component needs stay with the host: register the loaded component, and close
+over services when creating it.
+
 ## Identities and retained state
 
 Basic rendering uses positional React keys and needs no JSON, equality or hash

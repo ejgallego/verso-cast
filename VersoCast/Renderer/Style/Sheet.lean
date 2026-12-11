@@ -119,6 +119,11 @@ def rules : List String := [
     muted ++ "; font-family: " ++ monoFamily ++ "; font-size: 0.78em; }",
   ":where([data-verso-kind=\"unsupported-extension\"]) { display: grid; gap: 8px; padding: 7px 9px; border: " ++
     border borderColor ++ "; border-radius: 5px; color: " ++ muted ++ "; }",
+  -- Host components that failed to render (`verso-cast/boundary`'s default fallback).
+  ":where([data-verso-kind=\"host-error\"]) { display: block; padding: 4px 9px; color: " ++ errorColor ++
+    "; border-left: 3px solid " ++ errorColor ++ "; }",
+  ":where(span[data-verso-kind=\"host-error\"]) { display: inline; padding: 0 4px; border-left-width: 2px; }",
+  ":where([data-verso-kind=\"host-error\"] > button) { margin-inline-start: 0.4em; font: inherit; font-size: 0.85em; }",
   -- Tables.
   ":where(.vir-verso-document, .vir-verso-bare) :where(table[data-verso-kind=\"table\"]) { border-collapse: collapse; margin: 12px auto; max-width: 100%; }",
   ":where(.vir-verso-document, .vir-verso-bare) :where(table[data-verso-table-alignment=\"left\"]) { margin: 12px auto 12px 0; }",
