@@ -4,7 +4,7 @@
  *
  * `createBoundary(React, options)` takes the host's React, so one module serves
  * React 18 (the VS Code Infoview), React 19 and `preact/compat` (static sites).
- * Create it once per hydrating root and pass `Boundary` to Cast's renderers.
+ * Create it once and pass `Boundary` to Cast's renderers.
  *
  * `<Boundary resetKey name inline attributes staticFallback component json>`,
  * or with `children` in place of `component` and `json`:
@@ -22,10 +22,14 @@
  *   work. Outside a boundary the hook returns `null`.
  * - **Server rendering.** On the server the boundary renders `staticFallback`
  *   (an element, or a function returning one), or nothing, so client-only
- *   components never run there. A host that hydrates server-rendered markup
- *   passes `hydrate: true`: the first client render then repeats the server's
- *   and the child renders right after. Otherwise client roots render the child
- *   straight away.
+ *   components never run there. While hydrating server markup, the boundary
+ *   repeats that render, and renders the child right after; otherwise it
+ *   renders the child straight away, including in a root that has already
+ *   hydrated. React tells the boundary when it hydrates, also for content
+ *   under `Suspense` that hydrates later. `preact/compat` cannot: a Preact
+ *   host that hydrates wraps the root's element in the `HydrationRoot` this
+ *   factory returns, `hydrate(<HydrationRoot>{app}</HydrationRoot>, container)`.
+ *   It is harmless under React.
  * - **Attributes.** `attributes` also reach the static and error fallbacks:
  *   a static fallback element gets those it lacks (class names join), and a
  *   component element gets them as its `attributes` prop. So source
@@ -39,16 +43,16 @@
  * - `onError(error, { name, resetKey, componentStack })` reports a caught error.
  *   An exception it throws is logged, not raised. React already logs caught
  *   errors in development, so the default does nothing.
- * - `hydrate`, see above.
  */
-/** Equal plain objects and arrays, compared by content; anything else, such as
- * a function, by identity. */
-function sameValue(a, b) {
+/** Attributes with the same entries: each value the same, or a plain object or
+ * array (such as `style`) whose entries are the same. Nothing deeper, so any
+ * value, cyclic ones included, compares in bounded time. */
+function sameAttributes(a, b, depth = 1) {
   if (Object.is(a, b)) return true;
-  if (!plain(a) || !plain(b) || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (depth < 0 || !plain(a) || !plain(b) || Array.isArray(a) !== Array.isArray(b)) return false;
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length &&
-    keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+    keys.every(key => Object.hasOwn(b, key) && sameAttributes(a[key], b[key], depth - 1));
 }
 
 function plain(value) {
@@ -57,10 +61,13 @@ function plain(value) {
   return prototype === Object.prototype || prototype === Array.prototype || prototype === null;
 }
 
-export function createBoundary(React, { fallback, onError, hydrate = false } = {}) {
+const unsubscribed = () => () => {};
+
+export function createBoundary(React, { fallback, onError } = {}) {
   const { Component, cloneElement, createContext, createElement, isValidElement, useContext, useEffect,
-    useLayoutEffect, useMemo, useRef, useState } = React;
+    useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } = React;
   const SignalContext = createContext(null);
+  const HydrationContext = createContext(null);
   const onServer = typeof document === "undefined";
   // A layout effect runs before paint; servers run neither, and React 18 warns
   // about layout effects there.
@@ -76,19 +83,33 @@ export function createBoundary(React, { fallback, onError, hydrate = false } = {
     // while its contents are the same, so `memo` components skip renders that
     // change nothing; a changed callback is a new value and comes through.
     const kept = useRef(attributes);
-    if (!sameValue(kept.current, attributes)) kept.current = attributes;
+    if (!sameAttributes(kept.current, attributes)) kept.current = attributes;
     return createElement(component, { ...props, attributes: kept.current }, children);
   }
 
-  // All gates in the first commit repeat the server tree. Later insertions
-  // (including Retry) start live. Keep this flag local to the root's factory.
-  let hydrating = hydrate;
+  /** Marks its children as hydrating until its own first commit, for
+   * `preact/compat`, whose `useSyncExternalStore` ignores the server snapshot.
+   * Each root has its own, and it ends whether or not the root has mounts. */
+  function HydrationRoot({ children }) {
+    const [store] = useState(() => {
+      const listeners = new Set();
+      return {
+        hydrating: true,
+        subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+        end() { this.hydrating = false; for (const listener of [...listeners]) listener(); },
+      };
+    });
+    useCommitEffect(() => store.end(), []);
+    return createElement(HydrationContext.Provider, { value: store }, children);
+  }
+
+  // Each gate asks whether its own first render hydrates: React answers with
+  // the server snapshot while hydrating (also when a Suspense boundary hydrates
+  // after the rest), and re-renders with the client one after.
   function Gate({ live, staticFallback }) {
-    const [ready, setReady] = useState(!hydrating);
-    useCommitEffect(() => {
-      hydrating = false;
-      if (!ready) setReady(true);
-    }, []);
+    const store = useContext(HydrationContext);
+    const ready = useSyncExternalStore(store ? store.subscribe : unsubscribed,
+      () => !store?.hydrating, () => false);
     if (onServer || !ready) return staticFallback();
     // A pending lazy host must suspend only its own mount.
     return createElement(React.Suspense, { fallback: null }, live());
@@ -158,7 +179,7 @@ export function createBoundary(React, { fallback, onError, hydrate = false } = {
 
   /** The signal of the nearest boundary, or `null` outside one. */
   const useBoundarySignal = () => useContext(SignalContext);
-  return Object.freeze({ Boundary, useBoundarySignal, SignalContext });
+  return Object.freeze({ Boundary, HydrationRoot, useBoundarySignal, SignalContext });
 }
 
 /** Navigation attributes the element lacks; class names join. */

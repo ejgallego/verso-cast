@@ -5,6 +5,7 @@ import * as React from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { createBoundary } from "verso-cast/boundary";
 import { openReactRuntime } from "../../tools/browser-runtime.mjs";
+import { selectiveTree } from "./hydration-tree.mjs";
 
 const h = React.createElement;
 const caught = [];
@@ -69,15 +70,58 @@ function checkThrowingReporter() {
 const errors = [], clicks = [];
 let preserved, insert, resolveGraph, rejectGraph;
 function hydrateDocument(html) {
-  const { Boundary } = createBoundary(React, { hydrate: true });
+  const { Boundary, HydrationRoot } = createBoundary(React);
   const Document = runtime.call("VersoCastTests.HostComponents.create", Boundary, registry);
   const container = document.body.appendChild(document.createElement("div"));
   container.id = "whole";
   container.innerHTML = html;
   const article = container.querySelector("article");
   preserved = () => article === container.querySelector("article");
-  hydrateRoot(container, h(Document, { version: 1 }),
+  hydrateRoot(container, h(HydrationRoot, null, h(Document, { version: 1 })),
     { onRecoverableError: error => errors.push(String(error)) });
+}
+
+// A Suspense boundary hydrates after the rest of the root: its mount must
+// still repeat the server's render.
+let selectiveSection;
+function hydrateSelective(html) {
+  const container = document.body.appendChild(document.createElement("div"));
+  container.id = "selective";
+  container.innerHTML = html;
+  const section = container.querySelector("section");
+  selectiveSection = () => section === container.querySelector("section");
+  hydrateRoot(container, selectiveTree(React, createBoundary(React)),
+    { onRecoverableError: error => errors.push(String(error)) });
+}
+
+// A root that hydrated without mounts: the first mount inserted later renders
+// live, never its placeholder.
+let renderLate, lateTries = 0;
+function hydrateEmpty() {
+  const { Boundary, HydrationRoot } = createBoundary(React);
+  const container = document.body.appendChild(document.createElement("div"));
+  container.id = "empty";
+  container.innerHTML = "<article></article>";
+  const late = hydrateRoot(container, h(HydrationRoot, null, h("article")),
+    { onRecoverableError: error => errors.push(String(error)) });
+  renderLate = () => late.render(h(HydrationRoot, null, h("article", null,
+    h(Boundary, { resetKey: "late", name: "late",
+      staticFallback: () => { lateTries++; throw Error("late placeholder"); } }, h("b", null, "late live")))));
+}
+
+// Attributes whose values refer to themselves still compare.
+const Cyclic = ({ attributes }) => h("b", null, attributes.context.title);
+let cyclicRoot;
+function cyclic(title) {
+  if (!cyclicRoot) {
+    const container = document.body.appendChild(document.createElement("div"));
+    container.id = "cyclic";
+    cyclicRoot = createRoot(container);
+  }
+  const context = { title };
+  context.self = context;
+  cyclicRoot.render(h(Boundary, { resetKey: "cyclic", name: "cyclic", json: "{}", component: Cyclic,
+    attributes: { context } }));
 }
 
 function lazyGraph() {
@@ -93,7 +137,7 @@ function lazyGraph() {
 }
 
 function hydrate(serverHtml) {
-  const { Boundary } = createBoundary(React, { hydrate: true });
+  const { Boundary, HydrationRoot } = createBoundary(React);
   const Live = ({ text, attributes }) => h("b", { ...attributes, "data-client": "" }, text);
   const container = document.body.appendChild(document.createElement("div"));
   container.id = "hydrated";
@@ -105,10 +149,10 @@ function hydrate(serverHtml) {
   insert = id => extraRoot.render(h(Boundary, { resetKey: "added", component: Button, json: "{}",
     attributes: { onClick: () => clicks.push(id) },
     staticFallback: () => { throw Error("late placeholder"); } }));
-  hydrateRoot(container, h(Boundary, { resetKey: "h", name: "live", component: Live, json: '{"text":"live"}',
-    attributes: { "data-verso-block": "b1" }, staticFallback: h("i", { "data-fallback": "yes" }, "static") }),
+  hydrateRoot(container, h(HydrationRoot, null, h(Boundary, { resetKey: "h", name: "live", component: Live,
+    json: '{"text":"live"}', attributes: { "data-verso-block": "b1" },
+    staticFallback: h("i", { "data-fallback": "yes" }, "static") })),
     { onRecoverableError: error => errors.push(String(error)) });
-
 }
 
 window.castHost = Object.freeze({
@@ -125,7 +169,10 @@ window.castHost = Object.freeze({
   graphRenders: () => graphRenders,
   caught: () => caught.slice(),
   checkThrowingReporter,
-  hydrate, hydrateDocument, lazyGraph,
+  hydrate, hydrateDocument, lazyGraph, hydrateSelective, hydrateEmpty, cyclic,
+  selectiveSection: () => selectiveSection(),
+  renderLate: () => renderLate(),
+  lateTries: () => lateTries,
   errors: () => errors.slice(),
   preserved: () => preserved(),
   insert: id => insert(id),

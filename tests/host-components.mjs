@@ -4,12 +4,13 @@ import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import * as React19 from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 import { createBoundary } from "verso-cast/boundary";
 import { stageProgram, serveDemo } from "../tools/demo.mjs";
 import { hostRuntimeBuilds, openTestRuntime, root } from "./runtime.mjs";
+import { selectiveTree } from "./browser/hydration-tree.mjs";
 
 const { nodePaths, aliases: builds } = hostRuntimeBuilds();
 const requireRuntime = createRequire(resolve(root, "tests/host-runtimes/package.json"));
@@ -33,13 +34,17 @@ try {
 
 // The boundary alone, on each runtime's server renderer.
 const throwing = () => { throw Error("must not run"); };
+// Static markup for the exact-output checks; hydration needs React's
+// Suspense markers, so the selective tree renders to a hydratable string.
+const react18Server = requireRuntime("react-dom/server");
+const preactServer = requireRuntime("preact-render-to-string").renderToString;
 const serverRenderers = {
-  react19: [React19, renderToStaticMarkup],
-  react18: [requireRuntime("react"), requireRuntime("react-dom/server").renderToStaticMarkup],
-  preact: [requireRuntime("preact/compat"), requireRuntime("preact-render-to-string").renderToString],
+  react19: [React19, renderToStaticMarkup, renderToString],
+  react18: [requireRuntime("react"), react18Server.renderToStaticMarkup, react18Server.renderToString],
+  preact: [requireRuntime("preact/compat"), preactServer, preactServer],
 };
-const hydration = {};
-for (const [label, [React, render]] of Object.entries(serverRenderers)) {
+const hydration = {}, selective = {};
+for (const [label, [React, render, hydratable]] of Object.entries(serverRenderers)) {
   const { Boundary } = createBoundary(React);
   const h = React.createElement;
   assert.equal(render(h(Boundary, { resetKey: "a", staticFallback: h("i", null, "static") }, h(throwing))),
@@ -51,6 +56,9 @@ for (const [label, [React, render]] of Object.entries(serverRenderers)) {
   // What the browser check below hydrates.
   hydration[label] = render(h(Boundary, { resetKey: "h", name: "live", component: throwing, json: "{}",
     attributes: { "data-verso-block": "b1" }, staticFallback: h("i", { "data-fallback": "yes" }, "static") }));
+  selective[label] = hydratable(selectiveTree(React, createBoundary(React)));
+  assert.match(selective[label], /<article><i>first<\/i>.*<section><i>second<\/i><\/section>/,
+    `${label}: a hydration root adds no markup`);
   assert.equal(hydration[label], '<i data-fallback="yes" data-verso-block="b1">static</i>',
     `${label}: the static fallback carries the mount's attributes`);
 }
@@ -192,6 +200,25 @@ async function check(name) {
   }
   assert.deepEqual(await page.evaluate(() => window.castHost.clicks()), [1, 2],
     "post-hydration insertions start live and use the latest native callbacks");
+  await page.evaluate(html => window.castHost.hydrateSelective(html), selective[name]);
+  await page.waitForFunction(() => document.querySelectorAll("#selective b").length === 2);
+  assert.equal(await page.locator("#selective i").count(), 0);
+  assert.ok(await page.evaluate(() => window.castHost.selectiveSection()),
+    `${label}: a mount under Suspense hydrates from the server's markup, later than the rest`);
+
+  await page.evaluate(() => window.castHost.hydrateEmpty());
+  await settle();
+  await page.evaluate(() => window.castHost.renderLate());
+  await page.locator("#empty b").waitFor();
+  assert.equal(await page.evaluate(() => window.castHost.lateTries()), 0,
+    `${label}: the first mount in a root that hydrated without any renders live`);
+
+  for (const title of ["old", "old", "new"]) {
+    await page.evaluate(title => window.castHost.cyclic(title), title);
+    await page.waitForFunction(title => document.querySelector("#cyclic b")?.textContent === title, title);
+  }
+  assert.equal(await page.locator("#cyclic [role=alert]").count(), 0, `${label}: cyclic attributes compare`);
+
   if (name === "react18") {
     await page.evaluate(html => window.castHost.hydrateDocument(html), document18);
     const graph = page.locator("#whole figure[data-graph]");
