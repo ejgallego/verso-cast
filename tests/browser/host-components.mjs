@@ -21,9 +21,11 @@ function RunPlacement({ id, source, attributes }) {
 }
 
 // A Blueprint graph: rejects a node it does not know, while rendering, and
-// lays out again only when its nodes change.
-let layouts = 0;
+// lays out again only when its nodes change. Registered memoized, it renders
+// again only when its props change.
+let layouts = 0, graphRenders = 0;
 function BlueprintGraph({ nodes, attributes }) {
+  graphRenders++;
   if (nodes.includes("bad")) throw Error("unknown node bad");
   React.useEffect(() => { layouts++; }, [nodes]);
   return h("figure", { ...attributes, "data-graph": nodes.join(",") }, `graph of ${nodes.length}`);
@@ -40,7 +42,7 @@ function Badge({ label }) {
 
 // "absent" is not a component, and "toString" only an inherited property:
 // the checked lookup must refuse both.
-const registry = { "run-placement": RunPlacement, "blueprint-graph": BlueprintGraph,
+const registry = { "run-placement": RunPlacement, "blueprint-graph": React.memo(BlueprintGraph),
   "blueprint-theorem": BlueprintTheorem, badge: Badge, absent: h("div") };
 
 const runtime = await openReactRuntime();
@@ -120,6 +122,7 @@ window.castHost = Object.freeze({
   committed: () => committed,
   runs: () => runs.map(({ id, source, signal }) => ({ id, source, aborted: signal?.aborted ?? null })),
   layouts: () => layouts,
+  graphRenders: () => graphRenders,
   caught: () => caught.slice(),
   checkThrowingReporter,
   hydrate, hydrateDocument, lazyGraph,

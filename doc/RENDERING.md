@@ -582,10 +582,13 @@ let renderers : Renderers g := {
   reaches the component, and server and client renders receive the same
   values. The boundary parses them once per text, so arrays and objects keep
   their identity across renders that do not change them, such as cursor moves:
-  effects that list them do not re-run, and `memo` works. Cast adds
-  `attributes`: fresh props for the component's root, with the block's source
-  address, focus and change markers (`data-verso-block`, `data-verso-focus`,
-  ...). Spread them to keep navigation and highlights. `key`, `ref`,
+  effects that list them do not re-run. Cast adds `attributes`: props for the
+  component's root, with the block's source address, focus and change markers
+  (`data-verso-block`, `data-verso-focus`, ...), and any callbacks a host's
+  renderer adds. Spread them to keep navigation and highlights. They keep
+  their identity while their contents are the same, so a `memo` component
+  skips renders that change nothing, such as a cursor move elsewhere; one
+  with `children` re-renders with the document. `key`, `ref`,
   `children` and `__proto__` are dropped. Inline mounts get empty
   `attributes` and must render phrasing content.
 - **Children.** With `children := true`, the extension's rendered children

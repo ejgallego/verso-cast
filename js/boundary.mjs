@@ -41,9 +41,25 @@
  *   errors in development, so the default does nothing.
  * - `hydrate`, see above.
  */
+/** Equal plain objects and arrays, compared by content; anything else, such as
+ * a function, by identity. */
+function sameValue(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!plain(a) || !plain(b) || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
+function plain(value) {
+  if (value === null || typeof value !== "object") return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === Array.prototype || prototype === null;
+}
+
 export function createBoundary(React, { fallback, onError, hydrate = false } = {}) {
   const { Component, cloneElement, createContext, createElement, isValidElement, useContext, useEffect,
-    useLayoutEffect, useMemo, useState } = React;
+    useLayoutEffect, useMemo, useRef, useState } = React;
   const SignalContext = createContext(null);
   const onServer = typeof document === "undefined";
   // A layout effect runs before paint; servers run neither, and React 18 warns
@@ -56,8 +72,12 @@ export function createBoundary(React, { fallback, onError, hydrate = false } = {
 
   function Mounted({ component, json, attributes, children }) {
     const props = useMemo(() => JSON.parse(json), [json]);
-    // Native decorations may include functions that change between renders.
-    return createElement(component, { ...props, attributes }, children);
+    // Cast builds `attributes` afresh on every render. Keep the previous object
+    // while its contents are the same, so `memo` components skip renders that
+    // change nothing; a changed callback is a new value and comes through.
+    const kept = useRef(attributes);
+    if (!sameValue(kept.current, attributes)) kept.current = attributes;
+    return createElement(component, { ...props, attributes: kept.current }, children);
   }
 
   // All gates in the first commit repeat the server tree. Later insertions
