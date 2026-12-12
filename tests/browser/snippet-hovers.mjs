@@ -26,7 +26,18 @@ const unmount = id => {
   roots.delete(id);
   container.remove();
 };
-window.castHovers = Object.freeze({ render, unmount,
+// React 19.2's Activity runs effect cleanups when hidden, and the setups
+// again when shown, without rendering again.
+const activity = mode => {
+  let root = roots.get("activity");
+  if (!root) {
+    const container = document.body.appendChild(Object.assign(document.createElement("div"), { id: "activity" }));
+    roots.set("activity", root = createRoot(container));
+  }
+  root.render(React.createElement(React.StrictMode, null,
+    React.createElement(React.Activity, { mode }, React.createElement(View))));
+};
+window.castHovers = Object.freeze({ render, unmount, activity, hasActivity: Boolean(React.Activity),
   async immediate() {
     // Observe the actual Lean callbacks, since detached DOM nodes alone
     // cannot tell us whether Preact retained the highlighter.
