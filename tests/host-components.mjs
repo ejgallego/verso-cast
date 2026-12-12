@@ -134,12 +134,15 @@ async function check(name) {
   await settle();
   const started = (await runs()).length;
   const layouts = await page.evaluate(() => window.castHost.layouts());
+  const graphRenders = await page.evaluate(() => window.castHost.graphRenders());
   await show(1, path);
   assert.equal(await placement.getAttribute("data-verso-focus"), "cursor");
   await settle();
   assert.equal((await runs()).length, started, `${label}: a cursor move does not restart the placement`);
   assert.equal(await page.evaluate(() => window.castHost.layouts()), layouts,
     `${label}: a cursor move gives the graph the same nodes array`);
+  assert.equal(await page.evaluate(() => window.castHost.graphRenders()), graphRenders,
+    `${label}: a cursor move elsewhere does not re-render a memoized component`);
 
   await show(2);
   const alert = page.locator("[role=alert][data-verso-host=blueprint-graph]");
