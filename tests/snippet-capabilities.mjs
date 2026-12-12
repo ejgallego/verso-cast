@@ -265,6 +265,21 @@ async function checkHovers(name) {
   await page.mouse.move(0, 0);
   await page.evaluate(() => window.castHovers.unmount("second"));
 
+  // Hidden, then shown again by React's Activity: hovers still open.
+  if (await page.evaluate(() => window.castHovers.hasActivity)) {
+    const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))));
+    for (const mode of ["visible", "hidden", "visible"]) {
+      await page.evaluate(mode => window.castHovers.activity(mode), mode);
+      await frame();
+    }
+    const revealed = page.locator('#activity [data-verso-kind="lean"] .const.token').first();
+    await revealed.scrollIntoViewIfNeeded();
+    await revealed.hover();
+    await page.locator("#activity [data-verso-hover-popover]").waitFor({ timeout: 5_000 });
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => window.castHovers.unmount("activity"));
+  }
+
   // A token at the bottom of the viewport opens its hover above it.
   await page.evaluate(() => {
     window.scrollTo(0, 0);
