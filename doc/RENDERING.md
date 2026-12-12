@@ -615,11 +615,23 @@ let renderers : Renderers g := {
   starting. `null` outside a boundary.
 - **Server rendering.** On the server the boundary renders the mount's
   `staticFallback?`, built only then, with the block's attributes, or nothing,
-  so client-only components never run there. A host that hydrates
-  server-rendered markup creates the boundary with `{ hydrate: true }`: its
-  first render repeats the server's, and the component renders right after.
-  Create a separate factory per hydrating root. Later insertions in that root
-  render live. Other client roots render the component directly.
+  so client-only components never run there. While hydrating, a mount repeats
+  the server's render, and the component renders right after; any other
+  render, including a mount added to a root that has hydrated, renders the
+  component directly.
+  - **React** tells each mount whether it is hydrating, also for content
+    under `Suspense` that hydrates after the rest of the root.
+  - **`preact/compat`** cannot, so a Preact host that hydrates wraps each
+    root's element in the factory's `HydrationRoot`:
+
+    ```js
+    const { Boundary, HydrationRoot } = createBoundary(React);
+    hydrate(<HydrationRoot><Document /></HydrationRoot>, container);
+    ```
+
+    Each `HydrationRoot` ends hydration at its own first commit, so islands
+    hydrated one after another, from one factory, do not interfere. It is
+    harmless under React.
 - **Suspension.** A pending lazy component leaves just its mount empty until
   it resolves. A rejected loader reaches that mount's error boundary.
 - **Render time.** `HostComponents.mount` mounts by hand, for instance from a
