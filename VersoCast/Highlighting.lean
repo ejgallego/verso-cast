@@ -204,12 +204,16 @@ rendered tokens, which tracks the token under the pointer. Moving onto a token
 with a hover shows it; moving onto other code, or out of the element, hides it.
 The token tree arrives as children, so a hover changes only this element's own
 nodes. Anchor positioning, where the browser has it, puts the hover at its
-token. -/
-def Highlighter.create (hooks : TokenHooks := {}) : ReactM Highlighter := do
+token. Pass `createBoundary(React).Boundary` as `boundary?` to isolate a
+custom hover and show the built-in hover if rendering fails. -/
+def Highlighter.create (hooks : TokenHooks := {})
+    (boundary? : Option (FunctionComponent Props) := none) : ReactM Highlighter := do
   let indexKey ← js#"data-verso-token-index"
   let detailKey ← js#"detail"
   let empty ← js#""
   let popover ← createPopover hooks
+  let protected? ← boundary?.mapM fun boundary => do
+    return (boundary, ← createPopover {})
   let component ← FunctionComponent.ofLean fun (props : Props.WithData (Array Token)) => do
     let tokens : Array Token ← LeanRef.fromJSL (← Props.WithData.data props)
     -- The open token as `index:hash`: after an edit, an index whose token
@@ -263,7 +267,17 @@ def Highlighter.create (hooks : TokenHooks := {}) : ReactM Highlighter := do
       | some (index, token) =>
         let data ← Props.WithData.make (← LeanRef.toJSL (index, token))
         Js.Object.set (Props.WithData.asProps data) (← js#"key") active
-        pure (Js.Nullable.ofJs (← Node.functionComponent popover data (← Js.Array.empty)))
+        let child ← Node.functionComponent popover data (← Js.Array.empty)
+        match protected? with
+        | none => pure (Js.Nullable.ofJs child)
+        | some (boundary, fallback) =>
+          -- Only an open hover mounts a boundary. The fallback is a separate
+          -- component so its content is built only after a render failure.
+          let plain ← Node.functionComponent fallback data (← Js.Array.empty)
+          let props ← js%{ "key" := active, "resetKey" := active,
+            "name" := (← js#"Token hover"), "inline" := (← JsValue.ofBool true),
+            "errorFallback" := plain }
+          pure (Js.Nullable.ofJs (← Node.functionComponent boundary props (← Js.Array.ofArray #[child])))
     jsx%{<code className="hl lean" data-verso-hovers="true"
       onMouseOver={over} onMouseLeave={leave} onClick={click}>
       {Props.WithData.children props}{pure hover}</code>}

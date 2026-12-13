@@ -12,7 +12,9 @@
  *   once per text, so arrays and objects keep their identity between renders,
  *   and with `attributes`, the props for its root element.
  * - **Errors.** A child that throws while rendering, or in a lifecycle method,
- *   shows the fallback in its place; the rest of the document stays. Changing
+ *   shows the fallback in its place. A mount may supply an `errorFallback`
+ *   element, such as a token's built-in hover, in place of the retry UI.
+ *   The optional error reporter still runs. Changing
  *   `resetKey` renders the child again; so does `retry`, until then.
  * - **Signal.** `useBoundarySignal()` gives the child an `AbortSignal` that
  *   aborts, synchronously at commit, when the boundary unmounts, when its child
@@ -161,6 +163,7 @@ export function createBoundary(React, { fallback, onError } = {}) {
         children } = this.props;
       const failure = this.state.error;
       if (failure) {
+        if (this.props.errorFallback != null) return this.props.errorFallback;
         const retry = () => this.setState(state => state.error === failure ?
           { error: null, controller: new AbortController() } : null);
         return showError({ error: failure.value, name, inline, retry, attributes: { ...attributes } });

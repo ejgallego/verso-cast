@@ -169,4 +169,14 @@ def HoverView : ReactM (FunctionComponent Props) := do
       {Renderer.renderBlocks styles (blocks revised) { chrome := .bare } renderers}
       <pre className="exported">{pure exported}</pre></div>}
 
+/-- A host's live hover component can fail independently of the token tree. -/
+@[vir_export]
+def protectedCode (boundary host : FunctionComponent Props) : ReactM Node := do
+  let highlighter ← Highlighting.Highlighter.create {
+    hover := fun token => do
+      let props ← js%{ "text" := (← JsValue.ofString token.content) }
+      return some (← Node.functionComponent host props (← Js.Array.empty))
+  } (boundary? := some boundary)
+  highlighter.code sampleHighlight
+
 end VersoCastTests.SnippetCapabilities

@@ -2,11 +2,36 @@
 // Bundled once per runtime (React 19, React 18, preact/compat) by aliasing "react".
 import * as React from "react";
 import { createRoot } from "react-dom/client";
+import { createBoundary } from "verso-cast/boundary";
 import { openReactRuntime } from "../../tools/browser-runtime.mjs";
 
 const runtime = await openReactRuntime();
 const View = runtime.call("VersoCastTests.SnippetCapabilities.HoverView");
 const roots = new Map();
+// The protected fixture mounts separately from the ordinary hover tests.
+const failures = [];
+const { Boundary, useBoundarySignal } = createBoundary(React, {
+  onError: (error, info) => failures.push([error.message, info.name]),
+});
+let fail = true;
+function HostHover({ text }) {
+  if (!useBoundarySignal()) throw Error("missing hover signal");
+  if (fail && text === "Nat.add") throw Error("host hover failed");
+  return React.createElement("span", { "data-protected-hover": true }, text);
+}
+window.protectedHover = {
+  mount() {
+    const node = document.createElement("div");
+    node.id = "protected";
+    document.body.prepend(node);
+    const root = createRoot(node);
+    roots.set(node.id, root);
+    root.render(runtime.call("VersoCastTests.SnippetCapabilities.protectedCode", Boundary, HostHover));
+  },
+  recover() { fail = false; },
+  failures,
+};
+
 const render = (id, props = {}) => {
   let root = roots.get(id);
   if (!root) {
