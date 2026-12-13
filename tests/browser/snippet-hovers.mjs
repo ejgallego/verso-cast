@@ -82,6 +82,10 @@ window.castHovers = Object.freeze({ render, unmount, activity, hasActivity: Bool
     try {
       for (let i = 0; i < 5; i++) {
         render("immediate");
+        // Even a pointer event before passive effects must not retain a
+        // detached token as the dismissal trigger.
+        document.querySelector("#immediate .var.token").dispatchEvent(
+          new MouseEvent("mouseover", { bubbles: true }));
         unmount("immediate");
       }
     } finally { options.vnode = previous; }

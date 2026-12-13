@@ -395,9 +395,14 @@ let highlighter ← Highlighting.Highlighter.create {
     the token, in which case leaving the sample dismisses the popup.
   - Enter or Space runs the focused token's `activate?` action once per
     press. For a token without an action, either key reopens its description.
-  - The tab stop and button roles for actionable tokens are added after
-    mount. Static output, `Highlighter.plain` and code inside a link,
-    button or editable region add neither.
+  - VIR's `Hooks.useRovingFocus` manages the Tab stop and arrow navigation.
+    Cast assigns button roles to eligible actionable tokens after mount.
+    Static output, `Highlighter.plain` and code inside a link, button or
+    editable region add neither.
+  - `Hooks.useDismiss` handles outside presses, focus changes and Escape
+    from popup controls. Cast also handles Escape and blur on the token
+    immediately, before the document listener can run. Keys used to compose
+    text stay with the input method.
 - **Pointer behaviour.**
   - A hover opens once the pointer rests on its token for
     `--verso-hover-delay` (300ms), and its token is highlighted then.

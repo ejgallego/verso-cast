@@ -179,6 +179,14 @@ async function checkKeyboard(name) {
   await stops.nth(2).waitFor();
   assert.equal(await stops.count(), 3, "one tab stop per sample");
   await press("Tab");
+  await press("Tab"); // the first sample may still be waiting for its document listener
+  await app.locator("p :focus").waitFor();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await app.locator('[data-verso-kind="lean"] [role="tooltip"]').count(), 0,
+    "a fast Tab out of a sample leaves no stale tooltip");
+  await press("Shift+Tab");
+  await press("Shift+Tab");
+  await press("Tab");
   await press("Escape"); // before Preact's deferred document listener runs
   await popup.waitFor({ state: "detached" });
   assert.equal(await focused.textContent(), "x");
@@ -189,6 +197,9 @@ async function checkKeyboard(name) {
   const first = stops.first();
   await app.locator(".var.token[aria-describedby]").waitFor();
   const description = await first.getAttribute("aria-describedby");
+  await first.dispatchEvent("keydown", { key: "Escape", isComposing: true });
+  assert.equal(await first.getAttribute("aria-describedby"), description,
+    "Escape during composition belongs to the input method");
   assert.equal(await popup.evaluate(node => getComputedStyle(node).animationName), "none",
     "keyboard inspection skips the pointer delay");
   await first.hover();
@@ -251,6 +262,9 @@ async function checkKeyboard(name) {
   await popup.filter({ hasText: "Addition, revised." }).waitFor();
   await press("Shift+ArrowLeft");
   assert.equal(await focused.textContent(), "Nat.add", "modified arrows remain native");
+  await focused.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  assert.equal(await page.locator("body").getAttribute("data-actions"), null,
+    "confirming composition does not activate a token");
   await page.keyboard.down("Enter");
   await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
@@ -350,6 +364,12 @@ async function checkHovers(name) {
   // The constant sits past the pre's right edge: scroll it into view first.
   const constant = block.locator(".const.token");
   await constant.scrollIntoViewIfNeeded();
+  await block.locator('[tabindex="0"]').waitFor();
+  await block.evaluate(node => {
+    window.tabWrites = 0;
+    window.tabObserver = new MutationObserver(records => { window.tabWrites += records.length; });
+    window.tabObserver.observe(node, { subtree: true, attributes: true, attributeFilter: ["tabindex"] });
+  });
   await constant.hover();
   await popover.waitFor();
   assert.equal(await popover.count(), 1);
@@ -357,6 +377,10 @@ async function checkHovers(name) {
   assert.equal(await popover.locator(".sep").count(), 1, "Verso's separator");
   assert.equal(await popover.locator(".docstring").textContent(), "Addition of natural numbers.");
   await shown();
+  assert.equal(await page.evaluate(() => {
+    window.tabObserver.disconnect();
+    return window.tabWrites;
+  }), 0, "opening a hover does not reset the group's tab order");
   const geometry = await page.evaluate(() => {
     const box = element => element.getBoundingClientRect().toJSON();
     const popover = document.querySelector("[data-verso-hover-popover]");
