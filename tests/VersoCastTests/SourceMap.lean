@@ -40,4 +40,14 @@ private meta def map : SourceMap :=
 #guard map.find? { line := 9, character := 0 } == none
 #guard (Lean.fromJson? (Lean.toJson map) : Except String SourceMap).toOption == some map
 
+#guard (map.locate? "part-root-block-0-block-1-block-0").map (·.path) == some "part-root-block-0"
+#guard (map.locate? "part-root-part-0-block-0-item-2-block-1").map (·.path) ==
+  some "part-root-part-0-block-0"
+private meta def nested : SourceMap := { entries := #[
+  { range := ⟨⟨0, 0⟩, ⟨0, 1⟩⟩, path := "part-root-block-1" },
+  { range := ⟨⟨0, 0⟩, ⟨0, 1⟩⟩, path := "part-root-block-1-block-0" }] }
+#guard (nested.locate? "part-root-block-10-block-0").isNone
+#guard (nested.locate? "part-root-block-1-block-0-block-2").map (·.path) ==
+  some "part-root-block-1-block-0"
+
 end VersoCastTests.SourceMap

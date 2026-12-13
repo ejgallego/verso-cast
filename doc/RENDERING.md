@@ -225,8 +225,8 @@ return renderPage(bridge, state, { debug, cursor, highlightChanges });
 
 `bridge.locate(data, path)` returns `{found, range}`: the LSP range of the
 top-level block or heading at a render path in a decoded snapshot, for
-revealing it with the editor's `revealLocation`. Nested paths are not found;
-try their ancestors. Use it only while `matchesSelection` holds, since an
+revealing it with the editor's `revealLocation`. Nested paths resolve to their
+nearest mapped ancestor. Use it only while `matchesSelection` holds, since an
 older page's ranges address an older version.
 
 `cursor` is an LSP `{line, character}` in the displayed page's version, or
@@ -724,7 +724,10 @@ source syntax Verso retains for a module's finished document; any genre can use 
 The Manual preview supplies both markers: focus from its source map, and changes
 from comparing a page with the previous version's, ignoring the source-offset
 numbering of highlighted code tokens, which an edit above them shifts without
-changing them.
+changing them. Custom extensions retain exact data equality, including fields
+named `occurrence`. The bridge resolves nested render paths to their closest
+mapped source ancestor, even through fragments. Within a mounted preview,
+cursor motion that stays on the same focus path reuses the rendered tree.
 
 ## Native attributes and ownership
 

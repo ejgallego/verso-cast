@@ -30,7 +30,8 @@ export function measure(update, committed, first) {
   const ordered = [start, requested, received, decoded, committed].every(Number.isFinite) &&
     start <= requested && requested <= received && received <= decoded && decoded <= committed;
   if (!ordered || serverNanos > nanos(received - requested))
-    return { measurement: { label, span: "server only", phases: server },
+    return { measurement: { label, span: "server only", phases: server,
+      about: "Only the phases measured by the server are included. Browser timings were inconsistent." },
       warning: "Browser readings were inconsistent with the server's; showing the server phases." };
   const phases = [
     ...(notified !== undefined ? [{ key: "lean", label: "Lean", nanos: nanos(requested - notified) }] : []),
@@ -95,11 +96,11 @@ function revealOnDoubleClick(bridge, state, reveal) {
     if (!reveal || !bridge.locate || !state.lastGood || !state.matchesSelection) return;
     if (!(event.target instanceof Element)) return;
     if (event.target.closest("a, button, input, select, textarea, summary")) return;
-    for (let node = event.target.closest("article [data-verso-block]"); node;
-        node = node.parentElement?.closest("article [data-verso-block]")) {
-      const located = bridge.locate(state.lastGood.value, node.getAttribute("data-verso-block"));
-      if (located.found) { reveal(located.range); return; }
-    }
+    const node = event.target.closest("article [data-verso-block]");
+    if (!node) return;
+    // The bridge sees source ancestors even when a fragment has no DOM node.
+    const located = bridge.locate(state.lastGood.value, node.getAttribute("data-verso-block"));
+    if (located.found) reveal(located.range);
   };
 }
 

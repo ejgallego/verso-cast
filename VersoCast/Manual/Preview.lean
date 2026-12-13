@@ -51,15 +51,15 @@ structure Bridge where
   view : FunctionComponent (Props.WithData Snapshot)
   /-- `locate(data, path)`: where the top-level block or heading at a render path
   sits in a decoded snapshot's source, as `{found, range}` with an LSP range,
-  for revealing it in the editor. Nested paths are not found: try their ancestors. -/
+  for revealing it in the editor. Nested paths resolve to their nearest mapped source ancestor. -/
   locate : Js.Function2 Js.Any Js.Any Js.Object
 
-/-- Content equality for change highlighting: extension names and data, with
-occurrence numbering ignored. Identity and rendering are unaffected. -/
+/-- Change highlighting compares extension names and data. For built-in
+highlighted code it ignores token occurrence offsets. -/
 private def sameBlock (left right : Verso.Genre.Manual.Block) : Bool :=
-  left.name == right.name && dataEqualIgnoringOccurrences left.data right.data
+  left.name == right.name && sameExtensionData left.name left.data right.data
 private def sameInline (left right : Verso.Genre.Manual.Inline) : Bool :=
-  left.name == right.name && dataEqualIgnoringOccurrences left.data right.data
+  left.name == right.name && sameExtensionData left.name left.data right.data
 
 /-- Paths that changed from `previous` to `current`, when both are pages of the
 same file in different versions. A page compared with itself has no changes. -/
@@ -154,10 +154,18 @@ def create (config : Config := {}) : RuntimeM Bridge := do
     let previous := if ← missing prevRaw then data else asSnapshotRef prevRaw
     let compare ← Js.Function.ofLean0 do
       LeanRef.toJSL (changedPaths (← LeanRef.fromJSL previous) snapshot)
-    let changedIds : Array String ← LeanRef.fromJSL
-      (← Hooks.useMemo compare (← js#[Js.erase data, Js.erase previous]))
-    Renderer.render styles snapshot.document { debug, changedIds, focus }
-      (renderers := renderers snapshot.page matchesSelection)
+    let changes ← Hooks.useMemo compare (← js#[Js.erase data, Js.erase previous])
+    -- Cursor coordinates affect the tree only through the resolved focus.
+    -- Keep this memo local to this mounted view and its runtime.
+    let render ← Js.Function.ofLean0 do
+      let changedIds : Array String ← LeanRef.fromJSL changes
+      Renderer.render styles snapshot.document { debug, changedIds, focus }
+        (renderers := renderers snapshot.page matchesSelection)
+    let focusKey ← match focus with
+      | some path => pure (Js.erase (← JsValue.ofString path))
+      | none => pure (Js.erase (← Js.Nullable.null (α := Js.String)))
+    Hooks.useMemo render (← js#[Js.erase data, Js.erase changes, focusKey,
+      Js.erase (← JsValue.ofBool debug), Js.erase (← JsValue.ofBool matchesSelection)])
   let locate ← Js.Function.ofLean2 fun (data path : Js.Any) => do
     if ← missing data then
       return ← js%{ "found" := (← JsValue.ofBool false) }
@@ -165,7 +173,7 @@ def create (config : Config := {}) : RuntimeM Bridge := do
       return ← js%{ "found" := (← JsValue.ofBool false) }
     let snapshot : Snapshot ← LeanRef.fromJSL (asSnapshotRef data)
     let path ← JsValue.toString path
-    match snapshot.sourceMap.entries.find? (·.path == path) with
+    match snapshot.sourceMap.locate? path with
     | none => js%{ "found" := (← JsValue.ofBool false) }
     | some { range, .. } =>
       let position (point : Lean.Lsp.Position) : RuntimeM Js.Object := do

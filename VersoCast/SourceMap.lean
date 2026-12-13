@@ -37,4 +37,15 @@ def SourceMap.find? (map : SourceMap) (position : Lsp.Position) : Option String 
   (within.orElse fun _ =>
     map.entries.find? fun { range, .. } => compare position range.end == .eq).map (·.path)
 
+/-- Find the nearest mapped source ancestor, including the path itself.
+Fragments and transparent extensions need not have DOM nodes. Only whole
+path segments match, so block 1 cannot capture block 10. -/
+def SourceMap.locate? (map : SourceMap) (path : String) : Option SourceMap.Entry := Id.run do
+  let mut best : Option SourceMap.Entry := none
+  for entry in map.entries do
+    if entry.path == path then return some entry
+    if path.startsWith (entry.path ++ "-") && best.all (·.path.length < entry.path.length) then
+      best := some entry
+  return best
+
 end VersoCast
