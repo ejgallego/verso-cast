@@ -149,8 +149,8 @@ try {
   const headline = timing.locator("[data-verso-debug-headline]");
   assert.match(await headline.textContent(), / · \d+\.\d kB$/, "the payload sits beside the total");
   assert.match(await headline.locator("span").last().getAttribute("title"), /^payload \d+\.\d kB$/);
-  assert.match(await headline.locator("span").first().getAttribute("title"), /Keystroke-to-notification/,
-    "the span's explanation is on hover");
+  assert.match(await headline.textContent(), /server only/);
+  assert.match(await headline.locator("span").first().getAttribute("title"), /Only the phases measured by the server/);
   await timing.locator("summary").click();
   await timing.locator("select").selectOption("1");
   // A reply that takes its reported server time partitions edit → commit fully.
@@ -171,6 +171,8 @@ try {
   assert.ok(Math.abs(total - sum) <= 4, `phases partition the measured span (${sum} vs ${total} ns)`);
   assert.ok(total >= (callsBeforeDebug + 1) * 1e6 + 9e5, "the span covers the server time");
   assert.match(await timing.textContent(), /edit → commit/);
+  assert.match(await headline.locator("span").first().getAttribute("title"), /Keystroke-to-notification/,
+    "the span's explanation is on hover");
   assert.equal(await timing.getAttribute("data-verso-scale"), "1", "the chosen scale survives new updates");
   assert.ok(await timing.locator("[data-verso-trend] [data-verso-sample-nanos]").count() >= 2,
     "the summary row shows the trend of recent updates");
@@ -195,6 +197,25 @@ try {
   await page.evaluate(() => window.manualPreview.moveCursor(1));
   await outlined("part-root-block-0");
   assert.equal(await focused.count(), 1);
+  // Time the held page through React commit. Assert work counts, not durations.
+  const moves = await page.evaluate(async () => {
+    const preview = window.manualPreview;
+    const sample = async (line, character) => {
+      const before = preview.articles, start = performance.now();
+      await preview.moveCursor(line, character);
+      return { ms: performance.now() - start, builds: preview.articles - before };
+    };
+    const same = [], cross = [];
+    for (let i = 0; i < 6; i++) {
+      same.push(await sample(1 + i % 2, 1));
+      cross.push(await sample(2 - i % 2, 0));
+    }
+    return { same, cross };
+  });
+  assert.ok(moves.same.every(move => move.builds === 0), "same-block cursor changes reuse the rendered page");
+  assert.ok(moves.cross.every(move => move.builds > 0), "changing the focused block updates the article");
+  for (const [kind, samples] of Object.entries(moves))
+    console.log(`Intro cursor moves (${kind} block), ms: ${samples.map(move => move.ms.toFixed(1)).join(", ")}`);
   // The outline scrolls clear of the sticky header.
   await page.evaluate(() => window.manualPreview.moveCursor(35));
   await focused.waitFor({ state: "detached" });
@@ -386,6 +407,17 @@ try {
     inventory[index].fallbacks = comparison.fallbacks;
     for (const name of handledExtensions)
       assert.equal(comparison.fallbacks.includes(name), false, `${sample.module}: handled ${name}`);
+    if (sample.name === "hovers") {
+      const token = page.locator("#app .token").filter({ hasText: /^double$/ }).first();
+      await token.dblclick();
+      assert.deepEqual((await revealed()).at(-1), range(43, 44),
+        "nested code resolves the source path of its enclosing fragment");
+      const before = (await revealed()).length;
+      await token.hover();
+      await page.locator("#app [data-verso-hover-popover] .docstring").dblclick();
+      assert.equal((await revealed()).length, before, "selecting hover text does not reveal source");
+      await page.mouse.move(0, 0);
+    }
     if (sample.name === "products") {
       assert.equal(await page.locator("#app table thead th").count(), 5);
       assert.equal(await page.locator("#app table tbody tr").count(), 5);

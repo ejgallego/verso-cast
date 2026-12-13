@@ -102,7 +102,7 @@ Each named test below runs with `npm run <name>`.
 | `test:reference-setup` | Reference-manual patching, edit-protection preflight and idempotent recovery |
 | `test:preview-server` | Actual Lean LSP/RPC references, version guards, same-version worker restart and error admission |
 | `test:preview-client` | Native React StrictMode, decoder replacement, stale replies, batched editor progress and cleanup |
-| `test:reference-manual` | Six real Manual pages, generated-codec rendering parity, consumer extensions and widget lifecycle |
+| `test:reference-manual` | Six real Manual pages and a hover tour, generated-codec rendering parity, consumer extensions and widget lifecycle |
 | `test:json-safe` | Generated native writer, matched public SDK, typed Manual observations on both Wasm profiles |
 
 Browser tests use real React and Chromium. They check components, not VS Code
@@ -111,7 +111,7 @@ itself, and are correctness tests rather than performance benchmarks.
 ### Renderer benchmark
 
 `npm run bench:render` times the reference-manual widget's compiled code on the
-six sample pages, in separately timed calls: decoding the page JSON in Lean;
+sample pages, in separately timed calls: decoding the page JSON in Lean;
 two alternatives through VIR's object codec: `rpcjson` (an already-parsed
 reply as VIR's former recursive `RpcJson` shape, then `FromJson`) and `typed`
 (JavaScript parsing of the generated writer's output, converted by the generated
@@ -246,13 +246,17 @@ npm run test:reference-manual
 npm run test:preview-server
 ```
 
-This prepares the copy, builds the widget and six pages, and checks live/SSR
+This prepares the copy, builds the widget, six pages and a hover tour, and checks live/SSR
 agreement, controls, retained disclosures, refresh, stale replies, malformed
 input recovery and disposal. It uses the retained package emitted by the widget
 RPC, with a controlled transport rather than a real editor/LSP connection.
 React `act` drains test updates; stale-reply checks require a held request to be
 aborted on a page switch and delivered before checking the current page.
 Edits in this replay change serialized input, not the saved Manual source.
+
+The replay times cursor moves within and between blocks of the loaded Intro
+page. Samples include React development-mode updates and effects. The test
+checks that only a change in focus rebuilds the article, with no timing threshold.
 
 The public headless hook is exercised with host-owned abort signals and replacement
 sessions. It preserves the exact native RPC reference and captured session;

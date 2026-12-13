@@ -29,17 +29,23 @@ async function settle(action) {
   finally { globalThis.IS_REACT_ACT_ENVIRONMENT = previous; }
 }
 let current = 0, malformed = false, hold = false, timed = false, pending = [], calls = 0, documentVersion = 1;
-let lastReply, lastRequestSignal, cursorLine = 35;
+let lastReply, lastRequestSignal, cursorLine = 35, cursorCharacter = 0, articles = 0;
 // Stub source map: lines 1 and 2 address a block and a heading of any page.
 const entry = (path, line) => ({ path, range: { start: { line, character: 0 }, end: { line: line + 1, character: 0 } } });
-const sourceMapJson = JSON.stringify({ entries: [entry("part-root-block-0", 1), entry("part-root-part-0-heading", 2)] });
+const sourceMapJson = JSON.stringify({ entries: [
+  entry("part-root-block-0", 1), entry("part-root-part-0-heading", 2),
+  // The hover tour's first code block is a concat with no DOM of its own.
+  entry("part-root-part-0-block-1", 43),
+] });
 const session = { call(method, params, options) {
   if (method !== "VersoCast.Manual.Preview.Server.document" || params.expectedVersion !== documentVersion)
     throw Error(`unexpected preview request: ${method}`);
   calls++;
-  // Deterministic server phases: call n waits n ms.
+  // Call n reports n ms of snapshot wait. Instant replies deliberately
+  // overreport encoding time to test the server-only fallback on slow clients.
+  const encodeNanos = timed ? 4e5 : 60e9;
   const timing = [["snapshot-wait", "Snapshot", calls * 1e6], ["checked-wait", "Check", 2e5],
-    ["evaluate", "Evaluate", 3e5], ["encode", "Encode", 4e5]].map(([key, label, nanos]) => ({ key, label, nanos }));
+    ["evaluate", "Evaluate", 3e5], ["encode", "Encode", encodeNanos]].map(([key, label, nanos]) => ({ key, label, nanos }));
   const result = { uri, version: documentVersion, snapshotRef: Object.freeze({ __rpcref: calls }),
     documentJson: malformed ? "not JSON" : documents[current], sourceMapJson, hasErrors: false, timing };
   lastReply = result;
@@ -58,7 +64,14 @@ const runtime = await createVirRuntime({
   wasmUrl: new URL("widget-runtime.wasm", location.href).href,
   irPackageSet: [new Uint8Array(await (await fetch("widget.irpkg")).arrayBuffer())],
   defaultHostBindings: () => createBrowserHostBindings({
-    reactHostBindings: createBrowserReactHostBindings,
+    reactHostBindings(lifecycle) {
+      const bindings = createBrowserReactHostBindings(lifecycle);
+      const create = bindings["react.node.createElement"];
+      return { ...bindings, "react.node.createElement": (tag, props, children) => {
+        if (tag === "article") articles++;
+        return create(tag, props, children);
+      } };
+    },
   }),
 });
 const View = runtime.call("CastManualPreview.createComponent");
@@ -83,7 +96,7 @@ function TestHost({ selection, position, decode, view, locate, debugPanel, inspe
 }
 let uri = "file:///Manual/Intro.lean";
 const render = () => root.render(React.createElement(View,
-  { pos: { uri, line: cursorLine, character: 0 }, pageHost: TestHost, selection }));
+  { pos: { uri, line: cursorLine, character: cursorCharacter }, pageHost: TestHost, selection }));
 const replaceSelection = notifiedAt => {
   if (controller) { controller.abort(); lifecycle.push("invalidated"); }
   controller = new AbortController();
@@ -186,7 +199,12 @@ window.manualPreview = {
     showStatic(index); await settle(replaceSelection);
   },
   edit: target => settle(() => edit(target)),
-  moveCursor: line => settle(() => { cursorLine = line; render(); }),
+  get articles() { return articles; },
+  moveCursor: (line, character = 0) => settle(() => {
+    cursorLine = line;
+    cursorCharacter = character;
+    render();
+  }),
   timed(value) { timed = value; },
   editExample: text => settle(() => editExample(text)),
   render: () => settle(render),
