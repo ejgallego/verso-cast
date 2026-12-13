@@ -87,8 +87,9 @@ background, and inherits the host's text colour. Embedded content usually wants
 declaration link inside the application. It receives the key, the destination
 and the lazy children; returning `none` keeps the plain `<a href>`.
 
-Cast does not generate DOM ids. Footnotes render in place, and links keep their
-destinations, so several embedded snippets on one page cannot collide.
+Footnotes render in place and links keep their destinations. Cast generates
+no anchor IDs for them. A live keyboard hover uses a temporary ID to link
+its description to the focused token.
 
 ## Genre extensions
 

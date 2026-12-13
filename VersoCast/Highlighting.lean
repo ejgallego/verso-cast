@@ -35,8 +35,7 @@ private def renderToken (key : String) (token : Token) (mark? : Option Mark := n
   unless binding.isEmpty do Js.Object.set props (← js#"data-binding") (← JsValue.ofString binding)
   if let some mark := mark? then
     Js.Object.set props (← js#"data-verso-token-index") (← JsValue.ofString (toString mark.index))
-    if mark.actionable then
-      Js.Object.set props (← js#"data-verso-token-action") (← js#"true")
+    if mark.actionable then Js.Object.set props (← js#"data-verso-token-action") (← js#"true")
   jsx%{<span @props={props}>{ProofWidgets.Html.text token.content}</span>}
 
 /-- A token, marked when `actionable?` is given: it joins the state's
@@ -270,9 +269,13 @@ def Highlighter.create (hooks : TokenHooks := {})
       | [indexText, hashText] => indexText.toNat? >>= fun index => tokens[index]? >>= fun token =>
         if toString (hash token) == hashText then some (index, token) else none
       | _ => none
-    let keyboard := open?.isSome && activeText.startsWith "k"
+    let inspected := activeText.startsWith "k"
+    let keyboard := open?.isSome && inspected
     let blur ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
-      if keyboard && (← Browser.DomM.toRuntime (Keyboard.leaving event)) then setOpen empty
+      -- An edit may have closed the popup while the token kept focus.
+      -- Forget that inspection on blur so undo cannot reopen it elsewhere.
+      if inspected && (open?.isNone || (← Browser.DomM.toRuntime (Keyboard.leaving event))) then
+        setOpen empty
     let over ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
       let index? ← tokenAt event
       if keyboard then

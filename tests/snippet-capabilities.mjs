@@ -189,29 +189,35 @@ async function checkKeyboard(name) {
   const first = stops.first();
   await app.locator(".var.token[aria-describedby]").waitFor();
   const description = await first.getAttribute("aria-describedby");
+  assert.equal(await popup.evaluate(node => getComputedStyle(node).animationName), "none",
+    "keyboard inspection skips the pointer delay");
   await first.hover();
   await page.mouse.move(0, 0);
   assert.equal(await first.getAttribute("aria-describedby"), description);
   assert.equal(await popup.getAttribute("id"), description, "pointer travel keeps the keyboard popup");
 
-  // Selecting popup text blurs the token without focusing another element.
-  const box = await popup.locator("code").evaluate(node => {
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    return range.getBoundingClientRect().toJSON();
-  });
-  await page.mouse.move(box.x + 1, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.right - 1, box.y + box.height / 2, { steps: 5 });
-  await page.mouse.up();
-  assert.equal(await page.evaluate(() => getSelection().toString()), "Nat");
-  await page.mouse.move(0, 0);
-  await popup.waitFor({ state: "detached" });
-  await first.click();
-  await press("Enter");
-  await app.locator(".var.token[aria-describedby]").waitFor();
-  assert.equal(await first.getAttribute("aria-describedby"), await popup.getAttribute("id"));
-  await page.mouse.move(0, 0);
+  // Selection moves focus to the page or a focusable ancestor, e.g. a dialog.
+  for (const focusable of [false, true]) {
+    if (focusable) await app.evaluate(node => { node.tabIndex = -1; });
+    const box = await popup.locator("code").evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getBoundingClientRect().toJSON();
+    });
+    await page.mouse.move(box.x + 1, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.right - 1, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+    assert.equal(await page.evaluate(() => getSelection().toString()), "Nat");
+    await page.mouse.move(0, 0);
+    await popup.waitFor({ state: "detached" });
+    await first.click();
+    await press("Enter");
+    await app.locator(".var.token[aria-describedby]").waitFor();
+    assert.equal(await first.getAttribute("aria-describedby"), await popup.getAttribute("id"));
+    await page.mouse.move(0, 0);
+  }
+  await app.evaluate(node => node.removeAttribute("tabindex"));
   await press("ArrowRight");
   assert.equal(await focused.textContent(), "_");
   await press("End");
@@ -230,6 +236,18 @@ async function checkKeyboard(name) {
   await app.locator("[aria-describedby]").waitFor({ state: "detached" });
   await press("Home");
   await press("End");
+  await popup.filter({ hasText: "Addition, revised." }).waitFor();
+  await page.evaluate(() => window.castHovers.render("app"));
+  await popup.waitFor({ state: "detached" });
+  await press("Tab");
+  assert.equal(await app.locator("p :focus").textContent(), "theorem");
+  await page.evaluate(() => {
+    window.castHovers.render("app", { variant: 1 });
+    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  assert.equal(await app.locator('[data-verso-kind="lean"] [role="tooltip"]').count(), 0,
+    "undo after leaving the edited token must not resurrect its popup");
+  await press("Shift+Tab");
   await popup.filter({ hasText: "Addition, revised." }).waitFor();
   await press("Shift+ArrowLeft");
   assert.equal(await focused.textContent(), "Nat.add", "modified arrows remain native");
@@ -268,7 +286,7 @@ async function checkKeyboard(name) {
   await popup.waitFor({ state: "detached" });
   assert.equal(await focused.textContent(), "x", "closing a focused control returns to its token");
   await press("Enter");
-  await popup.waitFor();
+  await popup.hover();
   await press("Tab");
   await popup.waitFor({ state: "detached" });
   assert.equal(await app.locator("p :focus").textContent(), "theorem");
@@ -568,7 +586,15 @@ async function checkHovers(name) {
   await target.hover();
   await page.mouse.move(0, 0);
   assert.equal(await fallback.getAttribute("id"), id);
-  assert.equal(await page.evaluate(() => window.protectedHover.failures.length), 2,
+  await page.keyboard.press("Escape");
+  await fallback.waitFor({ state: "detached" });
+  // Reopen by pointer and switch to keyboard on the same failed boundary.
+  await target.hover();
+  await fallback.locator(".docstring").waitFor();
+  await page.keyboard.press("Enter");
+  await isolated.locator(".const.token[aria-describedby]").waitFor();
+  assert.equal(await target.getAttribute("aria-describedby"), await fallback.getAttribute("id"));
+  assert.equal(await page.evaluate(() => window.protectedHover.failures.length), 3,
     "switching input on a failed token does not report it again");
   testingFailure = false;
   await page.keyboard.press("Escape");

@@ -53,13 +53,15 @@ def ownToken? (event : SyntheticEvent) : Browser.DomM (Option Browser.Element) :
   unless ← target.matchesSelector (← js#"[tabindex='0']") do return none
   return some target
 
-/-- Pressing on selectable popup text can blur the token without focusing
-another element. Keep the popup until the pointer leaves in that case. -/
+/-- Pressing on selectable popup text can move focus to an enclosing
+dialog or to the page. Keep the popup until the pointer leaves in that
+case, but still dismiss it when Tab reaches another control. -/
 def leaving (event : SyntheticEvent) : Browser.DomM Bool := do
   let some code ← (← ReactM.run (SyntheticEvent.currentTarget event)).asElement | return true
   if let some next := Js.Nullable.toOption
       (← Browser.Element.fromAnyNullable (← Js.Object.get event (← js#"relatedTarget"))) then
-    return !(← Browser.DOMNode.contains code next)
+    if ← Browser.DOMNode.contains code next then return false
+    unless ← Browser.DOMNode.contains next code do return true
   return (Js.Nullable.toOption (← code.querySelector (← js#":scope > [data-verso-hover-popover]:hover"))).isNone
 
 def hasFocus (ref : ElementRef) (popupOnly := false) : Browser.DomM Bool := do
