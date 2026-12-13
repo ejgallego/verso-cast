@@ -4,7 +4,7 @@ open Lake DSL
 require verso from git "https://github.com/leanprover/verso" @
   "38c6773641843621c38125e220702c6230a3faae"
 require lean_vir from git "https://github.com/leanprover/lean-vir" @
-  "48ac7937c67276bb4df53a3800ab7cfb1ec170a9"
+  "79276c3da3c3f23e655db9c76beb00801a83d0a6"
 
 package «verso-cast» where
   leanOptions := #[⟨`experimental.module, true⟩]
