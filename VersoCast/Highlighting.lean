@@ -37,7 +37,6 @@ private def renderToken (key : String) (token : Token) (mark? : Option Mark := n
     Js.Object.set props (← js#"data-verso-token-index") (← JsValue.ofString (toString mark.index))
     if mark.actionable then
       Js.Object.set props (← js#"data-verso-token-action") (← js#"true")
-      Js.Object.set props (← js#"role") (← js#"button")
   jsx%{<span @props={props}>{ProofWidgets.Html.text token.content}</span>}
 
 /-- A token, marked when `actionable?` is given: it joins the state's
@@ -182,14 +181,15 @@ the code element, and anchor names do not leave it (`anchor-scope`), so one
 anchor name serves every code element on a page. Nothing when `hover` gives
 none. -/
 private def createPopover (hooks : TokenHooks) :
-    RuntimeM (FunctionComponent (Props.WithData (Nat × Token))) := do
+    RuntimeM (FunctionComponent (Props.WithData (Nat × Token × Bool))) := do
   -- Events inside the hover are not the code's: no new hover, no click action.
   let stop ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) =>
     Browser.DomM.toRuntime (ReactM.run (SyntheticEvent.stopPropagation event))
   FunctionComponent.ofLean fun props => do
-    let (index, token) ← LeanRef.fromJSL (← Props.WithData.data props)
-    let description ← Keyboard.useDescription index
-    let some content ← hooks.hover token | return ← Node.text (← js#"")
+    let (index, token, keyboard) ← LeanRef.fromJSL (← Props.WithData.data props)
+    let content? ← hooks.hover token
+    let description ← Keyboard.useDescription index (keyboard && content?.isSome)
+    let some content := content? | return ← Node.text (← js#"")
     let rule := s!"@scope to ([data-verso-hover-popover], code.hl) \{ [data-verso-token-index=\"{index}\"] \{ anchor-name: --verso-hover; " ++
       s!"padding-block: 0.25em; border-radius: 2px; background: {Renderer.Style.hoverHighlight}; " ++
       s!"animation: vir-verso-hover-mark 0s {Renderer.Style.hoverDelay} both; } }"
@@ -261,20 +261,28 @@ def Highlighter.create (hooks : TokenHooks := {})
       let some index ← tokenAt event | return
       let some token := tokens[index]? | return
       Browser.DomM.toRuntime <|
-        Keyboard.handle event index tokens.size (hooks.activate? token) (inspect index token)
+        Keyboard.handle event index tokens.size (hooks.activate? token) (inspect index token) (setOpen empty)
     let activeText ← JsValue.toString active
-    let keyboard := activeText.startsWith "k"
+    -- Input mode changes presentation, never the identity of a mounted
+    -- host component or its error boundary.
+    let identity := (activeText.dropPrefix "k").toString
+    let open? := match identity.splitOn ":" with
+      | [indexText, hashText] => indexText.toNat? >>= fun index => tokens[index]? >>= fun token =>
+        if toString (hash token) == hashText then some (index, token) else none
+      | _ => none
+    let keyboard := open?.isSome && activeText.startsWith "k"
     let blur ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
       if keyboard && (← Browser.DomM.toRuntime (Keyboard.leaving event)) then setOpen empty
     let over ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
-      let next ← match ← tokenAt event with
-        | some index => match tokens[index]? with
-          | some token => JsValue.ofString s!"{index}:{hash token}"
-          | none => pure empty
-        | none => pure empty
-      setOpen next
+      let index? ← tokenAt event
+      if keyboard then
+        if index?.isNone || index? == open?.map Prod.fst then return
+        if ← Browser.DomM.toRuntime (Keyboard.hasFocus code true) then return
+      let some index := index? | return ← setOpen empty
+      let some token := tokens[index]? | return ← setOpen empty
+      setOpen (← JsValue.ofString s!"{index}:{hash token}")
     let leave ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) => do
-      unless keyboard do setOpen empty
+      unless keyboard && (← Browser.DomM.toRuntime (Keyboard.hasFocus code)) do setOpen empty
     let click ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
       -- The second click of a double click selects text: it is not an action.
       if let some clicks ← Js.cast? (target := Js Float) (← Js.Object.get event detailKey) then
@@ -282,18 +290,15 @@ def Highlighter.create (hooks : TokenHooks := {})
       let some index ← tokenAt event | return
       let some token := tokens[index]? | return
       if let some action := hooks.activate? token then action
-    let open? := match (activeText.dropPrefix "k").toString.splitOn ":" with
-      | [indexText, hashText] => indexText.toNat? >>= fun index => tokens[index]? >>= fun token =>
-        if toString (hash token) == hashText then some (index, token) else none
-      | _ => none
     Keyboard.useEscape code open?.isSome (setOpen empty)
     let immediate ← if keyboard then pure (Js.UndefinedOr.ofJs (← js#"true"))
       else Js.UndefinedOr.undefined
     let hover ← match open? with
       | none => Js.Nullable.null
       | some (index, token) =>
-        let data ← Props.WithData.make (← LeanRef.toJSL (index, token))
-        Js.Object.set (Props.WithData.asProps data) (← js#"key") active
+        let key ← JsValue.ofString identity
+        let data ← Props.WithData.make (← LeanRef.toJSL (index, token, keyboard))
+        Js.Object.set (Props.WithData.asProps data) (← js#"key") key
         let child ← Node.functionComponent popover data (← Js.Array.empty)
         match protected? with
         | none => pure (Js.Nullable.ofJs child)
@@ -301,7 +306,7 @@ def Highlighter.create (hooks : TokenHooks := {})
           -- Only an open hover mounts a boundary. The fallback is a separate
           -- component so its content is built only after a render failure.
           let plain ← Node.functionComponent fallback data (← Js.Array.empty)
-          let props ← js%{ "key" := active, "resetKey" := active,
+          let props ← js%{ "key" := key, "resetKey" := key,
             "name" := (← js#"Token hover"), "inline" := (← JsValue.ofBool true),
             "errorFallback" := plain }
           pure (Js.Nullable.ofJs (← Node.functionComponent boundary props (← Js.Array.ofArray #[child])))

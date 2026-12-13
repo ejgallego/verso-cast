@@ -386,11 +386,17 @@ let highlighter ← Highlighting.Highlighter.create {
     `aria-describedby` links the focused token to the rendered tooltip.
     Escape dismisses both keyboard and pointer hovers without activating
     the token. Escape inside a keyboard hover's control returns focus
-    to the token. Leaving the sample dismisses a keyboard hover.
+    to the token. A control can handle Escape itself with `preventDefault`.
+  - Moving the pointer over the same token or across whitespace keeps
+    the keyboard hover. Switching input on the same token preserves host
+    state, including a failure fallback. A focused control inside the
+    popup keeps focus as the pointer moves. Selecting popup text can blur
+    the token, in which case leaving the sample dismisses the popup.
   - Enter or Space runs the focused token's `activate?` action once per
     press. For a token without an action, either key reopens its description.
-  - The tab stop is added after mount. Static output, `Highlighter.plain`
-    and code inside a link, button or editable region add no tab stops.
+  - The tab stop and button roles for actionable tokens are added after
+    mount. Static output, `Highlighter.plain` and code inside a link,
+    button or editable region add neither.
 - **Pointer behaviour.**
   - A hover opens once the pointer rests on its token for
     `--verso-hover-delay` (300ms), and its token is highlighted then.

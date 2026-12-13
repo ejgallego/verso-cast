@@ -22,9 +22,18 @@ def useEntry (data : Js.Any) : ReactM ElementRef := do
   let setup ← Js.Function.ofLean0 <| Browser.DomM.toRuntime do
     let done ← Js.UndefinedOr.undefined (α := Js.Function0 Unit)
     let some code := Js.Nullable.toOption (← Ref.get ref) | return done
-    if (Js.Nullable.toOption (← code.closest (← js#"a[href], button, [contenteditable]:not([contenteditable=false])"))).isSome then
-      return done
+    let nested := (Js.Nullable.toOption (← code.closest
+      (← js#"a[href], button, [contenteditable]:not([contenteditable=false])"))).isSome
+    -- Action semantics belong to live samples. Reconcile reused spans on edits.
+    let actions ← code.querySelectorAll (← js#":scope > [data-verso-token-action], :scope > [role=button]")
+    for token in ← Js.NodeList.toLeanArray actions do
+      if !nested && (← token.matchesSelector (← js#"[data-verso-token-action]")) then
+        token.setAttribute (← js#"role") (← js#"button")
+      else token.removeAttribute (← js#"role")
     let current ← code.querySelector (← js#":scope > [data-verso-token-index][tabindex='0']")
+    if nested then
+      if let some token := Js.Nullable.toOption current then token.removeAttribute (← js#"tabindex")
+      return done
     if (Js.Nullable.toOption current).isNone then
       if let some first ← tokenAt code 0 then
         first.setAttribute (← js#"tabindex") (← js#"0")
@@ -44,21 +53,31 @@ def ownToken? (event : SyntheticEvent) : Browser.DomM (Option Browser.Element) :
   unless ← target.matchesSelector (← js#"[tabindex='0']") do return none
   return some target
 
-/-- Keep a hover mounted when a host link or control takes focus. -/
+/-- Pressing on selectable popup text can blur the token without focusing
+another element. Keep the popup until the pointer leaves in that case. -/
 def leaving (event : SyntheticEvent) : Browser.DomM Bool := do
   let some code ← (← ReactM.run (SyntheticEvent.currentTarget event)).asElement | return true
-  let some next := Js.Nullable.toOption
-      (← Browser.Element.fromAnyNullable (← Js.Object.get event (← js#"relatedTarget"))) | return true
-  return !(← Browser.DOMNode.contains code next)
+  if let some next := Js.Nullable.toOption
+      (← Browser.Element.fromAnyNullable (← Js.Object.get event (← js#"relatedTarget"))) then
+    return !(← Browser.DOMNode.contains code next)
+  return (Js.Nullable.toOption (← code.querySelector (← js#":scope > [data-verso-hover-popover]:hover"))).isNone
+
+def hasFocus (ref : ElementRef) (popupOnly := false) : Browser.DomM Bool := do
+  let some code := Js.Nullable.toOption (← Ref.get ref) | return false
+  if popupOnly then
+    return (Js.Nullable.toOption (← code.querySelector (← js#":scope > [data-verso-hover-popover]:focus-within"))).isSome
+  code.matchesSelector (← js#":focus-within")
 
 /-- Keep browser shortcuts and keys in embedded controls with their owners. -/
 def handle (event : SyntheticEvent) (index count : Nat) (action? : Option (RuntimeM Unit))
-    (inspect : RuntimeM Unit) : Browser.DomM Unit := do
+    (inspect dismiss : RuntimeM Unit) : Browser.DomM Unit := do
   let some target ← ownToken? event | return
   if (← flag event (← js#"altKey")) || (← flag event (← js#"metaKey")) ||
       (← flag event (← js#"ctrlKey")) || (← flag event (← js#"shiftKey")) then return
   let some raw ← Js.cast? (target := Js.String) (← Js.Object.get event (← js#"key")) | return
   let key ← JsValue.toString raw
+  -- The document effect may still be pending immediately after Tab.
+  if key == "Escape" then return ← dismiss
   let consume := ReactM.run do
     SyntheticEvent.preventDefault event
     SyntheticEvent.stopPropagation event
@@ -91,13 +110,14 @@ def useEscape (ref : ElementRef) (active : Bool) (dismiss : RuntimeM Unit) : Rea
     let doc ← Browser.Document.current
     let name ← js#"keydown"
     let listener ← Browser.EventListener.ofLean fun event => do
+      if let some prevented ← Js.cast? (target := Js Bool) (← Js.Object.get event (← js#"defaultPrevented")) then
+        if ← JsValue.toBool prevented then return
       let some key := Js.Nullable.toOption (← Browser.KeyboardEvent.fromEventNullable event) | return
       unless (← JsValue.toString (← key.getKey)) == "Escape" do return
       -- Removing a focused host control would send focus back to the page.
       -- Never move focus for a pointer hover over an unrelated editor.
       if let some code := Js.Nullable.toOption (← Ref.get ref) then
-        let inside ← code.querySelector (← js#":scope > [data-verso-hover-popover]:focus-within")
-        if (Js.Nullable.toOption inside).isSome && (← code.matchesSelector (← js#"[data-verso-keyboard]")) then
+        if (← hasFocus ref true) && (← code.matchesSelector (← js#"[data-verso-keyboard]")) then
           -- The roving stop is current even before the description effect runs.
           let origin ← code.querySelector (← js#":scope > [data-verso-token-index][tabindex='0']")
           if let some token := Js.Nullable.toOption origin then
@@ -111,15 +131,16 @@ def useEscape (ref : ElementRef) (active : Bool) (dismiss : RuntimeM Unit) : Rea
 
 /-- Link the focused token to its actual rendered description, including
 host content. Only the keyboard popup needs an ID. -/
-def useDescription (index : Nat) : ReactM ElementRef := do
+def useDescription (index : Nat) (enabled : Bool) : ReactM ElementRef := do
   let ref ← Hooks.useRef (← Js.Nullable.null (α := Browser.Element))
   let id ← JsValue.ofString ("verso-hover-" ++ (← JsValue.toString (← Hooks.useId)))
   let setup ← Js.Function.ofLean0 <| Browser.DomM.toRuntime do
     let done ← Js.UndefinedOr.undefined (α := Js.Function0 Unit)
+    unless enabled do return done
     let some popup := Js.Nullable.toOption (← Ref.get ref) | return done
     let some code := Js.Nullable.toOption (← popup.getParentElement) | return done
     let some token ← tokenAt code index | return done
-    unless ← token.matchesSelector (← js#":focus-visible") do return done
+    unless ← token.matchesSelector (← js#":focus") do return done
     let attr ← js#"aria-describedby"
     popup.setAttribute (← js#"id") id
     token.setAttribute attr id
@@ -127,7 +148,7 @@ def useDescription (index : Nat) : ReactM ElementRef := do
       token.removeAttribute attr
       popup.removeAttribute (← js#"id")
     return Js.UndefinedOr.ofJs cleanup
-  Hooks.useEffect setup (Js.UndefinedOr.ofJs (← Js.Array.empty))
+  Hooks.useEffect setup (Js.UndefinedOr.ofJs (← js#[Js.erase (← JsValue.ofBool enabled)]))
   return ref
 
 end VersoCast.Highlighting.Keyboard

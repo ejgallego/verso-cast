@@ -15,7 +15,9 @@ const { Boundary, useBoundarySignal } = createBoundary(React, {
 });
 let fail = true;
 function HostHover({ text }) {
-  if (!useBoundarySignal()) throw Error("missing hover signal");
+  const signal = useBoundarySignal();
+  if (!signal) throw Error("missing hover signal");
+  window.protectedHover.signal = signal;
   if (fail && text === "Nat.add") throw Error("host hover failed");
   return React.createElement("span", { "data-protected-hover": true }, text);
 }
@@ -26,7 +28,8 @@ window.protectedHover = {
     document.body.prepend(node);
     const root = createRoot(node);
     roots.set(node.id, root);
-    root.render(runtime.call("VersoCastTests.SnippetCapabilities.protectedCode", Boundary, HostHover));
+    root.render(React.createElement(React.StrictMode, null,
+      runtime.call("VersoCastTests.SnippetCapabilities.protectedCode", Boundary, HostHover)));
   },
   recover() { fail = false; },
   failures,
