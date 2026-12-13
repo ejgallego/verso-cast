@@ -6,6 +6,7 @@ public import Vir.ProofWidgets.Jsx
 public import SubVerso.Highlighting
 public import SubVerso.Highlighting.Export
 public import VersoCast.Renderer.Style.Sheet
+import VersoCast.Highlighting.Keyboard
 
 /-! Highlighted Lean as React nodes, with Verso's own markup: each token is a
 `<span class="{Token.Kind.cssClass} token" data-verso-token="true">`, with
@@ -34,7 +35,9 @@ private def renderToken (key : String) (token : Token) (mark? : Option Mark := n
   unless binding.isEmpty do Js.Object.set props (← js#"data-binding") (← JsValue.ofString binding)
   if let some mark := mark? then
     Js.Object.set props (← js#"data-verso-token-index") (← JsValue.ofString (toString mark.index))
-    if mark.actionable then Js.Object.set props (← js#"data-verso-token-action") (← js#"true")
+    if mark.actionable then
+      Js.Object.set props (← js#"data-verso-token-action") (← js#"true")
+      Js.Object.set props (← js#"role") (← js#"button")
   jsx%{<span @props={props}>{ProofWidgets.Html.text token.content}</span>}
 
 /-- A token, marked when `actionable?` is given: it joins the state's
@@ -185,12 +188,13 @@ private def createPopover (hooks : TokenHooks) :
     Browser.DomM.toRuntime (ReactM.run (SyntheticEvent.stopPropagation event))
   FunctionComponent.ofLean fun props => do
     let (index, token) ← LeanRef.fromJSL (← Props.WithData.data props)
+    let description ← Keyboard.useDescription index
     let some content ← hooks.hover token | return ← Node.text (← js#"")
     let rule := s!"@scope to ([data-verso-hover-popover], code.hl) \{ [data-verso-token-index=\"{index}\"] \{ anchor-name: --verso-hover; " ++
       s!"padding-block: 0.25em; border-radius: 2px; background: {Renderer.Style.hoverHighlight}; " ++
       s!"animation: vir-verso-hover-mark 0s {Renderer.Style.hoverDelay} both; } }"
     let style ← jsx%{<style key="anchor">{ProofWidgets.Html.text rule}</style>}
-    let hover ← jsx%{<span key="hover" data-verso-hover-popover="true"
+    let hover ← jsx%{<span key="hover" ref={description} role="tooltip" data-verso-hover-popover="true"
       onMouseOver={stop} onClick={stop} onDoubleClick={stop}>{pure content}</span>}
     Node.fragment (← Js.Object.empty) (← Js.Array.ofArray #[style, hover])
 
@@ -215,9 +219,11 @@ def Highlighter.create (hooks : TokenHooks := {})
   let protected? ← boundary?.mapM fun boundary => do
     return (boundary, ← createPopover {})
   let component ← FunctionComponent.ofLean fun (props : Props.WithData (Array Token)) => do
-    let tokens : Array Token ← LeanRef.fromJSL (← Props.WithData.data props)
-    -- The open token as `index:hash`: after an edit, an index whose token
-    -- changed, even with the same text, no longer counts as open.
+    let table ← Props.WithData.data props
+    let tokens : Array Token ← LeanRef.fromJSL table
+    let code ← Keyboard.useEntry (Js.erase table)
+    -- Prefix index:hash with k for keyboard focus. After an edit, an index
+    -- whose token changed, even with the same text, no longer counts as open.
     js#let (active, setActive) ← Hooks.useState (α := Js.String) empty
     let slot ← Hooks.useRef (← Js.UndefinedOr.undefined (α := JSL Dispatch))
     let dispatch ← match ← Js.UndefinedOr.toOption (← Ref.get slot) with
@@ -242,6 +248,24 @@ def Highlighter.create (hooks : TokenHooks := {})
         let some index := Js.Nullable.toOption (← Browser.Element.getAttribute element indexKey)
           | return none
         return (← JsValue.toString index).toNat?
+    let inspect (index : Nat) (token : Token) : RuntimeM Unit := do
+      setOpen (← JsValue.ofString s!"k{index}:{hash token}")
+    let focus ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
+      let some index ← tokenAt event | return
+      let some token := tokens[index]? | return
+      Browser.DomM.toRuntime do
+        let some target ← Keyboard.ownToken? event | return
+        if ← target.matchesSelector (← js#":focus-visible") then
+          inspect index token
+    let keyDown ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
+      let some index ← tokenAt event | return
+      let some token := tokens[index]? | return
+      Browser.DomM.toRuntime <|
+        Keyboard.handle event index tokens.size (hooks.activate? token) (inspect index token)
+    let activeText ← JsValue.toString active
+    let keyboard := activeText.startsWith "k"
+    let blur ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
+      if keyboard && (← Browser.DomM.toRuntime (Keyboard.leaving event)) then setOpen empty
     let over ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
       let next ← match ← tokenAt event with
         | some index => match tokens[index]? with
@@ -249,7 +273,8 @@ def Highlighter.create (hooks : TokenHooks := {})
           | none => pure empty
         | none => pure empty
       setOpen next
-    let leave ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) => setOpen empty
+    let leave ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) => do
+      unless keyboard do setOpen empty
     let click ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
       -- The second click of a double click selects text: it is not an action.
       if let some clicks ← Js.cast? (target := Js Float) (← Js.Object.get event detailKey) then
@@ -257,11 +282,13 @@ def Highlighter.create (hooks : TokenHooks := {})
       let some index ← tokenAt event | return
       let some token := tokens[index]? | return
       if let some action := hooks.activate? token then action
-    let activeText ← JsValue.toString active
-    let open? := match activeText.splitOn ":" with
+    let open? := match (activeText.dropPrefix "k").toString.splitOn ":" with
       | [indexText, hashText] => indexText.toNat? >>= fun index => tokens[index]? >>= fun token =>
         if toString (hash token) == hashText then some (index, token) else none
       | _ => none
+    Keyboard.useEscape code open?.isSome (setOpen empty)
+    let immediate ← if keyboard then pure (Js.UndefinedOr.ofJs (← js#"true"))
+      else Js.UndefinedOr.undefined
     let hover ← match open? with
       | none => Js.Nullable.null
       | some (index, token) =>
@@ -279,6 +306,8 @@ def Highlighter.create (hooks : TokenHooks := {})
             "errorFallback" := plain }
           pure (Js.Nullable.ofJs (← Node.functionComponent boundary props (← Js.Array.ofArray #[child])))
     jsx%{<code className="hl lean" data-verso-hovers="true"
+      data-verso-keyboard={immediate}
+      ref={code} onFocus={focus} onBlur={blur} onKeyDown={keyDown}
       onMouseOver={over} onMouseLeave={leave} onClick={click}>
       {Props.WithData.children props}{pure hover}</code>}
   return .ofParts (some (hooks, component))

@@ -171,6 +171,10 @@ def rules : List String := [
   -- Anchor names stay within their code element; clickable tokens point.
   ":where(code.hl.lean[data-verso-hovers]) { anchor-scope: all; }",
   ":where(.hl.lean [data-verso-token-action]) { cursor: pointer; }",
+  ":where(.hl.lean [data-verso-token-index]:focus-visible) { outline: 2px solid " ++
+    focusColor ++ "; outline-offset: 1px; border-radius: 2px; }",
+  -- Keep the delay off as focus moves from the token into a host control.
+  ":where([data-verso-keyboard] > [data-verso-hover-popover]) { animation: none; }",
   -- Fixed, so fallbacks flip against the viewport, not a scrolling ancestor.
   "@supports (anchor-name: --verso) { :where([data-verso-hover-popover]) { position: fixed; " ++
     "position-anchor: --verso-hover; position-area: block-end span-inline-end; " ++

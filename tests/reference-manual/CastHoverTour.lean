@@ -23,11 +23,11 @@ show_panel_widgets [local CastManualPreview.widget with CastManualPreview.prepar
 tag := "cast-hover-tour"
 %%%
 
-Rest the pointer on any token in the code below: after a moment, its hover
-opens under it. Constants show their signature and docstring, variables and
-literals their type, and keywords, operators and options their documentation.
-Move the pointer into a hover to select its text; move onto other code, or
-away, to close it.
+Rest the pointer on a token or press Tab to enter a code sample.
+Use Left and Right to move between tokens, Home and End to jump to either end,
+and Escape to close the hover. You can also move into a hover to select text.
+Constants show their signature and docstring, variables and literals their type,
+and keywords, operators and options their documentation.
 
 ```lean -show
 namespace CastTour

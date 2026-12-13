@@ -377,6 +377,20 @@ let highlighter ← Highlighting.Highlighter.create {
   to open its declaration, or `none`. Tokens with an action are marked
   `data-verso-token-action` and show a pointer. A double click, which selects
   the token's text, acts once.
+- **Keyboard access.** Tab visits each live code sample once, initially at
+  its first token. Left and Right move by token. Home and End go to the
+  first and last tokens. Tab and Shift+Tab leave the sample, and returning
+  to it restores the last token while it remains mounted. Browser shortcuts
+  with modifiers keep their usual behaviour.
+  - Keyboard focus outlines the token and shows its hover immediately.
+    `aria-describedby` links the focused token to the rendered tooltip.
+    Escape dismisses both keyboard and pointer hovers without activating
+    the token. Escape inside a keyboard hover's control returns focus
+    to the token. Leaving the sample dismisses a keyboard hover.
+  - Enter or Space runs the focused token's `activate?` action once per
+    press. For a token without an action, either key reopens its description.
+  - The tab stop is added after mount. Static output, `Highlighter.plain`
+    and code inside a link, button or editable region add no tab stops.
 - **Pointer behaviour.**
   - A hover opens once the pointer rests on its token for
     `--verso-hover-delay` (300ms), and its token is highlighted then.
@@ -407,7 +421,7 @@ let highlighter ← Highlighting.Highlighter.create {
     do not apply to Cast's tokens.
   - The open hover is `[data-verso-hover-popover]`.
 - **Cost.**
-  - A token's hover is built only when the pointer reaches it.
+  - A token's hover is built only when the pointer or keyboard reaches it.
   - Moving between tokens re-renders only the code element's own nodes, not
     its tokens.
   - Server rendering emits no open hover.
@@ -418,11 +432,8 @@ let highlighter ← Highlighting.Highlighter.create {
   `--verso-hover-border` and `--verso-token-hover` on any ancestor. In VS Code
   they fall back to the editor's hover-widget colours.
 - **Not yet covered.**
-  - Keyboard and touch: tokens are not focusable, as on Verso's pages, so
-    `activate?` actions and hovers need a pointer, and the hover has no
-    tooltip role. There is no Escape to dismiss a hover, and a touch opens one
-    that stays until another touch. Offer another way to reach what an action
-    opens.
+  - A touch can open a hover that stays until another touch. Offer another
+    way to reach what an action opens on touch-only devices.
   - Verso's rich signature formats (`signatureFormat`): signatures show as
     plain text.
   - Goals and messages attached to tactic spans.

@@ -47,6 +47,7 @@ lean_lib VersoCast where
     .one `VersoCast.Renderer.Changes,
     .one `VersoCast.Renderer.Table,
     .one `VersoCast.Renderer,
+    .one `VersoCast.Highlighting.Keyboard,
     .one `VersoCast.Highlighting,
     .one `VersoCast.Blog,
     .one `VersoCast.Manual,

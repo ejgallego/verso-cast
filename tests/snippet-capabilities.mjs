@@ -43,6 +43,7 @@ try {
   assert.match(docHtml, /<span class="literal string token" data-verso-token="true" data-verso-token-index="2">&quot;ok&quot;<\/span>/);
   assert.match(docHtml, /<span class="comment line token" data-verso-token="true" data-verso-token-index="3">-- note<\/span>/);
   assert.doesNotMatch(docHtml, /<span[^>]*data-verso-hover-popover|@scope/, "SSR renders no open hover");
+  assert.doesNotMatch(docHtml, /data-verso-token-index[^>]*tabindex/i, "static code adds no tab stops");
   assert.doesNotMatch(docHtml, /data-verso-hover=/, "Verso's own hover attribute keeps its meaning");
   const never = () => { throw Error("hover mounted on the server"); };
   const protectedHtml = renderToStaticMarkup(runtime.call(
@@ -150,10 +151,99 @@ for (const [name, alias] of Object.entries(builds)) {
 const { server, url } = await serveDemo(directory);
 const live = await chromium.launch();
 try {
-  for (const name of Object.keys(builds)) await checkHovers(name);
+  for (const name of Object.keys(builds)) {
+    await checkKeyboard(name);
+    await checkHovers(name);
+  }
 } finally {
   try { await live.close(); }
   finally { await new Promise(resolve => server.close(resolve)); }
+}
+
+async function checkKeyboard(name) {
+  const page = await live.newPage({ viewport: { width: 420, height: 360 } });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  await page.goto(new URL(`${name}.html`, url).href);
+  const app = page.locator("#app");
+  const stops = app.locator('[data-verso-token-index][tabindex="0"]');
+  const popup = app.locator('[role="tooltip"]');
+  const focused = app.locator('[data-verso-token-index]:focus-visible');
+  const press = key => page.keyboard.press(key);
+  await stops.nth(2).waitFor();
+  assert.equal(await stops.count(), 3, "one tab stop per sample");
+  await press("Tab");
+  await popup.waitFor();
+  assert.equal(await focused.textContent(), "x");
+  assert.equal(await popup.textContent(), "Nat");
+  await press("ArrowRight");
+  assert.equal(await focused.textContent(), "_");
+  await press("End");
+  await app.locator('.const.token[aria-describedby]').waitFor();
+  assert.equal(await focused.getAttribute("role"), "button");
+  assert.equal(await focused.getAttribute("aria-describedby"), await popup.getAttribute("id"));
+  // Verify Chromium's accessible description, including the host's nested markup.
+  const client = await page.context().newCDPSession(page);
+  const { result } = await client.send("Runtime.evaluate", { expression: "document.activeElement" });
+  const { nodes } = await client.send("Accessibility.getPartialAXTree", { objectId: result.objectId });
+  assert.match(nodes[0].description.value, /Nat → Nat → Nat.*Addition of natural numbers\./s);
+  await client.detach();
+  await page.evaluate(() => window.castHovers.render("app", { variant: 1 }));
+  await popup.waitFor({ state: "detached" });
+  assert.equal(await focused.textContent(), "Nat.add", "editing the hover preserves focus");
+  await app.locator("[aria-describedby]").waitFor({ state: "detached" });
+  await press("Home");
+  await press("End");
+  await popup.filter({ hasText: "Addition, revised." }).waitFor();
+  await press("Shift+ArrowLeft");
+  assert.equal(await focused.textContent(), "Nat.add", "modified arrows remain native");
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await press("Space");
+  assert.equal(await page.locator("body").getAttribute("data-actions"), "2", "one action per press");
+  await press("Escape");
+  await popup.waitFor({ state: "detached" });
+  await app.locator("[aria-describedby]").waitFor({ state: "detached" });
+  assert.equal(await focused.textContent(), "Nat.add", "Escape keeps focus");
+  await press("ArrowLeft");
+  assert.equal(await focused.textContent(), "by");
+  assert.equal(await popup.count(), 0, "tokens without content have no tooltip");
+  await press("Home");
+  await popup.waitFor();
+  // A host control in a custom hover must keep its own activation.
+  await popup.evaluate(node => {
+    const button = node.appendChild(document.createElement("button"));
+    button.textContent = "Details";
+    button.onclick = () => { button.textContent = "Activated"; };
+    button.focus();
+  });
+  await press("Enter");
+  await popup.getByRole("button", { name: "Activated" }).waitFor();
+  await press("Escape");
+  await popup.waitFor({ state: "detached" });
+  assert.equal(await focused.textContent(), "x", "closing a focused control returns to its token");
+  await press("Enter");
+  await popup.waitFor();
+  await press("Tab");
+  await popup.waitFor({ state: "detached" });
+  assert.equal(await app.locator("p :focus").textContent(), "theorem");
+  await press("Tab");
+  await press("End");
+  await app.locator(".exported .const.token").last().and(focused).waitFor();
+  assert.equal(await stops.count(), 3, "moving through repeated export tokens preserves tab order");
+  await press("Shift+Tab");
+  assert.equal(await app.locator("p :focus").textContent(), "theorem");
+  await page.evaluate(() => document.activeElement.blur());
+  await app.locator(".exported .const.token").first().hover();
+  await popup.waitFor();
+  await press("Escape");
+  await popup.waitFor({ state: "detached" });
+  assert.deepEqual(errors, [], `${name}: no keyboard errors`);
+  await page.close();
+  console.log(`Snippet keyboard on ${name}: tab order, navigation, description, actions and Escape PASS`);
 }
 
 async function checkHovers(name) {
