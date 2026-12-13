@@ -56,10 +56,11 @@ private def selectors (rule : String) : List String :=
   else if rule.startsWith "@supports " then [(rule.splitOn "{")[1]!]
   else [(rule.splitOn "{").head!]
 
--- Every selector has zero specificity: outside `:where(...)` only combinators
--- and `*` remain, so any host class overrides the sheet.
+-- Pseudo-elements must follow :where(). The caption's ::before adds
+-- type specificity only, so a host class still wins.
 #guard rules.all fun rule => (selectors rule).all fun selector =>
-  (outsideWhere selector.toList).all (" >+~*,".contains ·)
+  let base := (selector.trimAscii.dropSuffix "::before").toString
+  !base.contains "::" && (outsideWhere base.toList).all (" >+~*,".contains ·)
 -- The only at-rules are the ones `selectors` reads.
 #guard rules.all fun rule => !rule.startsWith "@" ||
   rule.startsWith "@keyframes " || rule.startsWith "@supports "

@@ -75,8 +75,8 @@ def tokenColors : List (String × List String) := [
   (tokenNameColor, ["var", "wildcard", "const", "level-var", "level-op", "module-name", "punctuation"])
 ]
 
-/-- The shared stylesheet's rules. Every rule is wrapped in `:where(...)`, so
-any host class selector overrides it without `!important`. -/
+/-- Element selectors use `:where(...)`. The caption's `::before` follows
+the selector, so a host class can override any rule without `!important`. -/
 def rules : List String := [
   -- Document chrome (card) vs bare embedded snippet chrome.
   ":where(.vir-verso-document) { display: grid; gap: " ++ blockGap ++ "; min-width: 0; " ++
@@ -120,7 +120,7 @@ def rules : List String := [
     focusColor ++ "; outline-offset: 2px; }",
   ":where(.vir-verso-document, .vir-verso-bare) :where(.vir-verso-block-changed) { box-shadow: -7px 0 0 -4px " ++
     changeColor ++ "; }",
-  ":where(.vir-verso-document, .vir-verso-bare) :where([data-verso-label]::before) { content: attr(data-verso-label); display: block; " ++
+  ":where(.vir-verso-document, .vir-verso-bare) :where([data-verso-label])::before { content: attr(data-verso-label); display: block; " ++
     "font-size: 0.75em; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: " ++ muted ++ "; }",
   -- Unsupported extension fallbacks.
   ":where(span.vir-verso-extension-unsupported) { text-decoration-line: underline; text-decoration-style: dotted; text-decoration-color: " ++

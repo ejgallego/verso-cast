@@ -131,6 +131,11 @@ for (const name of selected.length ? selected : ["blog", "slides"]) {
     } else {
       assert.deepEqual(observations.live.fragments, [["First fragment.", "2"], ["Second fragment.", "2"], ["inline emphasis", null]]);
       assert.deepEqual(observations.live.nested, ["Nested decoration."]);
+      for (const root of ["#live", "#cast"]) {
+        const notes = page.locator(`${root} aside.notes`).first();
+        assert.equal(await notes.evaluate(el => getComputedStyle(el, "::before").content),
+          '"Speaker notes"', "the caption is visible in both live and static Slides");
+      }
       assert.equal(await page.locator('#live [data-slide-vertical="true"]').count(), 1);
       assert.equal(await page.locator('#live [data-background-color="#e9f5ef"]').count(), 1);
       assert.equal(await page.locator("#live .slide-badge").textContent(), "class role");

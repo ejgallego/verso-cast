@@ -24,8 +24,9 @@ such as the Lean infoview, it stays inside the document, where it is not
 displayed. `Renderer.Style.Sheet` has no imports, so a static HTML emitter can
 ship the same text.
 
-Every selector is wrapped in `:where(...)`, so it has zero specificity: any
-host rule with one class overrides it, without `!important`. Colours, fonts and
+Cast wraps element selectors in `:where(...)` for zero specificity. The
+caption's `::before` follows that selector. A host class can override either
+without `!important`. Colours, fonts and
 spacing are `--verso-*` custom properties, which fall back to VS Code theme
 variables and then to light and dark values through CSS `light-dark()`. Set,
 for example, `--verso-token-keyword`, `--verso-surface`, `--verso-link` or
