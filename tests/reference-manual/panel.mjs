@@ -96,11 +96,13 @@ function revealOnDoubleClick(bridge, state, reveal) {
     if (!reveal || !bridge.locate || !state.lastGood || !state.matchesSelection) return;
     if (!(event.target instanceof Element)) return;
     if (event.target.closest("a, button, input, select, textarea, summary")) return;
-    const node = event.target.closest("article [data-verso-block]");
-    if (!node) return;
-    // The bridge sees source ancestors even when a fragment has no DOM node.
-    const located = bridge.locate(state.lastGood.value, node.getAttribute("data-verso-block"));
-    if (located.found) reveal(located.range);
+    // The bridge resolves fragments. If an embedded renderer uses an unmapped
+    // path, keep looking for a mapped block in the enclosing document.
+    for (let node = event.target.closest("article [data-verso-block]"); node;
+        node = node.parentElement?.closest("article [data-verso-block]")) {
+      const located = bridge.locate(state.lastGood.value, node.getAttribute("data-verso-block"));
+      if (located.found) { reveal(located.range); return; }
+    }
   };
 }
 

@@ -252,6 +252,17 @@ try {
   assert.deepEqual((await revealed()).at(-1), range(1, 2), "a block reveals its range");
   await page.locator('article [data-verso-block="part-root-part-0-heading"]').first().dblclick({ position: { x: 2, y: 2 } });
   assert.deepEqual((await revealed()).at(-1), range(2, 3), "a heading reveals its range");
+  // An embedded renderer can number its blocks independently of the page.
+  const beforeEmbedded = (await revealed()).length;
+  await page.locator('#app article [data-verso-block="part-root-block-0"]').first().evaluate(block => {
+    const child = document.createElement("span");
+    child.dataset.versoBlock = "part-root-block-99";
+    block.appendChild(child);
+    try { child.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); }
+    finally { child.remove(); }
+  });
+  assert.deepEqual((await revealed()).slice(beforeEmbedded), [range(1, 2)],
+    "an unmapped embedded block reveals its mapped parent exactly once");
   const count = (await revealed()).length;
   await page.locator('article [data-verso-block="part-root-block-1"]').first().dblclick({ position: { x: 2, y: 2 } });
   assert.equal((await revealed()).length, count, "a block the source map does not place reveals nothing");
