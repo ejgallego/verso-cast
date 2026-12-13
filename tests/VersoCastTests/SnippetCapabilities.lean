@@ -179,4 +179,65 @@ def protectedCode (boundary host : FunctionComponent Props) : ReactM Node := do
   } (boundary? := some boundary)
   highlighter.code sampleHighlight
 
+/-- Qualified constant and plain keyword for testing `TokenHooks.renderContent?`
+and `TokenHooks.activateAt?` across both `code` and `codeExport`. -/
+private def qualifiedTokens : Array SubVerso.Highlighting.Token := #[
+  { kind := .keyword none none none, content := "theorem" },
+  { kind := .const `Mathlib.Algebra.foo "Nat → Nat" (some "Qualified helper.") true none,
+    content := "Mathlib.Algebra.foo" }]
+
+private def qualifiedHighlight : SubVerso.Highlighting.Highlighted :=
+  .seq #[.token qualifiedTokens[0]!, .text " ", .token qualifiedTokens[1]!]
+
+private def qualifiedExportCode : Array SubVerso.Highlighting.Export.Highlighted := #[
+  .token 0, .text " ", .token 1, .seq #[0, 1, 2]]
+
+private def splitQualified (text : String) : Option (String × String) :=
+  match text.splitOn "." |>.reverse with
+  | tail :: rest@(_ :: _) => some (String.intercalate "." rest.reverse ++ ".", tail)
+  | _ => none
+
+/-- Renders qualified constants with a nested muted namespace span and records
+the activated token's outer DOM element on `<body>`. -/
+@[vir_export]
+def CustomTokenView : ReactM (FunctionComponent Props) := do
+  let highlighter ← Highlighting.Highlighter.create {
+    renderContent? := fun token => do
+      match token.kind, splitQualified token.content with
+      | .const .., some (prefixText, tail) =>
+        let ns ← jsx%{<span key="ns" className="bp_decl_namespace">{ProofWidgets.Html.text prefixText}</span>}
+        return some (← Node.fragment (← Js.Object.empty)
+          (← Js.Array.ofArray #[ns, ← Node.text (← JsValue.ofString tail)]))
+      | _, _ => return none
+    -- Also set `activate?` to verify `activateAt?` takes precedence.
+    activate? := fun token => match token.kind with
+      | .const .. => some <| Browser.DomM.toRuntime do
+        let some body := Js.Nullable.toOption
+            (← Browser.Document.querySelector (← Browser.Document.current) (← js#"body")) | return
+        Browser.Element.setAttribute body (← js#"data-shadowed-activate") (← js#"ran")
+      | _ => none
+    activateAt? := fun token => match token.kind with
+      | .const name .. => some fun element => Browser.DomM.toRuntime do
+        let some body := Js.Nullable.toOption
+            (← Browser.Document.querySelector (← Browser.Document.current) (← js#"body")) | return
+        let empty ← js#""
+        let attrOrEmpty (attr : Js.String) : Browser.DomM Js.String := do
+          pure ((Js.Nullable.toOption (← Browser.Element.getAttribute element attr)).getD empty)
+        Browser.Element.setAttribute body (← js#"data-activated-name") (← JsValue.ofString name.toString)
+        Browser.Element.setAttribute body (← js#"data-activated-index") (← attrOrEmpty (← js#"data-verso-token-index"))
+        Browser.Element.setAttribute body (← js#"data-activated-token") (← attrOrEmpty (← js#"data-verso-token"))
+        Browser.Element.setAttribute body (← js#"data-activated-class") (← attrOrEmpty (← js#"class"))
+        let count ← match Js.Nullable.toOption (← Browser.Element.getAttribute body (← js#"data-activated-count")) with
+          | some text => pure ((← JsValue.toString text).toNat?.getD 0)
+          | none => pure 0
+        Browser.Element.setAttribute body (← js#"data-activated-count") (← JsValue.ofString (toString (count + 1)))
+      | _ => none
+  }
+  FunctionComponent.ofLean fun (_ : Props) => do
+    let direct ← highlighter.code qualifiedHighlight
+    let some exported ← highlighter.codeExport qualifiedTokens qualifiedExportCode 3 | jsx%{<span>none</span>}
+    jsx%{<div className="vir-verso-bare custom-tokens">
+      <pre className="direct-custom">{pure direct}</pre>
+      <pre className="exported-custom">{pure exported}</pre></div>}
+
 end VersoCastTests.SnippetCapabilities

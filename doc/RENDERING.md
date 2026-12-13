@@ -374,8 +374,20 @@ let highlighter ← Highlighting.Highlighter.create {
     style from a clone before reading the clone's text.
   - `hover` runs when the pointer reaches the token, before the delay, so it
     should be cheap; start slow work in an effect.
-- **Clicks.** `TokenHooks.activate?` returns an action for a token, for example
-  to open its declaration, or `none`. Tokens with an action are marked
+- **Token content.** `TokenHooks.renderContent?` can replace a token's inner
+  content with decorative phrasing markup (such as muted namespace prefixes
+  with `<wbr>`), or return `none` to keep `token.content` as plain text. Cast
+  still owns the outer `<span class="... token" data-verso-token="true">`,
+  `data-binding`, occurrence index and action attributes, and resolves pointer
+  events from nested spans back to that token. The callback runs once per
+  occurrence during rendering. Keep React hooks in a component and leave
+  interactive controls outside the token content.
+- **Clicks and activation.** `TokenHooks.activate?` returns an action for a
+  token, for example to open its declaration, or `none`. Use
+  `TokenHooks.activateAt?` instead when the action needs the activated token's
+  outer DOM element, for example to anchor a child popup. It receives that
+  element on both pointer clicks and keyboard Enter/Space and takes precedence
+  over `activate?` when both return `some`. Tokens with an action are marked
   `data-verso-token-action` and show a pointer. A double click, which selects
   the token's text, acts once.
 - **Keyboard access.** Tab visits each live code sample once, initially at
@@ -393,8 +405,9 @@ let highlighter ← Highlighting.Highlighter.create {
     state, including a failure fallback. A focused control inside the
     popup keeps focus as the pointer moves. Selecting popup text can blur
     the token, in which case leaving the sample dismisses the popup.
-  - Enter or Space runs the focused token's `activate?` action once per
-    press. For a token without an action, either key reopens its description.
+  - Enter or Space runs the focused token's action once per press, preferring
+    `activateAt?` over `activate?`. For a token without an action, either
+    key reopens its description.
   - VIR's `Hooks.useRovingFocus` manages the Tab stop and arrow navigation.
     Cast assigns button roles to eligible actionable tokens after mount.
     Static output, `Highlighter.plain` and code inside a link, button or
@@ -432,8 +445,10 @@ let highlighter ← Highlighting.Highlighter.create {
 - **Markup.**
   - Code elements with hovers carry `data-verso-hovers`, and tokens
     `data-verso-token-index`, their index among the code element's token
-    occurrences. The pointer's token is found from the event target itself, so
-    tokens hold text only.
+    occurrences. Pointer targets resolve to the enclosing token belonging
+    directly to that `code` element, so decorative spans returned by
+    `renderContent?` stay part of their token while nested code samples inside
+    hovers stay isolated.
   - Verso's own `data-verso-hover` is not used, so Verso themes keyed on it
     do not apply to Cast's tokens.
   - The open hover is `[data-verso-hover-popover]`.
