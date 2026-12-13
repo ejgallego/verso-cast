@@ -44,6 +44,11 @@ try {
   assert.match(docHtml, /<span class="comment line token" data-verso-token="true" data-verso-token-index="3">-- note<\/span>/);
   assert.doesNotMatch(docHtml, /<span[^>]*data-verso-hover-popover|@scope/, "SSR renders no open hover");
   assert.doesNotMatch(docHtml, /data-verso-hover=/, "Verso's own hover attribute keeps its meaning");
+  const never = () => { throw Error("hover mounted on the server"); };
+  const protectedHtml = renderToStaticMarkup(runtime.call(
+    "VersoCastTests.SnippetCapabilities.protectedCode", never, never));
+  assert.match(protectedHtml, /Nat\.add/);
+  assert.doesNotMatch(protectedHtml, /data-verso-hover-popover/);
   const staticHtml = renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderStatic"));
   assert.match(staticHtml, /<code class="hl lean"><span class="keyword token" data-verso-token="true">theorem<\/span>/,
     "Highlighter.plain draws static code");
@@ -155,8 +160,16 @@ async function checkHovers(name) {
   const page = await live.newPage({ viewport: { width: 900, height: 600 } });
   page.setDefaultTimeout(15_000);
   const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
-  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  let testingFailure = false;
+  // React 18 development builds re-dispatch caught errors on window.
+  page.on("pageerror", error => {
+    if (!(testingFailure && name === "react18" && error.message.includes("host hover failed")))
+      errors.push(error.message);
+  });
+  page.on("console", message => {
+    if (message.type() === "error" && !(testingFailure && /host hover failed|<HostHover>/.test(message.text())))
+      errors.push(message.text());
+  });
   await page.goto(new URL(`${name}.html`, url).href);
   await page.waitForFunction(() => window.castHoversReady);
   const app = page.locator("#app");
@@ -374,6 +387,25 @@ async function checkHovers(name) {
   }
   const retained = await page.evaluate(() => window.castHovers.retained());
   assert.ok(retained <= 3, `${name}: unmounted highlighters are collected (${retained} of 12 code elements retained)`);
+
+  // A throwing host falls back at the token, without replacing the code.
+  await page.evaluate(() => window.protectedHover.mount());
+  const isolated = page.locator("#protected");
+  const target = isolated.locator(".const.token");
+  await target.evaluate(node => { window.originalToken = node; });
+  testingFailure = true;
+  await target.hover();
+  await isolated.locator("[data-verso-hover-popover] .docstring").waitFor();
+  testingFailure = false;
+  assert.deepEqual(await page.evaluate(() => window.protectedHover.failures),
+    [["host hover failed", "Token hover"]]);
+  assert.equal(await target.evaluate(node => node === window.originalToken), true);
+  await isolated.locator(".keyword.token").hover();
+  await isolated.locator("[data-protected-hover]").filter({ hasText: "theorem" }).waitFor();
+  await page.evaluate(() => window.protectedHover.recover());
+  await target.hover();
+  await isolated.locator("[data-protected-hover]").filter({ hasText: "Nat.add" }).waitFor();
+  await page.evaluate(() => window.castHovers.unmount("protected"));
 
   assert.deepEqual(errors, [], `${name}: no errors`);
   await page.close();

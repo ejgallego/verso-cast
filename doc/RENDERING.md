@@ -354,6 +354,14 @@ let highlighter ← Highlighting.Highlighter.create {
     as `hoverContent`'s `docs`.
 - **Where it renders.**
   - A hover renders in its own component, so it may use React hooks.
+  - To contain failures in custom content, pass the host's
+    [`createBoundary(React).Boundary`](#host-components) to
+    `Highlighter.create hooks (boundary? := some boundary)`. Only an open
+    hover mounts the boundary. If the custom component fails to render,
+    Cast reports the error through the boundary's `onError` and displays
+    the built-in hover for that token, if it has one. Moving to a different
+    token or reopening the hover tries the custom renderer again.
+    Event handlers and asynchronous work still handle their own errors.
   - It renders inside the code element, which may sit in a paragraph, so it
     should be phrasing content: spans styled as blocks. Block elements such as
     rendered Markdown's `p` work in the browser, but React's development build
