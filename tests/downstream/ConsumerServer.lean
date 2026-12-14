@@ -1,6 +1,7 @@
 module
 public import VersoCast.RenderPath
 public import VersoCast.Fingerprint
+public import VersoCast.Markdown
 public import VersoCast.SourceMap
 public import VersoCast.Debug.Types
 public import VersoCast.Renderer.Style.Sheet
@@ -17,6 +18,9 @@ open VersoCast
 
 def ConsumerServer.sheetNonEmpty : Bool :=
   !Renderer.Style.sheet.isEmpty
+
+def ConsumerServer.markdownSize (source : String) : Except String Nat :=
+  Array.size <$> Markdown.parseBlocks (g := Verso.Doc.Genre.none) source
 
 def ConsumerServer.rootPath : String :=
   RenderPath.heading RenderPath.root

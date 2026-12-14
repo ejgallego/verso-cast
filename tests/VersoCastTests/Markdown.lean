@@ -26,6 +26,8 @@ private def agrees (source : String) (expected : Array (Block Genre.none)) : Boo
 
 #guard agrees "```lean\n#eval do\n  pure 42\n```\n\n    $x$" #[
   .code "#eval do\n  pure 42\n", .code "$x$\n"]
+#guard agrees "~~~lean\n~~~\n\n~~~\na\n\nb\n~~~" #[.code "", .code "a\n\nb\n"]
+#guard agrees "` a  b\nc `" #[.para #[.code "a  b c"]]
 #guard agrees "$α$ and $$f(x)$$" #[
   .para #[.math .inline "α", .text " and ", .math .display "f(x)"]]
 #guard agrees "A &amp; B\\*\nC  \nD" #[
@@ -35,6 +37,10 @@ private def agrees (source : String) (expected : Array (Block Genre.none)) : Boo
 -- Forward references produce links without emitting the definition as another block.
 #guard agrees "[Lean][site]\n\n[site]: https://lean-lang.org" #[
   .para #[.link #[.text "Lean"] "https://lean-lang.org"]]
+#guard agrees "[Lean][]\n\n[lean]: /a?x=1&amp;y=2" #[
+  .para #[.link #[.text "Lean"] "/a?x=1&y=2"]]
+#guard agrees "[site]: https://lean-lang.org" #[]
+#guard agrees "[host](custom:page)" #[.para #[.link #[.text "host"] "custom:page"]]
 #guard agrees "[**local**](#sec) <a@b.org>" #[
   .para #[.link #[.bold #[.text "local"]] "#sec", .text " ", .link #[.text "a@b.org"] "mailto:a@b.org"]]
 

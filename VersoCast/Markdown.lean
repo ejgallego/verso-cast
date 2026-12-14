@@ -42,7 +42,7 @@ private partial def toBlocks (input : Array (Lean.Markdown.Block s)) :
       let title ← xs.mapM toInline
       blocks := blocks.push (.para #[if depth == 0 then .bold title else .emph title])
     | .fencedCode _ _ _ lines | .indentedCode lines =>
-      let code := lines.foldl (fun acc line => acc ++ line.text ++ "\n") ""
+      let code := lines.foldl (fun acc line => (acc ++ line.text).push '\n') ""
       blocks := blocks.push (.code code)
     | .blockquote _ children => blocks := blocks.push (.blockquote (← toBlocks children))
     | .list kind _ items =>
@@ -60,7 +60,8 @@ private partial def toBlocks (input : Array (Lean.Markdown.Block s)) :
 
 /-- Parse a Markdown docstring, including dollar-delimited math, into ordinary
 Verso blocks. Headings become emphasized paragraphs and code stays verbatim.
-Links retain their destinations for the host's link policy. Raw HTML, images
+Link destinations are unvalidated. Apply the host's link policy before
+turning a destination into a navigable link. Raw HTML, images
 and thematic breaks return an error so callers can show the original source. -/
 public def parseBlocks (markdown : String) : Except String (Array (Block g)) :=
   toBlocks (Lean.Markdown.parseDocument markdown.toSlice (extensions := { latexMath := true }))

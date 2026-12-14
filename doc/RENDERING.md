@@ -336,9 +336,13 @@ def docBlocks (source : String) : Except String (Array (Verso.Doc.Block Verso.Do
 
 The adapter needs no browser runtime. It resolves reference links, enables
 dollar-delimited math and keeps code as text. It treats headings as bold
-paragraphs and nested headings as italic paragraphs. The host decides how
-to handle link destinations. On raw HTML, images or thematic breaks it
-returns an error so the caller can display the original source.
+paragraphs and nested headings as italic paragraphs. On raw HTML, images
+or thematic breaks it returns an error so the caller can display the original source.
+
+The parser keeps link destinations without validating their schemes.
+For untrusted Markdown, check destinations against the host's URL policy
+in `Renderers.renderLink?`. Return `some` with an inert label for a rejected
+link. Returning `none` lets the renderer create an anchor with the original URL.
 
 ### Token hovers
 
