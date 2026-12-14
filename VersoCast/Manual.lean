@@ -37,7 +37,7 @@ def createRenderers (styles : Renderer.Styles)
     | some highlighter => pure highlighter
     | none => Highlighting.Highlighter.create
   let tableStyles ← Renderer.Table.Styles.create
-  let labelStyle ← js%{ "fontWeight" := (← js#"600"), "fontSize" := (← js#"0.8rem") }
+  let labelStyle ← js%{ "fontWeight" := js#"600", "fontSize" := js#"0.8rem" }
   return { renderers with
     renderInline? := fun key ext children => do
       if ext.name == `Verso.Genre.Manual.InlineLean.Inline.lean then

@@ -64,8 +64,8 @@ def createRenderers (styles : Renderer.Styles)
   let code ← Code.Styles.create
   -- Notes are authored content for the presenter, not quotations: a dashed
   -- frame and a "Speaker notes" caption from the shared stylesheet.
-  let notesStyle ← js%{ "display" := (← js#"grid"), "gap" := (← js#"8px"),
-    "padding" := (← js#"8px 10px"), "borderRadius" := (← js#"5px"),
+  let notesStyle ← js%{ "display" := js#"grid", "gap" := js#"8px",
+    "padding" := js#"8px 10px", "borderRadius" := js#"5px",
     "border" := (← ("1px dashed " ++ Renderer.Style.borderColor).toJs),
     "color" := (← Renderer.Style.muted.toJs) }
   let notesLabel ← js#"Speaker notes"
@@ -81,14 +81,14 @@ def createRenderers (styles : Renderer.Styles)
         return some (← jsx%{<span @props={props}>{Js.Array.ofArray (← children ())}</span>})
       | .styled fields =>
         let some apply ← prepareAttributes styles fields | return none
-        let props ← js%{ "key" := (← key.toJs), "className" := (← js#"") }
+        let props ← js%{ "key" := (← key.toJs), "className" := js#"" }
         apply props
         return some (← jsx%{<span @props={props}>{Js.Array.ofArray (← children ())}</span>})
       | .image source alt width height cssClass =>
         let some url := resolveImage source | return none
         if url.isEmpty then return none
         -- Fresh style props: never mutate a shared factory style with dimensions.
-        let imageStyle ← js%{ "maxWidth" := (← js#"100%"), "verticalAlign" := (← js#"middle") }
+        let imageStyle ← js%{ "maxWidth" := js#"100%", "verticalAlign" := js#"middle" }
         if let some width := width then Js.Object.set imageStyle (← js#"width") (← width.toJs)
         if let some height := height then Js.Object.set imageStyle (← js#"height") (← height.toJs)
         let classes := if width.isSome || height.isSome then
@@ -137,14 +137,14 @@ def createRenderers (styles : Renderer.Styles)
         let .ok highlighted := Code.decodeHighlighted source | return none
         let props ← attributes "lean" styles.plain
         Js.Object.set props (← js#"data-slide-panel-requested") (← JsValue.ofBool panel)
-        return some (← jsx%{<pre @props={props}><code className={← js#"hl lean block"}>
+        return some (← jsx%{<pre @props={props}><code className="hl lean block">
           {VersoCast.Highlighting.render highlighted}</code></pre>})
       | .slideCode source panel stretch =>
         let .ok contents := Code.decode source | return none
         let props ← attributes "lean" styles.plain
         Js.Object.set props (← js#"data-slide-panel-requested") (← JsValue.ofBool panel)
         if stretch then Renderer.appendClass props styles.strings.keys.className (← js#" r-stretch")
-        return some (← jsx%{<pre @props={props}><code className={← js#"hl lean block"}>
+        return some (← jsx%{<pre @props={props}><code className="hl lean block">
           {Code.render code "content" contents}</code></pre>})
       | .table columns style =>
         -- Preview styles only: unsupported semantic/styling features stay
@@ -162,7 +162,7 @@ def createRenderers (styles : Renderer.Styles)
         -- A swatch rather than a repaint: the theme's text colour stays readable
         -- whatever the authored background.
         Js.Object.set props styles.strings.keys.style (← js%{
-          "borderLeft" := (← (s!"6px solid {color}").toJs), "paddingLeft" := (← js#"10px") })
+          "borderLeft" := (← (s!"6px solid {color}").toJs), "paddingLeft" := js#"10px" })
       return some (← jsx%{<div @props={props}>{renderDefault none}</div>}) }
 
 end VersoCast.Slides

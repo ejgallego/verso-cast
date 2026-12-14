@@ -38,7 +38,7 @@ def render (styles : Styles) (props : Props) (columns : Nat) (header : Bool)
     return ← jsx%{<tr key={← (s!"row:{row}").toJs}>{Js.Array.ofArray nodes}</tr>}
   let head : ReactM (Js.Nullable Node) := if header then do
     let some row := rows[0]? | Js.Nullable.null
-    return Js.Nullable.ofJs (← jsx%{<thead>{pure row}</thead>})
+    return Js.Nullable.ofJs (← jsx%{<thead>{row}</thead>})
   else Js.Nullable.null
   let body := if header then rows.extract 1 rows.size else rows
   return some (← jsx%{<table @props={props}>{head}<tbody>{Js.Array.ofArray body}</tbody></table>})

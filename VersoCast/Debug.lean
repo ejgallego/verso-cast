@@ -87,7 +87,7 @@ def Panel : RuntimeM (FunctionComponent (Props.WithData Report)) := do
     let options ← (#[("auto", s!"Auto ({formatMs (range / 10)} / tick)")] ++
         scales.map fun tick => (toString tick, s!"{tick} ms / tick")).mapM fun (value, text) => do
       let value ← value.toJs
-      jsx%{<option key={value} value={value}>{Node.text (← text.toJs)}</option>}
+      jsx%{<option key={value} value={value}>{text.toJs}</option>}
     let select ← jsx%{<label>{Node.text (← js#"Scale ")}
       <select value={choice} onChange={change} data-verso-debug-scale="true">{Js.Array.ofArray options}</select></label>}
     let ruler := match fixed? with
@@ -104,14 +104,14 @@ def Panel : RuntimeM (FunctionComponent (Props.WithData Report)) := do
         let label := if measurement.span.isEmpty then measurement.label
           else s!"{measurement.label} · {measurement.span}"
         jsx%{<div style={headlineStyle} data-verso-debug-headline="true">
-          <span title={← measurement.about.toJs}>{Node.text (← label.toJs)}</span>
+          <span title={← measurement.about.toJs}>{label.toJs}</span>
           <span style={totalStyle} title={← (String.intercalate "\n"
               (report.details.toList.map fun (key, value) => s!"{key} {value}")).toJs}>
-            {Node.text (← (String.intercalate " · " (total :: facts.toList)).toJs)}</span></div>}
+            {(String.intercalate " · " (total :: facts.toList)).toJs}</span></div>}
     let bar ← match measurement with
       | none => pure none
       | some measurement => some <$> if measurement.phases.isEmpty then
-            jsx%{<span key={← js#"bar"} style={unavailableStyle}>{Node.text (← js#"timing unavailable")}</span>}
+            jsx%{<span key="bar" style={unavailableStyle}>{Node.text (← js#"timing unavailable")}</span>}
           else do
             let segments ← measurement.phases.mapIdxM fun index phase => do
               let style ← js%{ "flexShrink" := js#"0", "height" := js#"12px",
@@ -124,12 +124,12 @@ def Panel : RuntimeM (FunctionComponent (Props.WithData Report)) := do
                 data-verso-phase={key}
                 data-verso-nanos={← (toString phase.nanos).toJs}/>}
             let inner ← js%{ "display" := js#"flex", "width" := (← (width total).toJs) }
-            jsx%{<div key={← js#"bar"} style={scrollStyle}><div style={trackStyle}>
+            jsx%{<div key="bar" style={scrollStyle}><div style={trackStyle}>
               <div role="img" aria-label={← (summary measurement).toJs} style={inner}
                 data-verso-total-nanos={← (toString total).toJs}>{Js.Array.ofArray segments}</div>
             </div></div>}
     let notes ← report.notes.mapIdxM fun index note => do
-      jsx%{<p key={← (toString index).toJs} style={noteStyle}>{Node.text (← note.toJs)}</p>}
+      jsx%{<p key={← (toString index).toJs} style={noteStyle}>{note.toJs}</p>}
     -- The trend of recent totals, as the collapsed row's summary.
     let summaryContent ← match trendStats report.history with
       | some (median, lowest, highest) =>
@@ -146,7 +146,7 @@ def Panel : RuntimeM (FunctionComponent (Props.WithData Report)) := do
           jsx%{<span><span role="img" data-verso-trend="true" style={stripStyle}
               aria-label={← (s!"Last {report.history.size} updates: {stats}").toJs}>
               {Js.Array.ofArray ticks}</span>
-            {Node.text (← stats.toJs)}</span>}
+            {stats.toJs}</span>}
       | none => jsx%{<span>{Node.text (← js#"Details")}</span>}
     -- Values in the legend, so the numbers read without hovering.
     let legend ← (measurement.map (·.phases) |>.getD #[]).mapIdxM fun index phase => do
@@ -155,21 +155,21 @@ def Panel : RuntimeM (FunctionComponent (Props.WithData Report)) := do
         "backgroundColor" := (← (colorAt index).toJs) }
       jsx%{<span key={← phase.key.toJs} style={legendItemStyle}>
         <span aria-hidden="true" style={swatch}/>
-        {Node.text (← (s!"{phase.label} {formatMs phase.nanos}").toJs)}</span>}
+        {(s!"{phase.label} {formatMs phase.nanos}").toJs}</span>}
     return ← jsx%{<aside data-verso-debug-panel="true"
         data-verso-scale={← (fixed?.map toString |>.getD "auto").toJs}
         data-verso-range-nanos={← (toString range).toJs}
         aria-label="Preview timing" style={panelStyle}>
-      {pure headline}
+      {headline}
       {Js.Array.ofArray bar.toArray}
       {Js.Array.ofArray notes}
       <details data-verso-debug-details="true">
-        <summary style={summaryStyle}>{pure summaryContent}</summary>
+        <summary style={summaryStyle}>{summaryContent}</summary>
         <div style={expandedStyle}>
           <div style={legendStyle}>{Js.Array.ofArray legend}</div>
           <div style={headerStyle}>
             <span style={noteStyle}>{Node.text (← tickLabel.toJs)}</span>
-            {pure select}
+            {select}
           </div>
         </div>
       </details>

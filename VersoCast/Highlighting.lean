@@ -31,7 +31,7 @@ private def renderToken (key : String) (token : Token) (mark? : Option Mark := n
     ReactM Node := do
   let props ← js%{ "key" := (← key.toJs),
     "className" := (← (token.kind.cssClass ++ " token").toJs),
-    "data-verso-token" := (← js#"true") }
+    "data-verso-token" := js#"true" }
   let binding := token.kind.binding
   unless binding.isEmpty do Js.Object.set props (← js#"data-binding") (← binding.toJs)
   if let some mark := mark? then
@@ -43,7 +43,7 @@ private def renderToken (key : String) (token : Token) (mark? : Option Mark := n
   let content ← match custom? with
     | some node => pure node
     | none => Node.text (← token.content.toJs)
-  jsx%{<span @props={props}>{pure content}</span>}
+  jsx%{<span @props={props}>{content}</span>}
 
 /-- A token, marked when `actionable?` is given: it joins the state's
 occurrence table and is marked with its index there. -/
@@ -153,7 +153,7 @@ where
     let some doc := doc | return some code
     let separator ← jsx%{<span key="sep" className="sep"></span>}
     return some (← Node.fragment (← Js.Object.empty)
-      (← Js.Array.ofArray #[code, separator, ← docstringNode doc]))
+      (← js#[code, separator, ← docstringNode doc]))
 
 /-- Verso's token hover. `docs` supplies phrasing content for the docstring
 span. By default it shows the original Markdown as text. -/
@@ -247,7 +247,7 @@ private def createPopover (hooks : TokenHooks) (portalTarget? : Option Browser.E
       let mode ← if keyboard then js#"keyboard" else js#"pointer"
       let hover ← jsx%{<div ref={popup} role="tooltip" data-verso-hover-popover="true"
         data-verso-hover-portal={mode} onMouseOver={stop} onClick={stop} onDoubleClick={stop}>
-        {pure content}</div>}
+        {content}</div>}
       return ← React.createPortal hover target
     let some content := content? | return ← Node.text (← js#"")
     let rule := s!"@scope to ([data-verso-hover-popover], code.hl) \{ [data-verso-token-index=\"{index}\"] \{ anchor-name: --verso-hover; " ++
@@ -255,8 +255,8 @@ private def createPopover (hooks : TokenHooks) (portalTarget? : Option Browser.E
       s!"animation: vir-verso-hover-mark 0s {Renderer.Style.hoverDelay} both; } }"
     let style ← jsx%{<style key="anchor">{ProofWidgets.Html.text rule}</style>}
     let hover ← jsx%{<span key="hover" ref={popup} role="tooltip" data-verso-hover-popover="true"
-      onMouseOver={stop} onClick={stop} onDoubleClick={stop}>{pure content}</span>}
-    Node.fragment (← Js.Object.empty) (← Js.Array.ofArray #[style, hover])
+      onMouseOver={stop} onClick={stop} onDoubleClick={stop}>{content}</span>}
+    Node.fragment (← Js.Object.empty) (← js#[style, hover])
 
 /-- Handlers only retain this slot. Publish the React setter at commit and
 release it on cleanup, including StrictMode and Activity effect replays.
@@ -397,19 +397,19 @@ def Highlighter.create (hooks : TokenHooks := {})
           -- component so its content is built only after a render failure.
           let plain ← Node.functionComponent fallback data (← Js.Array.empty)
           let props ← js%{ "key" := key, "resetKey" := key,
-            "name" := (← js#"Token hover"), "inline" := (← JsValue.ofBool true),
+            "name" := js#"Token hover", "inline" := (← JsValue.ofBool true),
             "errorFallback" := plain }
-          pure (Js.Nullable.ofJs (← Node.functionComponent boundary props (← Js.Array.ofArray #[child])))
+          pure (Js.Nullable.ofJs (← Node.functionComponent boundary props (← js#[child])))
     jsx%{<code className="hl lean" data-verso-hovers="true"
       data-verso-keyboard={immediate}
       ref={code} onFocus={focus} onBlur={blur} onKeyDown={keyDown}
       onMouseOver={over} onMouseLeave={leave} onClick={click}>
-      {Props.WithData.children props}{pure hover}</code>}
+      {Props.WithData.children props}{hover}</code>}
   let component ← FunctionComponent.ofLean fun (props : Props.WithData (Array Token)) => do
     let code ← Keyboard.useNavigation
     let tokens ← LeanRef.fromJSL (← Props.WithData.data props)
     let data ← Props.WithData.make (← LeanRef.toJSL (tokens, code))
-    Node.functionComponent interactive data (← Js.Array.ofArray #[← Props.WithData.children props])
+    Node.functionComponent interactive data (← js#[← Props.WithData.children props])
   return .ofParts (some (hooks, component))
 
 private def Highlighter.wrap (component : FunctionComponent (Props.WithData (Array Token)))
@@ -417,12 +417,12 @@ private def Highlighter.wrap (component : FunctionComponent (Props.WithData (Arr
   let props ← Props.WithData.make (← LeanRef.toJSL tokens)
   if let some key := key then
     Js.Object.set (Props.WithData.asProps props) (← js#"key") (← key.toJs)
-  Node.functionComponent component props (← Js.Array.ofArray #[node])
+  Node.functionComponent component props (← js#[node])
 
 private def plainCode (key : Option String) (node : Node) : ReactM Node := do
-  let props ← js%{ "className" := (← js#"hl lean") }
+  let props ← js%{ "className" := js#"hl lean" }
   if let some key := key then Js.Object.set props (← js#"key") (← key.toJs)
-  jsx%{<code @props={props}>{pure node}</code>}
+  jsx%{<code @props={props}>{node}</code>}
 
 /-- `value` as `<code class="hl lean">`, with hovers; wrap it in `pre` for a
 block. `key` keys the element among its siblings. -/
@@ -465,9 +465,9 @@ def renderMessage (labelStyle props : Props)
     {ProofWidgets.Html.text (message.toString expandTraces)}</code></pre>}
   if summarize then
     return ← jsx%{<details @props={props}><summary style={labelStyle}>
-      {ProofWidgets.Html.text severity}</summary>{pure content}</details>}
+      {ProofWidgets.Html.text severity}</summary>{content}</details>}
   else
     return ← jsx%{<div @props={props}><div style={labelStyle}>
-      {ProofWidgets.Html.text severity}</div>{pure content}</div>}
+      {ProofWidgets.Html.text severity}</div>{content}</div>}
 
 end VersoCast.Highlighting

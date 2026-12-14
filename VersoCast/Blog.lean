@@ -46,7 +46,7 @@ def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles
   let highlighter ← match highlighter with
     | some highlighter => pure highlighter
     | none => Highlighting.Highlighter.create
-  let labelStyle ← js%{ "fontWeight" := (← js#"600"), "fontSize" := (← js#"0.8rem") }
+  let labelStyle ← js%{ "fontWeight" := js#"600", "fontSize" := js#"0.8rem" }
   let lexed := fun (content : Genre.Blog.LexedText) => do
     content.content.mapIdxM fun index (category, text) => do
       let props ← js%{ "key" := (← (s!"token:{index}").toJs) }
@@ -101,7 +101,7 @@ def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles
         let heading ← Node.createElement
           (← ElementType.tag (← (s!"h{level + 1}").toJs)) headingProps
           (← Js.Array.ofArray inlines)
-        return some (← jsx%{<section @props={props}>{pure heading}{Js.Array.ofArray (← body ())}</section>})
+        return some (← jsx%{<section @props={props}>{heading}{Js.Array.ofArray (← body ())}</section>})
       | _ => return none }
 
 end VersoCast.Blog

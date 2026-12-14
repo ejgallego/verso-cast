@@ -42,11 +42,11 @@ private def document (showNote : Bool) : Doc.Part genre :=
 
 @[vir_export] def View : RuntimeM (FunctionComponent PanelWidgetProps) := do
   let styles ← VersoCast.Renderer.Styles.create
-  let badgeStyle ← js%{ "padding" := (← js#"0.1em 0.5em"), "borderRadius" := (← js#"999px"),
-    "background" := (← js#"#e8f0ff"), "color" := (← js#"#244b86"), "fontWeight" := (← js#"600") }
-  let noteStyle ← js%{ "padding" := (← js#"12px"), "borderLeft" := (← js#"3px solid #4a77bd"),
+  let badgeStyle ← js%{ "padding" := js#"0.1em 0.5em", "borderRadius" := js#"999px",
+    "background" := js#"#e8f0ff", "color" := js#"#244b86", "fontWeight" := js#"600" }
+  let noteStyle ← js%{ "padding" := js#"12px", "borderLeft" := js#"3px solid #4a77bd",
     "background" := (← VersoCast.Renderer.Style.codeBackground.toJs),
-    "display" := (← js#"grid"), "gap" := (← js#"8px") }
+    "display" := js#"grid", "gap" := js#"8px" }
   let handlers : VersoCast.Renderer.Renderers genre := {
     renderInline? := fun key _ children => do
       let props ← js%{ "key" := (← key.toJs), "style" := badgeStyle }
