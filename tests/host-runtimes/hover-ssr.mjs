@@ -17,10 +17,13 @@ const { openTestRuntime } = await import("../runtime.mjs");
 const { runtime } = await openTestRuntime("+VersoCastTests.SnippetCapabilities:vir");
 try {
   const View = runtime.call("VersoCastTests.SnippetCapabilities.HoverView");
+  const Custom = runtime.call("VersoCastTests.SnippetCapabilities.CustomTokenView");
   const live = () => runtime.hostState.leanObjectHandleCells.size;
   const baseline = live();
-  for (let i = 0; i < 5; i++)
+  for (let i = 0; i < 5; i++) {
     assert.match(renderToString(createElement(View)), /data-verso-hovers/);
+    assert.match(renderToString(createElement(Custom)), /bp_decl_namespace/);
+  }
   // Finalizers can release handles that keep other handles alive.
   for (let i = 0; i < 10 && live() > baseline; i++) {
     global.gc();

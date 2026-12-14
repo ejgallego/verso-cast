@@ -26,7 +26,8 @@ private structure Mark where
   actionable : Bool
 
 /-- One token, as Verso's HTML draws it, with a `Highlighter`'s mark. -/
-private def renderToken (key : String) (token : Token) (mark? : Option Mark := none) :
+private def renderToken (key : String) (token : Token) (mark? : Option Mark := none)
+    (renderContent? : Option (Token → ReactM (Option Node)) := none) :
     ReactM Node := do
   let props ← js%{ "key" := (← JsValue.ofString key),
     "className" := (← JsValue.ofString (token.kind.cssClass ++ " token")),
@@ -36,38 +37,47 @@ private def renderToken (key : String) (token : Token) (mark? : Option Mark := n
   if let some mark := mark? then
     Js.Object.set props (← js#"data-verso-token-index") (← JsValue.ofString (toString mark.index))
     if mark.actionable then Js.Object.set props (← js#"data-verso-token-action") (← js#"true")
-  jsx%{<span @props={props}>{ProofWidgets.Html.text token.content}</span>}
+  let custom? ← match renderContent? with
+    | some render => render token
+    | none => pure none
+  let content ← match custom? with
+    | some node => pure node
+    | none => Node.text (← JsValue.ofString token.content)
+  jsx%{<span @props={props}>{pure content}</span>}
 
 /-- A token, marked when `actionable?` is given: it joins the state's
 occurrence table and is marked with its index there. -/
-private def renderLeaf (actionable? : Option (Token → Bool)) (key : String) (token : Token) :
+private def renderLeaf (actionable? : Option (Token → Bool))
+    (renderContent? : Option (Token → ReactM (Option Node))) (key : String) (token : Token) :
     StateT (Array Token) ReactM Node := do
-  let some actionable := actionable? | renderToken key token
+  let some actionable := actionable? | renderToken key token none renderContent?
   let index := (← get).size
   modify (·.push token)
-  renderToken key token (some { index, actionable := actionable token })
+  renderToken key token (some { index, actionable := actionable token }) renderContent?
 
 /-- Render the typed highlighting tree, preserving source whitespace and
 escaping. -/
-private partial def renderAt (actionable? : Option (Token → Bool)) (key : String) :
+private partial def renderAt (actionable? : Option (Token → Bool))
+    (renderContent? : Option (Token → ReactM (Option Node))) (key : String) :
     Highlighted → StateT (Array Token) ReactM Node
-  | .token token => renderLeaf actionable? key token
+  | .token token => renderLeaf actionable? renderContent? key token
   | .text text | .unparsed text => do Node.text (← JsValue.ofString text)
   | .seq values => do
-    let values ← values.mapIdxM fun index => renderAt actionable? (toString index)
+    let values ← values.mapIdxM fun index => renderAt actionable? renderContent? (toString index)
     let props ← js%{ "key" := (← JsValue.ofString key) }
     Node.fragment props (← Js.Array.ofArray values)
-  | .span _ content | .tactics _ _ _ content => renderAt actionable? key content
+  | .span _ content | .tactics _ _ _ content => renderAt actionable? renderContent? key content
   | .point .. => do Node.text (← js#"")
 
 /-- The caller may provide a sibling-local root key when composing highlighting
 leaves into another typed renderer. Descendant token keys stay local. -/
 def render (value : Highlighted) (key : String := "root") : ReactM Node :=
-  (·.1) <$> (renderAt none key value).run #[]
+  (·.1) <$> (renderAt none none key value).run #[]
 
 /-- Draw an export from `root`, collecting marked token occurrences as
 `renderAt` does: a token key shared by several occurrences gets one index each. -/
-private def renderExportAt (actionable? : Option (Token → Bool)) (tokens : Array Token)
+private def renderExportAt (actionable? : Option (Token → Bool))
+    (renderContent? : Option (Token → ReactM (Option Node))) (tokens : Array Token)
     (code : Array Export.Highlighted) (root : Nat) (key : String) :
     StateT (Array Token) ReactM (Option Node) :=
   -- A path in an acyclic table visits each code node at most once.
@@ -80,7 +90,7 @@ where
     match node with
     | .token tokenKey =>
       let some token := tokens[tokenKey]? | return none
-      return some (← renderLeaf actionable? key token)
+      return some (← renderLeaf actionable? renderContent? key token)
     | .text text | .unparsed text => return some (← Node.text (← JsValue.ofString text))
     | .seq children =>
       let mut nodes := #[]
@@ -98,7 +108,7 @@ and messages and goals are not decoded. `none` if a key is missing or the code
 nodes form a cycle. -/
 def renderExport (tokens : Array Token) (code : Array Export.Highlighted) (root : Nat)
     (key : String := "root") : ReactM (Option Node) :=
-  (·.1) <$> (renderExportAt none tokens code root key).run #[]
+  (·.1) <$> (renderExportAt none none tokens code root key).run #[]
 
 /-! ## Hovers -/
 
@@ -155,11 +165,29 @@ structure TokenHooks where
   `hoverContent`; use `hoverContent (docs := ...)` to render docstrings'
   Markdown. -/
   hover : Token → ReactM (Option Node) := fun token => hoverContent plainDocs token.kind
-  /-- An action for a click on a token, such as opening its declaration, or
-  `none` to leave the click alone. Tokens with an action are marked
-  `data-verso-token-action` and show a pointer. A double click, which selects
-  the token's text, activates only on its first click. -/
+  /-- Optional phrasing content for a token, or `none` to render
+  `token.content` as plain text. Cast keeps the outer
+  `<span class="... token" data-verso-token="true">`, `data-binding`,
+  occurrence index and action attributes, and resolves pointer events from
+  nested spans back to that token. Return decorative phrasing markup (such as
+  muted namespace prefixes and `<wbr>`), not interactive controls. -/
+  renderContent? : Token → ReactM (Option Node) := fun _ => pure none
+  /-- An action for a click or keyboard activation (Enter/Space) on a token,
+  such as opening its declaration, or `none` to leave the token passive.
+  Tokens with an action are marked `data-verso-token-action` and show a
+  pointer. A double click, which selects the token's text, activates only on
+  its first click. Use `activateAt?` when the action needs the activated
+  token's DOM element (for example to anchor a child popup). -/
   activate? : Token → Option (RuntimeM Unit) := fun _ => none
+  /-- Like `activate?`, passing the activated token's outer DOM element (both
+  on pointer click and on keyboard Enter/Space). Takes precedence over
+  `activate?` when both return `some` for a token. -/
+  activateAt? : Token → Option (Browser.Element → RuntimeM Unit) := fun _ => none
+
+private def TokenHooks.actionFor (hooks : TokenHooks) (token : Token) :
+    Option (Browser.Element → RuntimeM Unit) :=
+  (hooks.activateAt? token).orElse fun _ =>
+    (hooks.activate? token).map fun action _ => action
 
 /-- Highlighted code, with hovers unless made by `Highlighter.plain`. Create
 it once in a component factory, like `Renderer.Styles`, so its component keeps
@@ -222,6 +250,7 @@ custom hover and show the built-in hover if rendering fails. -/
 def Highlighter.create (hooks : TokenHooks := {})
     (boundary? : Option (FunctionComponent Props) := none) : ReactM Highlighter := do
   let indexKey ← js#"data-verso-token-index"
+  let tokenSelector ← js#"[data-verso-token-index]"
   let detailKey ← js#"detail"
   let empty ← js#""
   let popover ← createPopover hooks
@@ -257,8 +286,13 @@ def Highlighter.create (hooks : TokenHooks := {})
         | none => Ref.set anchor (← Js.Nullable.null)
         Js.Function.callVoid setter (SetStateAction.ofValue value)
     let dismiss := setOpen empty none
-    let tokenElementAt (event : SyntheticEvent) : Browser.DomM (Option (Nat × Browser.Element)) := do
-      let some element ← (← ReactM.run (SyntheticEvent.target event)).asElement | return none
+    let tokenElementAt (event : SyntheticEvent) (pointer := false) :
+        Browser.DomM (Option (Nat × Browser.Element)) := do
+      let some raw ← (← ReactM.run (SyntheticEvent.target event)).asElement | return none
+      -- Only pointer hits can originate on decorative markup. Leave keys
+      -- in nested controls alone and reject tokens owned by a nested sample.
+      let target ← if pointer then raw.closest tokenSelector else pure (Js.Nullable.ofJs raw)
+      let some element := Js.Nullable.toOption target | return none
       let some parent := Js.Nullable.toOption (← element.getParentElement) | return none
       unless ← Js.strictEqual parent (← ReactM.run (SyntheticEvent.currentTarget event)) do return none
       let some index := Js.Nullable.toOption (← element.getAttribute indexKey) | return none
@@ -274,7 +308,7 @@ def Highlighter.create (hooks : TokenHooks := {})
       let some (index, element) ← tokenElementAt event | return
       let some token := tokens[index]? | return
       unless ← element.matchesSelector (← js#"[tabindex]") do return
-      Keyboard.activate event (hooks.activate? token) (inspect index token element)
+      Keyboard.activate event ((hooks.actionFor token).map (· element)) (inspect index token element)
     let activeText ← JsValue.toString active
     -- Input mode changes presentation, never the identity of a mounted
     -- host component or its error boundary.
@@ -291,7 +325,7 @@ def Highlighter.create (hooks : TokenHooks := {})
       if inspected && (open?.isNone || (← Browser.DomM.toRuntime (Keyboard.lostFocus event popup))) then
         dismiss
     let over ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => Browser.DomM.toRuntime do
-      let hit ← tokenElementAt event
+      let hit ← tokenElementAt event (pointer := true)
       if keyboard then
         if hit.isNone || hit.map Prod.fst == open?.map Prod.fst then return
         if ← Keyboard.hasFocus popup then return
@@ -304,9 +338,9 @@ def Highlighter.create (hooks : TokenHooks := {})
       -- The second click of a double click selects text: it is not an action.
       if let some clicks ← Js.cast? (target := Js Float) (← Js.Object.get event detailKey) then
         if (← JsValue.toFloat clicks) > 1 then return
-      let some (index, _) ← Browser.DomM.toRuntime (tokenElementAt event) | return
+      let some (index, element) ← Browser.DomM.toRuntime (tokenElementAt event (pointer := true)) | return
       let some token := tokens[index]? | return
-      if let some action := hooks.activate? token then action
+      if let some action := hooks.actionFor token then action element
     let immediate ← if keyboard then pure (Js.UndefinedOr.ofJs (← js#"true"))
       else Js.UndefinedOr.undefined
     let hover : Js.Nullable Node ← match open? with
@@ -358,7 +392,8 @@ def Highlighter.code (highlighter : Highlighter) (value : Highlighted)
   match highlighter.parts with
   | none => plainCode key (← render value)
   | some (hooks, component) =>
-    let (node, tokens) ← (renderAt (some fun token => (hooks.activate? token).isSome) "root" value).run #[]
+    let (node, tokens) ← (renderAt (some fun token => (hooks.actionFor token).isSome)
+        (some hooks.renderContent?) "root" value).run #[]
     Highlighter.wrap component key tokens node
 
 /-- `renderExport` as `<code class="hl lean">`, with hovers. -/
@@ -370,8 +405,8 @@ def Highlighter.codeExport (highlighter : Highlighter) (tokens : Array Token)
     let some node ← renderExport tokens code root | return none
     return some (← plainCode key node)
   | some (hooks, component) =>
-    let (some node, occurrences) ← (renderExportAt (some fun token => (hooks.activate? token).isSome)
-        tokens code root "root").run #[] | return none
+    let (some node, occurrences) ← (renderExportAt (some fun token => (hooks.actionFor token).isSome)
+        (some hooks.renderContent?) tokens code root "root").run #[] | return none
     return some (← Highlighter.wrap component key occurrences node)
 
 /-- Mark fresh props as a compiler message of this severity: the sheet frames

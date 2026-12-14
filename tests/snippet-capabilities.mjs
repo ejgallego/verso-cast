@@ -59,6 +59,16 @@ try {
     "Highlighter.plain draws static code");
   assert.doesNotMatch(staticHtml, /<code[^>]*data-verso-hovers|<span[^>]*data-verso-token-index/);
 
+  // TokenHooks.renderContent? customizes inner token markup while preserving outer attributes.
+  const customHtml = renderToStaticMarkup(createElement(runtime.call("VersoCastTests.SnippetCapabilities.CustomTokenView")));
+  const customSpan = '<span class="const token" data-verso-token="true" data-binding="const-Mathlib.Algebra.foo" ' +
+    'data-verso-token-index="1" data-verso-token-action="true">' +
+    '<span class="bp_decl_namespace">Mathlib.Algebra.</span>foo</span>';
+  assert.equal(customHtml.split(customSpan).length - 1, 2,
+    "renderContent? and activateAt? apply identically to code and codeExport");
+  assert.equal(customHtml.split('<span class="keyword token" data-verso-token="true" data-verso-token-index="0">theorem</span>').length - 1, 2,
+    "renderContent? falls back to token.content when returning none");
+
   // renderExport draws the dedup tables directly, with the same token markup.
   const constant = '<span class="const token" data-verso-token="true" data-binding="const-Nat.add">Nat.add</span>';
   assert.equal(exported("shared"),
@@ -635,6 +645,55 @@ async function checkHovers(name) {
   await isolated.locator("[data-protected-hover]").filter({ hasText: "Nat.add" }).waitFor();
   await page.evaluate(() => window.castHovers.unmount("protected"));
   assert.ok(await page.evaluate(() => window.protectedHover.signal.aborted));
+
+  // TokenHooks.renderContent? and activateAt?: nested spans still resolve to
+  // the outer token for hovers, pointer clicks, double-clicks and keyboard activation.
+  await page.evaluate(() => window.customTokens.mount());
+  const custom = page.locator("#custom-tokens");
+  const directNs = custom.locator(".direct-custom .bp_decl_namespace");
+  const directToken = custom.locator(".direct-custom .const.token");
+  await directNs.waitFor();
+  assert.equal(await directToken.getAttribute("data-verso-token-action"), "true");
+  assert.equal(await custom.locator(".direct-custom .keyword.token .bp_decl_namespace").count(), 0);
+  // Hovering the nested namespace prefix opens the outer token's hover and highlights it.
+  await directNs.hover();
+  await custom.locator(".direct-custom [data-verso-hover-popover] .docstring")
+    .filter({ hasText: "Qualified helper." }).waitFor();
+  // Clicking the nested namespace prefix passes the outer token element to activateAt?.
+  await directNs.click();
+  const body = page.locator("body");
+  assert.equal(await body.getAttribute("data-activated-name"), "Mathlib.Algebra.foo");
+  assert.equal(await body.getAttribute("data-activated-index"), "1");
+  assert.equal(await body.getAttribute("data-activated-token"), "true");
+  assert.equal(await body.getAttribute("data-activated-class"), "const token");
+  assert.equal(await body.getAttribute("data-activated-count"), "1");
+  assert.equal(await body.getAttribute("data-shadowed-activate"), null,
+    `${name}: activateAt? takes precedence over activate?`);
+  // Double-clicking a nested span still activates only once.
+  await directNs.dblclick();
+  assert.equal(await body.getAttribute("data-activated-count"), "2",
+    `${name}: double-clicking nested token content acts once`);
+  // Dismiss the direct-custom hover before interacting with the codeExport line below it.
+  await page.mouse.move(0, 0);
+  await custom.locator(".direct-custom [data-verso-hover-popover]").waitFor({ state: "detached" });
+  // Clicking the codeExport copy exercises the export rendering path identically.
+  await custom.locator(".exported-custom .bp_decl_namespace").click();
+  assert.equal(await body.getAttribute("data-activated-index"), "1");
+  assert.equal(await body.getAttribute("data-activated-class"), "const token");
+  assert.equal(await body.getAttribute("data-activated-count"), "3");
+  await page.mouse.move(0, 0);
+  // Keyboard activation (Enter & Space) passes the exact outer token DOM element.
+  await custom.locator(".direct-custom [tabindex='0']").waitFor();
+  await custom.locator(".direct-custom .keyword.token").focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await directToken.getAttribute("role"), "button");
+  await page.keyboard.press("Enter");
+  assert.equal(await body.getAttribute("data-activated-index"), "1");
+  assert.equal(await body.getAttribute("data-activated-token"), "true");
+  assert.equal(await body.getAttribute("data-activated-count"), "4");
+  await page.keyboard.press(" ");
+  assert.equal(await body.getAttribute("data-activated-count"), "5");
+  await page.evaluate(() => window.castHovers.unmount("custom-tokens"));
 
   assert.deepEqual(errors, [], `${name}: no errors`);
   await page.close();

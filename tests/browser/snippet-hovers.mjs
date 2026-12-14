@@ -7,6 +7,7 @@ import { openReactRuntime } from "../../tools/browser-runtime.mjs";
 
 const runtime = await openReactRuntime();
 const View = runtime.call("VersoCastTests.SnippetCapabilities.HoverView");
+const CustomTokenView = runtime.call("VersoCastTests.SnippetCapabilities.CustomTokenView");
 const roots = new Map();
 // The protected fixture mounts separately from the ordinary hover tests.
 const failures = [];
@@ -33,6 +34,16 @@ window.protectedHover = {
   },
   recover() { fail = false; },
   failures,
+};
+window.customTokens = {
+  mount() {
+    const node = document.createElement("div");
+    node.id = "custom-tokens";
+    document.body.prepend(node);
+    const root = createRoot(node);
+    roots.set(node.id, root);
+    root.render(React.createElement(React.StrictMode, null, React.createElement(CustomTokenView)));
+  },
 };
 
 const render = (id, props = {}) => {
