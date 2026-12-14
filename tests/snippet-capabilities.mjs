@@ -278,9 +278,21 @@ async function checkKeyboard(name) {
   await popup.filter({ hasText: "Addition, revised." }).waitFor();
   await press("Shift+ArrowLeft");
   assert.equal(await focused.textContent(), "Nat.add", "modified arrows remain native");
-  await focused.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  const claimed = await focused.evaluate(token => {
+    const send = (options, prevented = false) => {
+      const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...options });
+      if (prevented) event.preventDefault();
+      return !token.dispatchEvent(event);
+    };
+    const modified = ["isComposing", "altKey", "ctrlKey", "metaKey", "shiftKey"]
+      .map(flag => send({ [flag]: true }));
+    send({}, true);
+    return { modified, repeat: send({ key: " ", repeat: true }) };
+  });
+  assert.deepEqual(claimed, { modified: [false, false, false, false, false], repeat: true },
+    "leave composition and shortcuts alone, claim repeated Space to prevent scrolling");
   assert.equal(await page.locator("body").getAttribute("data-actions"), null,
-    "confirming composition does not activate a token");
+    "composition, shortcuts, prevented and repeated events do not activate a token");
   await page.keyboard.down("Enter");
   await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
