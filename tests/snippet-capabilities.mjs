@@ -176,10 +176,12 @@ async function checkKeyboard(name) {
   const popup = app.locator('[role="tooltip"]');
   const focused = app.locator('[data-verso-token-index]:focus-visible');
   const press = key => page.keyboard.press(key);
+  const escapeClaimed = () => focused.evaluate(token => !token.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
   await stops.nth(2).waitFor();
   assert.equal(await stops.count(), 3, "one tab stop per sample");
   await press("Tab");
-  await press("Tab"); // the first sample may still be waiting for its document listener
+  await press("Tab"); // no wait for passive effects
   await app.locator("p :focus").waitFor();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await app.locator('[data-verso-kind="lean"] [role="tooltip"]').count(), 0,
@@ -187,7 +189,7 @@ async function checkKeyboard(name) {
   await press("Shift+Tab");
   await press("Shift+Tab");
   await press("Tab");
-  await press("Escape"); // before Preact's deferred document listener runs
+  await press("Escape"); // VIR must handle Escape immediately after Tab
   await popup.waitFor({ state: "detached" });
   assert.equal(await focused.textContent(), "x");
   await press("Enter");
@@ -270,13 +272,15 @@ async function checkKeyboard(name) {
   await page.keyboard.up("Enter");
   await press("Space");
   assert.equal(await page.locator("body").getAttribute("data-actions"), "2", "one action per press");
-  await press("Escape");
+  assert.equal(await escapeClaimed(), true, "an open tooltip claims Escape on its token");
   await popup.waitFor({ state: "detached" });
   await app.locator("[aria-describedby]").waitFor({ state: "detached" });
   assert.equal(await focused.textContent(), "Nat.add", "Escape keeps focus");
+  assert.equal(await escapeClaimed(), false, "a second Escape reaches the enclosing host");
   await press("ArrowLeft");
   assert.equal(await focused.textContent(), "by");
   assert.equal(await popup.count(), 0, "tokens without content have no tooltip");
+  assert.equal(await escapeClaimed(), false, "a token without a tooltip leaves Escape to the host");
   await press("Home");
   await popup.waitFor();
   // A host control in a custom hover must keep its own activation.
@@ -310,7 +314,10 @@ async function checkKeyboard(name) {
   assert.equal(await stops.count(), 3, "moving through repeated export tokens preserves tab order");
   await press("Shift+Tab");
   assert.equal(await app.locator("p :focus").textContent(), "theorem");
+  await press("Shift+Tab");
+  await app.locator(".var.token[aria-describedby]").waitFor();
   await page.evaluate(() => document.activeElement.blur());
+  await popup.waitFor({ state: "detached" }); // no focusin follows a blur to the page
   await app.locator(".exported .const.token").first().hover();
   await popup.waitFor();
   await press("Escape");

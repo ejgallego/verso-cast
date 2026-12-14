@@ -399,10 +399,15 @@ let highlighter ← Highlighting.Highlighter.create {
     Cast assigns button roles to eligible actionable tokens after mount.
     Static output, `Highlighter.plain` and code inside a link, button or
     editable region add neither.
-  - `Hooks.useDismiss` handles outside presses, focus changes and Escape
-    from popup controls. Cast also handles Escape and blur on the token
-    immediately, before the document listener can run. Keys used to compose
-    text stay with the input method.
+  - VIR's `Hooks.useDismiss` handles outside presses, focus changes and
+    Escape. Cast also clears a keyboard hover when focus leaves the document
+    and preserves selections inside the popup. Keys used to compose text
+    stay with the input method.
+  - An enclosing panel with its own Escape handler should respect
+    `defaultPrevented`. If its handler runs before VIR's document listener,
+    defer dismissal while the panel contains a `[data-verso-hover-popover]`.
+    This lets the first Escape close the tooltip and the next close the
+    panel. A token with no tooltip leaves Escape to the host.
 - **Pointer behaviour.**
   - A hover opens once the pointer rests on its token for
     `--verso-hover-delay` (300ms), and its token is highlighted then.

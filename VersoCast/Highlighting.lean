@@ -172,6 +172,14 @@ structure Highlighter where
 `renderExport` in `code.hl.lean`. -/
 def Highlighter.plain : Highlighter := .ofParts none
 
+private structure PopoverProps where
+  index : Nat
+  token : Token
+  keyboard : Bool
+  anchor : Keyboard.ElementRef
+  popup : Keyboard.ElementRef
+  dismiss : RuntimeM Unit
+
 /-- The open hover of the token at `index`, for the component in
 `Highlighter.create`, which keys it by its token so that a host's `hover`
 may use hooks: the hover itself, and a `style` element that highlights the
@@ -180,13 +188,15 @@ the code element, and anchor names do not leave it (`anchor-scope`), so one
 anchor name serves every code element on a page. Nothing when `hover` gives
 none. -/
 private def createPopover (hooks : TokenHooks) :
-    RuntimeM (FunctionComponent (Props.WithData (Nat × Token × Bool × Keyboard.ElementRef))) := do
+    RuntimeM (FunctionComponent (Props.WithData PopoverProps)) := do
   -- Events inside the hover are not the code's: no new hover, no click action.
   let stop ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) =>
     Browser.DomM.toRuntime (ReactM.run (SyntheticEvent.stopPropagation event))
   FunctionComponent.ofLean fun props => do
-    let (index, token, keyboard, popup) ← LeanRef.fromJSL (← Props.WithData.data props)
+    let ⟨index, token, keyboard, anchor, popup, dismiss⟩ ← LeanRef.fromJSL (← Props.WithData.data props)
     let content? ← hooks.hover token
+    -- Only a rendered tooltip may claim Escape from a surrounding host.
+    Hooks.useDismiss anchor popup content?.isSome dismiss
     Keyboard.useDescription popup index (keyboard && content?.isSome)
     let some content := content? | return ← Node.text (← js#"")
     let rule := s!"@scope to ([data-verso-hover-popover], code.hl) \{ [data-verso-token-index=\"{index}\"] \{ anchor-name: --verso-hover; " ++
@@ -264,7 +274,7 @@ def Highlighter.create (hooks : TokenHooks := {})
       let some (index, element) ← tokenElementAt event | return
       let some token := tokens[index]? | return
       unless ← element.matchesSelector (← js#"[tabindex]") do return
-      Keyboard.handle event (hooks.activate? token) (inspect index token element) dismiss
+      Keyboard.activate event (hooks.activate? token) (inspect index token element)
     let activeText ← JsValue.toString active
     -- Input mode changes presentation, never the identity of a mounted
     -- host component or its error boundary.
@@ -276,7 +286,9 @@ def Highlighter.create (hooks : TokenHooks := {})
     let inspected := activeText.startsWith "k"
     let keyboard := open?.isSome && inspected
     let blur ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
-      if inspected && (open?.isNone || (← Browser.DomM.toRuntime (Keyboard.leaving event))) then
+      -- An edit may have closed the popup. Forget its old identity on blur
+      -- so that undo cannot reopen it after focus has moved elsewhere.
+      if inspected && (open?.isNone || (← Browser.DomM.toRuntime (Keyboard.lostFocus event popup))) then
         dismiss
     let over ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => Browser.DomM.toRuntime do
       let hit ← tokenElementAt event
@@ -295,14 +307,14 @@ def Highlighter.create (hooks : TokenHooks := {})
       let some (index, _) ← Browser.DomM.toRuntime (tokenElementAt event) | return
       let some token := tokens[index]? | return
       if let some action := hooks.activate? token then action
-    Hooks.useDismiss anchor popup open?.isSome dismiss
     let immediate ← if keyboard then pure (Js.UndefinedOr.ofJs (← js#"true"))
       else Js.UndefinedOr.undefined
     let hover : Js.Nullable Node ← match open? with
       | none => Js.Nullable.null
       | some (index, token) =>
         let key ← JsValue.ofString identity
-        let data ← Props.WithData.make (← LeanRef.toJSL (index, token, keyboard, popup))
+        let data ← Props.WithData.make (← LeanRef.toJSL
+          ({ index, token, keyboard, anchor, popup, dismiss } : PopoverProps))
         Js.Object.set (Props.WithData.asProps data) (← js#"key") key
         let child ← Node.functionComponent popover data (← Js.Array.empty)
         match protected? with

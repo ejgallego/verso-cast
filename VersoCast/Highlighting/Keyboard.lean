@@ -37,34 +37,30 @@ private def flag (event : Browser.Event) (key : Js.String) : RuntimeM Bool := do
   let some value ← Js.cast? (target := Js Bool) (← Js.Object.get event key) | return false
   JsValue.toBool value
 
-/-- Cover a Tab before VIR's passive dismissal listener starts and a blur
-to the browser chrome (no focusin). Selecting popup text may instead move
-focus to a surrounding dialog or the page. -/
-def leaving (event : SyntheticEvent) : Browser.DomM Bool := do
-  let some code ← (← ReactM.run (SyntheticEvent.currentTarget event)).asElement | return true
-  if let some next := Js.Nullable.toOption
-      (← Browser.Element.fromAnyNullable (← Js.Object.get event (← js#"relatedTarget"))) then
-    if ← Browser.DOMNode.contains code next then return false
-    unless ← Browser.DOMNode.contains next code do return true
-  return (Js.Nullable.toOption (← code.querySelector (← js#":scope > [data-verso-hover-popover]:hover"))).isNone
+/-- Leaving the document produces no focusin for VIR to observe. Selecting
+popup text can also blur the token without focusing another element. -/
+def lostFocus (event : SyntheticEvent) (popup : ElementRef) : Browser.DomM Bool := do
+  if (Js.Nullable.toOption
+      (← Browser.Element.fromAnyNullable (← Js.Object.get event (← js#"relatedTarget")))).isSome then
+    return false
+  let some surface := Js.Nullable.toOption (← Ref.get popup) | return true
+  return !(← surface.matchesSelector (← js#":active"))
 
 def hasFocus (ref : ElementRef) : Browser.DomM Bool := do
   let some element := Js.Nullable.toOption (← Ref.get ref) | return false
   element.matchesSelector (← js#":focus-within")
 
 /-- Keep browser shortcuts and keys in embedded controls with their owners. -/
-def handle (event : SyntheticEvent) (action? : Option (RuntimeM Unit))
-    (inspect dismiss : RuntimeM Unit) : Browser.DomM Unit := do
+def activate (event : SyntheticEvent) (action? : Option (RuntimeM Unit))
+    (inspect : RuntimeM Unit) : Browser.DomM Unit := do
+  let some raw ← Js.cast? (target := Js.String) (← Js.Object.get event (← js#"key")) | return
+  let key ← JsValue.toString raw
+  unless key == "Enter" || key == " " do return
   -- React's synthetic keyboard event does not expose isComposing.
   let native ← ReactM.run (SyntheticEvent.nativeEvent event)
   if (← flag native (← js#"defaultPrevented")) || (← flag native (← js#"isComposing")) then return
   if (← flag native (← js#"altKey")) || (← flag native (← js#"metaKey")) ||
       (← flag native (← js#"ctrlKey")) || (← flag native (← js#"shiftKey")) then return
-  let some raw ← Js.cast? (target := Js.String) (← Js.Object.get event (← js#"key")) | return
-  let key ← JsValue.toString raw
-  -- The document effect may still be pending immediately after Tab.
-  if key == "Escape" then return ← dismiss
-  unless key == "Enter" || key == " " do return
   ReactM.run do
     SyntheticEvent.preventDefault event
     SyntheticEvent.stopPropagation event
