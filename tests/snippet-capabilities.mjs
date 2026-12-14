@@ -34,6 +34,8 @@ try {
 
   // Styling lives in the sheet: no inline style on Cast's own elements, and
   // tokens carry Verso's own class names.
+  for (const html of [docHtml, bareHtml, blocksHtml, inlinesHtml])
+    assert.match(html, /<style\b/, "standalone renders still include the shared stylesheet");
   assert.doesNotMatch(docHtml, /color-scheme/i, "Cast never forces color-scheme");
   assert.doesNotMatch(docHtml, /<article[^>]*style=/, "document root uses the stylesheet");
   assert.doesNotMatch(docHtml, /<span[^>]*data-verso-token="true"[^>]*style=/, "tokens carry no inline style");

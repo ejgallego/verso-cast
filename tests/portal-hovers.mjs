@@ -200,7 +200,13 @@ export async function checkPortal(browser, url, name) {
     await page.evaluate(() => window.castHovers.unmount("activity"));
     await popup.waitFor({ state: "detached" });
   }
-  const markdown = "Adds **two** `Nat` values. [Read *more*](#more)\n\n3. $x$\n4. $$y$$\n\n```lean\n#eval 1 + 1\n```";
+  const markdown = [
+    "Adds **two** `Nat` values. [Read *more*](#more) [](#example)",
+    "3. $x$\n4. $$y$$",
+    "```lean\n#eval 1 + 1\n```",
+    "soft\nwrap  \nhard\\\nbreak",
+    '> - `" | ".intercalate ["M", "", "N"] = "M |  | N"`',
+  ].join("\n\n");
   await page.evaluate(source => {
     window.markdown = window.mountMarkdown("markdown", document.getElementById("layer"));
     window.markdown(source);
@@ -210,14 +216,22 @@ export async function checkPortal(browser, url, name) {
   const doc = popup.locator("div.docstring > .vir-verso-bare");
   await doc.waitFor();
   assert.equal(await origin.textContent(), "Nat.add");
+  assert.equal(await popup.locator("style, .docstring[style], .docstring [style]").count(), 0,
+    "the tooltip uses the host's stylesheet and leaves styling to CSS");
+  assert.ok((await doc.textContent()).startsWith("Adds two Nat"));
   assert.equal(await popup.locator(":scope > code").textContent(), "Nat.add : Nat → Nat → Nat");
   assert.equal(await doc.locator("strong").textContent(), "two");
   assert.equal(await doc.locator("em").textContent(), "more");
   assert.equal(await doc.locator("a").count(), 0, "link labels are inert in tooltips");
+  assert.match(await doc.innerText(), /#example/, "an empty link label still describes its destination");
   assert.equal(await doc.locator("ol").getAttribute("start"), "3");
   assert.equal(await doc.locator('[data-formula="inline"]').textContent(), "x");
   assert.equal(await doc.locator('[data-formula="display"]').textContent(), "y");
   assert.equal(await doc.locator("pre code").textContent(), "#eval 1 + 1\n");
+  const breaks = doc.locator("p").filter({ hasText: "soft" });
+  assert.equal(await breaks.innerText(), "soft wrap\nhard\nbreak");
+  assert.equal(await doc.locator("blockquote li code").innerText(),
+    '" | ".intercalate ["M", "", "N"] = "M |  | N"', "spaces inside Lean literals are significant");
   // An edit to unsupported content dismisses stale blocks. Reopening shows
   // the complete original docstring as text, including the supported prefix.
   const raw = "**keep**\n\n<div>html</div>";
@@ -230,10 +244,21 @@ export async function checkPortal(browser, url, name) {
   await popup.waitFor({ state: "detached" });
   assert.ok(await origin.evaluate(el => document.activeElement === el));
   // The synchronous parser's input budget is in UTF-8 bytes.
-  const large = "**" + "α".repeat(2047) + "**";
+  const limit = "**" + "α".repeat(510) + "**";
+  const large = limit + "a";
   await page.evaluate(source => window.markdown(source), large);
   await origin.hover();
   assert.equal(await popup.locator("span.docstring").textContent(), large);
+  await page.evaluate(source => window.markdown(source), limit);
+  await popup.waitFor({ state: "detached" });
+  await press("Enter");
+  assert.equal(await doc.locator("strong").textContent(), "α".repeat(510));
+  const wide = "```lean\n" + "x".repeat(160) + "\n```";
+  await page.evaluate(source => window.markdown(source), wide);
+  await popup.waitFor({ state: "detached" });
+  await press("Enter");
+  assert.ok(await doc.locator("pre").evaluate(el => el.scrollWidth > el.clientWidth));
+  assert.ok(await popup.evaluate(el => el.scrollWidth <= el.clientWidth), "only the code block scrolls");
   await page.evaluate(source => window.markdown(source), markdown);
   await popup.waitFor({ state: "detached" });
   await press("Enter");

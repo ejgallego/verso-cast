@@ -24,6 +24,9 @@ such as the Lean infoview, it stays inside the document, where it is not
 displayed. `Renderer.Style.Sheet` has no imports, so a static HTML emitter can
 ship the same text.
 
+When the host already supplies the sheet, set `includeStylesheet := false`
+in `Renderer.Options` to omit it from an embedded render.
+
 Cast wraps element selectors in `:where(...)` for zero specificity. The
 caption's `::before` follows that selector. A host class can override either
 without `!important`. Colours, fonts and
@@ -353,15 +356,18 @@ let highlighter ← Highlighting.Highlighter.create {
 } (portalTarget? := some layer)
 ```
 
-The hook uses `Renderer.renderBlocks` with bare chrome. It needs a portal
+The hook uses `Renderer.renderBlocks` with bare chrome and reuses the host's
+Cast stylesheet. A standalone host should load `Renderer.Style.sheet` once,
+as in the [portal example](../examples/browser/portal.mjs). It needs a portal
 because paragraphs and lists cannot live inside an inline tooltip. Link
-labels keep their formatting without adding interactive controls. Math
+labels keep their formatting without adding interactive controls. Explicit
+line breaks start a new line and inline code preserves spaces. Math
 shows its source by default. Pass `(mathComponent? := some math)` to
 `createMarkdownHover` to use the same component as the surrounding document.
 
 The hook parses only the current docstring. It reuses up to eight results
 per hook, keyed by the exact source. Parsing runs on the browser thread
-before the hover delay, so sources over `maxBytes` (4096 UTF-8 bytes by
+before the hover delay, so sources over `maxBytes` (1024 UTF-8 bytes by
 default) appear in full as plain text. Unsupported or empty conversions
 also preserve the source. Ordinary highlighters need no Markdown import.
 

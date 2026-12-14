@@ -45,6 +45,9 @@ them. Returning `none` delegates to fallback rendering. Inline renderers must
 produce phrasing content, so paragraphs remain valid HTML.
 -/
 structure Renderers (g : Doc.Genre) where
+  /-- Render explicit line breaks as `br` elements. The default preserves
+  Verso's source whitespace, which normally reflows with surrounding prose. -/
+  hardLineBreaks : Bool := false
   /-- Optional stable leaf component. It receives source, mode and caller attributes. -/
   mathComponent? : Option (FunctionComponent Props) := none
   /-- Render a link yourself, for example to route an in-app destination. It
@@ -142,5 +145,8 @@ structure Options (g : Doc.Genre) where
   attributes : Array Attribute := #[]
   /-- Override the adapter identity policy, e.g. with a prepared state key. -/
   fingerprint? : Option (Fingerprint.Value g → Option String) := none
+  /-- Set to false for an embedded subtree whose host already supplies
+  the Cast stylesheet, such as a tooltip inside a styled document. -/
+  includeStylesheet : Bool := true
 
 end VersoCast.Renderer
