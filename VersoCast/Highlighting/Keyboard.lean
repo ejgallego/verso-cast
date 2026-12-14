@@ -11,10 +11,6 @@ open scoped Lean.Vir.Js
 
 abbrev ElementRef := Ref (Js.Nullable Browser.Element)
 
-private def tokenAt (code : Browser.Element) (index : Nat) : Browser.DomM (Option Browser.Element) := do
-  let selector ← JsValue.ofString s!":scope > [data-verso-token-index=\"{index}\"]"
-  return Js.Nullable.toOption (← code.querySelector selector)
-
 /-- The wrapper that owns the token list runs this hook. Opening, closing or
 moving a hover only renders its child, so VIR need not revisit every token. -/
 def useNavigation : ReactM ElementRef := do
@@ -69,14 +65,13 @@ def activate (event : SyntheticEvent) (action? : Option (RuntimeM Unit))
 
 /-- Link the focused token to its actual rendered description, including
 host content. Only the keyboard popup needs an ID. -/
-def useDescription (ref : ElementRef) (index : Nat) (enabled : Bool) : ReactM Unit := do
+def useDescription (anchor ref : ElementRef) (enabled : Bool) : ReactM Unit := do
   let id ← JsValue.ofString ("verso-hover-" ++ (← JsValue.toString (← Hooks.useId)))
   let setup ← Js.Function.ofLean0 <| Browser.DomM.toRuntime do
     let done ← Js.UndefinedOr.undefined (α := Js.Function0 Unit)
     unless enabled do return done
     let some popup := Js.Nullable.toOption (← Ref.get ref) | return done
-    let some code := Js.Nullable.toOption (← popup.getParentElement) | return done
-    let some token ← tokenAt code index | return done
+    let some token := Js.Nullable.toOption (← Ref.get anchor) | return done
     unless ← token.matchesSelector (← js#":focus") do return done
     let attr ← js#"aria-describedby"
     popup.setAttribute (← js#"id") id

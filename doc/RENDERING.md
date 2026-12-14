@@ -363,15 +363,20 @@ let highlighter ← Highlighting.Highlighter.create {
     the built-in hover for that token, if it has one. Moving to a different
     token or reopening the hover tries the custom renderer again.
     Event handlers and asynchronous work still handle their own errors.
-  - It renders inside the code element, which may sit in a paragraph, so it
-    should be phrasing content: spans styled as blocks. Block elements such as
-    rendered Markdown's `p` work in the browser, but React's development build
-    logs a nesting warning for inline code. Rendering hovers elsewhere needs a
-    portal, which VIR does not bind yet.
-  - An open hover, and a `style` element that marks its token, are part of
-    the code element's `textContent`. A visible hover also contributes to
-    `innerText`. Copy the original source or remove the popover and its
-    style from a clone before reading the clone's text.
+  - By default the hover renders inside the code element, which may sit in a
+    paragraph. Use phrasing content there. Its text and a scoped `style` are
+    part of the code element's `textContent` while open. Copy the original
+    source or remove both from a clone before reading its text.
+  - To try a floating hover, pass a stable `Browser.Element` as
+    `Highlighter.create hooks (portalTarget? := some layer)`. Cast uses
+    VIR's `React.createPortal` to render a `div` into that layer. The hover
+    may contain blocks and leaves the code's source text intact. Provide
+    the layer in the same document, outside clipping and transformed
+    ancestors. Keep it in the same theme and inside any modal dialog.
+    The host owns the layer. It must outlive the highlighter.
+  - Run `npm run demo:portal` and open `_out/portal/index.html` to compare
+    the two modes offline. Try toggling clipping and inspecting the live
+    source readouts while a tooltip is open.
   - `hover` runs when the pointer reaches the token, before the delay, so it
     should be cheap; start slow work in an effect.
 - **Token content.** `TokenHooks.renderContent?` can replace a token's inner
@@ -416,9 +421,12 @@ let highlighter ← Highlighting.Highlighter.create {
     Escape. Cast also clears a keyboard hover when focus leaves the document
     and preserves selections inside the popup. Keys used to compose text
     stay with the input method.
-  - An enclosing panel with its own Escape handler should respect
+  - The most recently opened VIR layer gets Escape first. A portal hover
+    consumes it even when the pointer opened it and focus stayed elsewhere.
+    An enclosing panel with its own Escape handler should respect
     `defaultPrevented`. If its handler runs before VIR's document listener,
-    defer dismissal while the panel contains a `[data-verso-hover-popover]`.
+    defer dismissal while the panel contains a `[data-verso-hover-popover]`
+    or a portal's source token marked with `[data-verso-hover-anchor]`.
     This lets the first Escape close the tooltip and the next close the
     panel. A token with no tooltip leaves Escape to the host.
 - **Pointer behaviour.**
@@ -431,15 +439,23 @@ let highlighter ← Highlighting.Highlighter.create {
   - When the code changes under an open hover, the hover closes unless the
     same token, kind and target included, is still at its place.
 - **Placement.**
-  - Where the browser supports CSS anchor positioning, the hover is fixed to
+  - In portal mode, VIR's `Hooks.useFloating` tracks the token on scroll
+    and resize and allows pointer travel across the gap. A pointer preview
+    closes on exit even if its token retains focus. Activating a token by
+    keyboard or pointer closes its portal preview. Set `--verso-hover-delay`
+    on a shared ancestor of the layer and the code to keep the popup and
+    highlight in sync. The layer determines the popup's DOM tab order.
+    Keep portal tooltips descriptive and provide keyboard access to any
+    actions on the token itself.
+  - In the default mode, where CSS anchor positioning is supported, the hover is fixed to
     the viewport, hangs below its token and flips to stay on screen. An
     ancestor with a `transform` or `filter` becomes its containing block
     instead, and it flips within that.
-  - Elsewhere it sits below the code, at the start of the line, so reaching it
+  - Without CSS anchors the default hover sits below the code, so reaching it
     can cross other tokens.
-  - A scrolling `pre` does not clip it, as long as the `pre` itself is not
-    positioned. A host rule such as `pre { position: relative }` turns
-    clipping back on.
+  - A transformed scrolling `pre` can clip a fixed hover. Without CSS
+    anchors, positioning the scrolling `pre` alone can cause clipping.
+    A portal outside that container avoids the clip.
   - Each code element scopes its anchor and highlight (`anchor-scope`,
     `@scope`), so pages may hold any number of code elements and React roots.
 - **Markup.**

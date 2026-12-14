@@ -151,7 +151,7 @@ def rules : List String := [
     warningColor ++ "; padding-left: 10px; white-space: pre-wrap; }",
   ":where([data-verso-message-severity=\"info\"]) { color: " ++ infoColor ++ "; border-left: 3px solid " ++
     infoColor ++ "; padding-left: 10px; white-space: pre-wrap; }",
-  -- Token hovers (`Highlighting.Highlighter`). The popover sits in the code
+  -- Token hovers (`Highlighting.Highlighter`). The default popover sits in the code
   -- element, at the end of its text unless anchor positioning places it at
   -- its token; it, and its token's highlight, show once the pointer has
   -- rested for `hoverDelay`. Leave room for a line of code near the viewport
@@ -174,9 +174,14 @@ def rules : List String := [
   ":where(.hl.lean [data-verso-token-index]:focus-visible) { outline: 2px solid " ++
     focusColor ++ "; outline-offset: 1px; border-radius: 2px; }",
   -- Keep the delay off as focus moves from the token into a host control.
-  ":where([data-verso-keyboard] > [data-verso-hover-popover]) { animation: none; }",
+  ":where([data-verso-keyboard] > [data-verso-hover-popover], [data-verso-hover-portal=keyboard]) { animation: none; }",
+  -- Keep the floating surface offscreen until VIR measures and positions it.
+  ":where([data-verso-hover-portal]) { position: fixed; top: -100vh; left: -100vw; }",
+  ":where([data-verso-hover-anchor]) { padding-block: 0.25em; border-radius: 2px; background: " ++
+    hoverHighlight ++ "; animation: vir-verso-hover-mark 0s " ++ hoverDelay ++ " both; }",
+  ":where([data-verso-keyboard] > [data-verso-hover-anchor]) { animation: none; }",
   -- Fixed, so fallbacks flip against the viewport, not a scrolling ancestor.
-  "@supports (anchor-name: --verso) { :where([data-verso-hover-popover]) { position: fixed; " ++
+  "@supports (anchor-name: --verso) { :where([data-verso-hover-popover]:not([data-verso-hover-portal])) { position: fixed; " ++
     "position-anchor: --verso-hover; position-area: block-end span-inline-end; " ++
     "position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; } }"
 ]

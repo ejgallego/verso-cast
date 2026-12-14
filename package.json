@@ -49,6 +49,7 @@
     "compare:serve": "node tools/compare.mjs",
     "compare:blog:serve": "node tools/compare.mjs blog",
     "compare:slides:serve": "node tools/compare.mjs slides",
+    "demo:portal": "node tools/portal-demo.mjs",
     "demo": "node tools/demo.mjs"
   },
   "devDependencies": {

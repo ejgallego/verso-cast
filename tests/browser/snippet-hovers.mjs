@@ -46,14 +46,18 @@ window.customTokens = {
   },
 };
 
-const render = (id, props = {}) => {
+const render = (id, props = {}, Component = View) => {
   let root = roots.get(id);
   if (!root) {
     const container = document.getElementById(id) ?? document.body.appendChild(
       Object.assign(document.createElement("div"), { id }));
     roots.set(id, root = createRoot(container));
   }
-  root.render(React.createElement(React.StrictMode, null, React.createElement(View, props)));
+  root.render(React.createElement(React.StrictMode, null, React.createElement(Component, props)));
+};
+window.mountPortal = (id, target) => {
+  const PortalView = runtime.call("VersoCastTests.SnippetCapabilities.PortalView", target);
+  return props => render(id, props, PortalView);
 };
 // Unmount a root, holding only weak references to its code elements, so the
 // test can check that nothing retains an unmounted highlighter.
@@ -69,14 +73,17 @@ const unmount = id => {
 // again when shown, without rendering again.
 // Recreating View on reveal would repair a setter incorrectly published in render.
 const activityChild = React.createElement(View);
-const activity = mode => {
+let portalActivityChild;
+const activity = (mode, layer) => {
+  if (layer) portalActivityChild ??= React.createElement(
+    runtime.call("VersoCastTests.SnippetCapabilities.PortalView", layer));
   let root = roots.get("activity");
   if (!root) {
     const container = document.body.appendChild(Object.assign(document.createElement("div"), { id: "activity" }));
     roots.set("activity", root = createRoot(container));
   }
   root.render(React.createElement(React.StrictMode, null,
-    React.createElement(React.Activity, { mode }, activityChild)));
+    React.createElement(React.Activity, { mode }, layer ? portalActivityChild : activityChild)));
 };
 window.castHovers = Object.freeze({ render, unmount, activity, hasActivity: Boolean(React.Activity),
   async immediate() {

@@ -143,15 +143,17 @@ private def inspectHooks : Highlighting.TokenHooks where
 /-- Manual blocks with hovers (a code block and an inline name), and an export
 drawn by `Highlighter.codeExport`, all through one highlighter, for Chromium.
 The `variant` prop 1 revises `Nat.add`'s docstring in the code block. -/
-@[vir_export]
-def HoverView : ReactM (FunctionComponent Props) := do
+private def hoverView (portalTarget? : Option Browser.Element) : ReactM (FunctionComponent Props) := do
   let styles ← Renderer.Styles.create
   -- A host hover may use hooks: it renders in its own component.
   let highlighter ← Highlighting.Highlighter.create { inspectHooks with
     hover := fun token => do
       let id ← Hooks.useId
       let some content ← Highlighting.hoverContent Highlighting.plainDocs token.kind | return none
+      if portalTarget?.isSome then
+        return some (← jsx%{<div data-host-hover={id}><p>{pure content}</p></div>})
       return some (← jsx%{<span data-host-hover={id}>{pure content}</span>}) }
+      (portalTarget? := portalTarget?)
   let renderers ← Manual.createRenderers styles (some highlighter)
   let variantKey ← js#"variant"
   let blocks (revised : Bool) : Array (Block Genre.Manual) := #[
@@ -168,6 +170,13 @@ def HoverView : ReactM (FunctionComponent Props) := do
     jsx%{<div className="hover-host" style={← js%{ "width" := (← js#"320px") }}>
       {Renderer.renderBlocks styles (blocks revised) { chrome := .bare } renderers}
       <pre className="exported">{pure exported}</pre></div>}
+
+@[vir_export]
+def HoverView : ReactM (FunctionComponent Props) := hoverView none
+
+@[vir_export]
+def PortalView (target : Browser.Element) : ReactM (FunctionComponent Props) :=
+  hoverView (some target)
 
 /-- A host's live hover component can fail independently of the token tree. -/
 @[vir_export]
