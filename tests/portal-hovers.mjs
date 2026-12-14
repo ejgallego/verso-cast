@@ -14,7 +14,8 @@ export async function checkPortal(browser, url, name) {
     document.body.prepend(panel);
     const layer = document.body.appendChild(document.createElement("div"));
     layer.id = "layer";
-    layer.style.cssText = "--verso-hover-bg: rgb(244, 249, 253); --verso-hover-delay: 80ms";
+    document.body.style.setProperty("--verso-hover-delay", "80ms");
+    layer.style.setProperty("--verso-hover-bg", "rgb(244, 249, 253)");
     // A listener registered before VIR's document listener must be able to
     // detect a portal belonging to this panel without querying other roots.
     window.escapes = 0;
@@ -49,11 +50,13 @@ export async function checkPortal(browser, url, name) {
     const a = document.querySelector("[data-verso-hover-anchor]").getBoundingClientRect();
     const p = el.getBoundingClientRect();
     const clip = document.querySelector("#clip").getBoundingClientRect();
-    return { gap: p.top - a.bottom, outside: p.bottom > clip.bottom,
+    return { gap: p.top - a.bottom, x: a.left + a.width / 2, y: (a.bottom + p.top) / 2,
+      outside: p.bottom > clip.bottom,
       visible: el.contains(document.elementFromPoint(p.left + 5, p.bottom - 5)) };
   });
   assert.ok(geometry.gap >= 0 && geometry.gap <= 10 && geometry.outside && geometry.visible,
     name + " floating geometry " + JSON.stringify(geometry));
+  await page.mouse.move(geometry.x, geometry.y);
   await popup.hover();
   await page.waitForTimeout(210); // survive VIR's pointer travel grace period
   assert.equal(await popup.count(), 1);
@@ -79,21 +82,48 @@ export async function checkPortal(browser, url, name) {
   await token.hover();
   await popup.waitFor();
   await token.click();
-  await page.mouse.move(0, 0);
   await popup.waitFor({ state: "detached" });
+  await page.mouse.move(0, 0);
   assert.equal(await page.locator("body").getAttribute("data-actions"), "1");
+  // A later host listener relies on defaultPrevented even when the pointer
+  // opened the tooltip and keyboard focus stayed outside both elements.
+  const before = page.getByText("Before", { exact: true });
+  await before.focus();
+  await first.hover();
+  await popup.waitFor();
+  await page.evaluate(() => {
+    window.hostKeys = [];
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") window.hostKeys.push(event.defaultPrevented);
+    });
+  });
+  await press("Escape");
+  await popup.waitFor({ state: "detached" });
+  assert.ok(await before.evaluate(el => document.activeElement === el));
+  await press("Escape");
+  assert.deepEqual(await page.evaluate(() => window.hostKeys), [true, false]);
+  assert.equal(await page.evaluate(() => window.escapes), 1);
+  await page.evaluate(() => { window.escapes = 0; });
   await first.hover();
   await first.click(); // restore the roving entry point
   // Firefox gives the scrolling pre a native Tab stop. Start immediately
   // before the token so Tab and Escape are consecutive on both browsers.
   await app.locator("pre").first().evaluate(pre => { pre.tabIndex = -1; });
-  await page.getByText("Before", { exact: true }).focus();
+  await before.focus();
+  await page.mouse.move(0, 0);
   await press("Tab");
   await press("Escape");
   await popup.waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => window.escapes), 0);
   await press("Escape");
   assert.equal(await page.evaluate(() => window.escapes), 1);
+  // Escape kept focus on the token. A new pointer preview must still close
+  // on exit, while the subsequent keyboard preview stays open.
+  await first.hover();
+  await page.locator('#layer [data-verso-hover-portal="pointer"]').waitFor();
+  await page.mouse.move(0, 0);
+  await popup.waitFor({ state: "detached" });
+  assert.ok(await first.evaluate(el => document.activeElement === el));
   await press("Enter");
   await code.locator(".var.token[aria-describedby]").waitFor();
   assert.equal(await first.getAttribute("aria-describedby"), await popup.getAttribute("id"));
@@ -101,6 +131,12 @@ export async function checkPortal(browser, url, name) {
   await press("End");
   await code.locator(".const.token[aria-describedby]").waitFor();
   assert.equal(await token.getAttribute("aria-describedby"), await popup.getAttribute("id"));
+  await press("Enter");
+  await popup.waitFor({ state: "detached" });
+  assert.equal(await page.locator("body").getAttribute("data-actions"), "2");
+  await press("Home");
+  await press("End");
+  await code.locator(".const.token[aria-describedby]").waitFor();
   // Force a flip and horizontal clamping, then scroll the token back up.
   await page.locator("#clip").evaluate(el => { el.style.marginTop = "160px"; });
   await page.setViewportSize({ width: 340, height: 260 });
@@ -115,7 +151,21 @@ export async function checkPortal(browser, url, name) {
     const token = document.querySelector("[data-verso-hover-anchor]").getBoundingClientRect();
     return tip.top >= token.bottom && tip.bottom <= innerHeight;
   });
+  // A second highlighter inside the tooltip shares its destination. Only
+  // the newest layer may handle the first Escape.
+  await popup.evaluate(el => {
+    el.appendChild(document.createElement("div")).id = "nested";
+    window.mountPortal("nested", document.getElementById("layer"))();
+  });
+  const nested = page.locator("#nested pre .var.token[tabindex]").first();
+  await nested.focus();
+  await popup.nth(1).waitFor();
+  await press("Escape");
+  await popup.nth(1).waitFor({ state: "detached" });
+  assert.ok(await nested.evaluate(el => document.activeElement === el));
+  assert.equal(await mark.textContent(), "Nat.add");
   await popup.evaluate(el => el.appendChild(document.createElement("button")).focus());
+  await page.evaluate(() => window.castHovers.unmount("nested"));
   await press("Escape");
   await popup.waitFor({ state: "detached" });
   assert.ok(await token.evaluate(el => document.activeElement === el));
@@ -130,6 +180,26 @@ export async function checkPortal(browser, url, name) {
   await popup.waitFor();
   await page.evaluate(() => window.castHovers.unmount("portal"));
   await popup.waitFor({ state: "detached" });
+  if (await page.evaluate(() => window.castHovers.hasActivity)) {
+    // Hiding the tree releases the anchor. Revealing it must not resurrect
+    // an invisible tooltip that still consumes Escape.
+    const activity = mode => page.evaluate(mode =>
+      window.castHovers.activity(mode, document.getElementById("layer")), mode);
+    const origin = page.locator("#activity pre .var.token").first();
+    await activity("visible");
+    await origin.hover();
+    await popup.waitFor();
+    await activity("hidden");
+    await origin.waitFor({ state: "hidden" });
+    await page.mouse.move(0, 0);
+    await activity("visible");
+    await origin.waitFor();
+    await popup.waitFor({ state: "detached" });
+    await origin.hover();
+    await popup.waitFor();
+    await page.evaluate(() => window.castHovers.unmount("activity"));
+    await popup.waitFor({ state: "detached" });
+  }
   assert.deepEqual(errors, [], name);
   await page.close();
   console.log(name, "portal clipping, source, pointer travel, selection, nested Escape, ARIA, resize, scroll, edits and unmount PASS");

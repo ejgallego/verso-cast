@@ -221,20 +221,6 @@ private def usePortalAnchor (anchor : Keyboard.ElementRef) (enabled : Bool) : Re
     return Js.UndefinedOr.ofJs cleanup
   Hooks.useBrowserLayoutEffect setup (Js.UndefinedOr.ofJs (← js#[Js.erase (← JsValue.ofBool enabled)]))
 
-/-- A pointer can leave before the floating listeners attach. Check only
-when opening, so a later render cannot interrupt pointer travel or selection. -/
-private def usePointerEntry (anchor popup : Keyboard.ElementRef) (pointer : Bool)
-    (dismiss : RuntimeM Unit) : ReactM Unit := do
-  let setup ← Js.Function.ofLean0 <| Browser.DomM.toRuntime do
-    let done ← Js.UndefinedOr.undefined (α := Js.Function0 Unit)
-    unless pointer do return done
-    let some token := Js.Nullable.toOption (← Ref.get anchor) | return done
-    let some surface := Js.Nullable.toOption (← Ref.get popup) | return done
-    unless (← token.matchesSelector (← js#":hover")) || (← surface.matchesSelector (← js#":hover, :focus-within")) do
-      dismiss
-    return done
-  Hooks.useEffect setup (Js.UndefinedOr.ofJs (← js#[Js.erase (← JsValue.ofBool pointer)]))
-
 /-- Each token gets a keyed component so a host's `hover` may use hooks.
 The default renders a scoped anchor rule and a popup inside the code.
 A portal uses the actual token ref for positioning and highlighting. -/
@@ -247,13 +233,12 @@ private def createPopover (hooks : TokenHooks) (portalTarget? : Option Browser.E
     let ⟨index, token, keyboard, anchor, popup, dismiss⟩ ← LeanRef.fromJSL (← Props.WithData.data props)
     let content? ← hooks.hover token
     -- Only a rendered tooltip may claim Escape from a surrounding host.
-    Hooks.useDismiss anchor popup content?.isSome dismiss
+    Hooks.useDismiss anchor popup content?.isSome dismiss (consumeEscape := portalTarget?.isSome)
     Keyboard.useDescription anchor popup (keyboard && content?.isSome)
     -- The destination is fixed for the lifetime of this component factory.
     if let some target := portalTarget? then
       usePortalAnchor anchor content?.isSome
-      Hooks.useFloating anchor popup content?.isSome dismiss
-      usePointerEntry anchor popup (!keyboard && content?.isSome) dismiss
+      Hooks.useFloating anchor popup content?.isSome dismiss (pointerOpened := !keyboard)
       let some content := content? | return ← Node.text (← js#"")
       let mode ← if keyboard then js#"keyboard" else js#"pointer"
       let hover ← jsx%{<div ref={popup} role="tooltip" data-verso-hover-popover="true"
@@ -309,6 +294,10 @@ def Highlighter.create (hooks : TokenHooks := {})
         pure dispatch
     let lifetime ← Js.Function.ofLean0 do
       dispatch.set (some setActive)
+      -- Activity can restore open state after cleanup released the anchor.
+      -- A stale portal must not re-register as the top Escape layer.
+      if portalTarget?.isSome && !(← Js.strictEqual active empty) then
+        Js.Function.callVoid setActive (SetStateAction.ofValue empty)
       let cleanup ← Js.Function.ofLean0Void do
         dispatch.set none
         Ref.set anchor (← Js.Nullable.null)
@@ -345,7 +334,10 @@ def Highlighter.create (hooks : TokenHooks := {})
       let some (index, element) ← tokenElementAt event | return
       let some token := tokens[index]? | return
       unless ← element.matchesSelector (← js#"[tabindex]") do return
-      Keyboard.activate event ((hooks.actionFor token).map (· element)) (inspect index token element)
+      let action? := (hooks.actionFor token).map fun action => do
+        if portalTarget?.isSome then dismiss
+        action element
+      Keyboard.activate event action? (inspect index token element)
     let activeText ← JsValue.toString active
     -- Input mode changes presentation, never the identity of a mounted
     -- host component or its error boundary.
@@ -380,9 +372,10 @@ def Highlighter.create (hooks : TokenHooks := {})
         if (← JsValue.toFloat clicks) > 1 then return
       let some (index, element) ← Browser.DomM.toRuntime (tokenElementAt event (pointer := true)) | return
       let some token := tokens[index]? | return
-      -- A click ends the pointer preview before a host opens its own UI.
-      if portalTarget?.isSome && !keyboard then dismiss
-      if let some action := hooks.actionFor token then action element
+      -- A host action can open its own UI. Retire the preview first.
+      let action? := hooks.actionFor token
+      if portalTarget?.isSome && (!keyboard || action?.isSome) then dismiss
+      if let some action := action? then action element
     let immediate ← if keyboard then pure (Js.UndefinedOr.ofJs (← js#"true"))
       else Js.UndefinedOr.undefined
     let hover : Js.Nullable Node ← match open? with

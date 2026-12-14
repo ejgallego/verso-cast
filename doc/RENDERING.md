@@ -421,7 +421,9 @@ let highlighter ← Highlighting.Highlighter.create {
     Escape. Cast also clears a keyboard hover when focus leaves the document
     and preserves selections inside the popup. Keys used to compose text
     stay with the input method.
-  - An enclosing panel with its own Escape handler should respect
+  - The most recently opened VIR layer gets Escape first. A portal hover
+    consumes it even when the pointer opened it and focus stayed elsewhere.
+    An enclosing panel with its own Escape handler should respect
     `defaultPrevented`. If its handler runs before VIR's document listener,
     defer dismissal while the panel contains a `[data-verso-hover-popover]`
     or a portal's source token marked with `[data-verso-hover-anchor]`.
@@ -438,19 +440,22 @@ let highlighter ← Highlighting.Highlighter.create {
     same token, kind and target included, is still at its place.
 - **Placement.**
   - In portal mode, VIR's `Hooks.useFloating` tracks the token on scroll
-    and resize and allows pointer travel across the gap. Cast checks the
-    pointer once when the listeners attach, in case it already left.
-    Clicking a token ends its pointer preview before any action runs.
-    The layer supplies the popup's inherited styles, including
-    `--verso-hover-delay`.
+    and resize and allows pointer travel across the gap. A pointer preview
+    closes on exit even if its token retains focus. Activating a token by
+    keyboard or pointer closes its portal preview. Set `--verso-hover-delay`
+    on a shared ancestor of the layer and the code to keep the popup and
+    highlight in sync. The layer determines the popup's DOM tab order.
+    Keep portal tooltips descriptive and provide keyboard access to any
+    actions on the token itself.
   - In the default mode, where CSS anchor positioning is supported, the hover is fixed to
     the viewport, hangs below its token and flips to stay on screen. An
     ancestor with a `transform` or `filter` becomes its containing block
     instead, and it flips within that.
   - Without CSS anchors the default hover sits below the code, so reaching it
     can cross other tokens.
-  - A scrolling `pre` can clip the default hover when the host positions or
-    transforms the container. A portal outside that container avoids the clip.
+  - A transformed scrolling `pre` can clip a fixed hover. Without CSS
+    anchors, positioning the scrolling `pre` alone can cause clipping.
+    A portal outside that container avoids the clip.
   - Each code element scopes its anchor and highlight (`anchor-scope`,
     `@scope`), so pages may hold any number of code elements and React roots.
 - **Markup.**
