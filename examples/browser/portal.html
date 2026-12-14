@@ -6,15 +6,15 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f5f6f7;color:#152743;font:16px/1.5 system-ui,sans-serif;--verso-focus:#ade5f7;--verso-token-hover:#274c65;--verso-font-mono:ui-monospace,"DejaVu Sans Mono",monospace}
-.wrap{width:min(1020px,93%);margin:clamp(26px,7vh,80px) auto}
+.wrap{width:min(1020px,93%);margin:clamp(20px,4vh,52px) auto}
 header,nav,.row,footer,.keys,label{display:flex;align-items:center;gap:10px}
 header{font-weight:680;letter-spacing:-.3px}
 header svg{color:#136b63}
 header small{padding-left:12px;border-left:1px solid #c1cbd5;color:#596c81;font-weight:450;letter-spacing:0}
-h1{font:normal clamp(38px,5vw,58px)/1.12 Georgia,serif;letter-spacing:-.04em;margin:38px 0 10px}
+h1{font:normal clamp(38px,5vw,58px)/1.12 Georgia,serif;letter-spacing:-.04em;margin:22px 0 10px}
 p{margin:0;color:#526377}
 nav,.row,footer{justify-content:space-between}
-nav{margin:26px 0 17px}
+nav{margin:18px 0 14px}
 label{cursor:pointer;font-size:14px;font-weight:550;gap:8px}
 input{width:17px;height:17px;margin:0;accent-color:#136b63}
 .keys,footer,.path{color:#526377;font-size:13px}
@@ -22,31 +22,34 @@ kbd{background:white;border:1px solid #c9d2dc;border-radius:5px;padding:1px 5px;
 main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
 section{min-width:0;background:#fff;border:1px solid #d5dce3;border-radius:16px;padding:22px;box-shadow:0 3px 6px #15274304}
 h2{font-size:21px;letter-spacing:-.6px;margin:0}
-pre{background:#12233b;color:#c5d6ec;font:clamp(13px,1.35vw,16px)/1.7 var(--verso-font-mono);padding:22px 16px;margin:18px 0 0;border-radius:10px;min-height:70px}
-.clipped pre{overflow:auto;transform:translateZ(0);position:relative}
+section>pre{background:#12233b;color:#c5d6ec;font:clamp(13px,1.35vw,16px)/1.7 var(--verso-font-mono);padding:22px 16px;margin:18px 0 0;border-radius:10px;min-height:70px}
+.clipped section>pre{overflow:auto;transform:translateZ(0);position:relative}
 code{font:inherit}
 .const{color:#83e5cd;cursor:help}
-.readout{margin-top:156px;border-top:1px solid #e1e6eb;padding-top:15px;font-size:13px;font-weight:600}
+aside{float:left;width:100%;margin-top:18px;white-space:pre-wrap;font:13px/1.48 var(--verso-font-mono);color:#445a73;max-height:290px;overflow:auto}
+.readout{margin-top:324px;border-top:1px solid #e1e6eb;padding-top:15px;font-size:13px;font-weight:600}
+/* Reserve the full readout height so the second token stays under the pointer. */
+@media(max-width:819px){aside{display:none}output{height:63px}}
 .status{color:#167465;font-size:12px}
 .changed{color:#b24418}
 output{display:block;color:#546780;font:13px/1.6 var(--verso-font-mono);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;max-height:63px;margin-top:8px}
-[data-verso-hover-popover]{background:white;border:1px solid #bacbd8;border-radius:10px;box-shadow:0 6px 24px #192e4720;padding:16px;max-width:min(310px,90vw);font:14px/1.4 system-ui,sans-serif;color:#213554}
-.definition{display:grid;gap:10px}
-.definition code{font:13px/1.45 var(--verso-font-mono)}
-.definition strong{color:#097369}
-.example{background:#edf5f4;color:#135b54;border-radius:5px;padding:5px 8px}
+[data-verso-hover-popover]{background:white;border:1px solid #bacbd8;border-radius:10px;box-shadow:0 6px 24px #192e4720;padding:16px;max-width:min(402px,92vw);font:14px/1.4 system-ui,sans-serif;color:#213554}
+[data-verso-hover-popover]>code{font:600 14px/1.5 var(--verso-font-mono);color:#106a60}
+.docstring code{font:13px/1.5 var(--verso-font-mono);color:#15554d;background:#e8f5f2}
+.docstring .vir-verso-bare{gap:8px}
+.docstring ul{grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:4px 12px}
 footer{margin-top:22px;gap:8px;flex-wrap:wrap}
-@media(max-width:819px){main{grid-template-columns:1fr}nav{align-items:flex-start;flex-direction:column}.keys{gap:6px;flex-wrap:wrap}section{padding:16px}pre{font-size:clamp(11px,3vw,16px);padding-inline:10px}.readout{margin-top:142px}.wrap{max-width:540px}}
+@media(max-width:819px){main{grid-template-columns:1fr}nav{align-items:flex-start;flex-direction:column}.keys{gap:6px;flex-wrap:wrap}section{padding:16px}section>pre{font-size:clamp(11px,3vw,16px);padding-inline:10px}.readout{margin-top:clamp(160px,48vh,324px)}.wrap{max-width:540px}}
 </style>
-<body class="clipped">
+<body>
 <div class="wrap">
-<header><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"><path d="M2 5h8l6 16H8zM13 5h11l-5 13z"/></svg>Verso Cast <small>Interaction prototype</small></header>
+<header><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"><path d="M2 5h8l6 16H8zM13 5h11l-5 13z"/></svg>Verso Cast <small>Markdown docstrings</small></header>
 <h1>Token hovers</h1>
-<p>Inspect <b>Nat.add</b> or <b>Nat.mul</b> in either sample. Watch what happens to the tooltip and the source text.</p>
-<nav><label><input id="clip" type="checkbox" checked>Clip the code area</label>
+<p>Inspect <b>Nat.div</b> or <b>Nat.mul</b> in either sample. Both use the same docstrings from Lean.</p>
+<nav><label><input id="clip" type="checkbox">Clip the code area</label>
 <div class="keys"><kbd>Tab</kbd> Focus <kbd>←</kbd><kbd>→</kbd> Move <kbd>Enter</kbd> Reopen <kbd>Esc</kbd> Close</div></nav>
 <main></main>
-<footer><span>Both samples use the same Lean expression. The readout shows the code element’s <code>textContent</code>.</span><span>React 19 · Verso Cast</span></footer>
+<footer><span>The readout shows the code element’s <code>textContent</code> while you inspect a token.</span><span>React 19 · Verso Cast</span></footer>
 </div>
 <template><section>
 <div class="row"><h2></h2><span class="path"></span></div>

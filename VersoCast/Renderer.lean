@@ -121,7 +121,11 @@ private partial def showsContent : _root_.Verso.Doc.Inline g → Bool
 
 private partial def renderInline (styles : Styles) (renderers : Renderers g) (debug : Bool)
     (key : String) : _root_.Verso.Doc.Inline g → ReactM Node
-  | .text value | .linebreak value => do Node.text (← JsValue.ofString value)
+  | .text value => do Node.text (← JsValue.ofString value)
+  | .linebreak value => do
+      if renderers.hardLineBreaks then
+        return ← jsx%{<br key={← JsValue.ofString key} />}
+      Node.text (← JsValue.ofString value)
   | .code value => do
       let props ← Js.Object.empty
       Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
@@ -392,7 +396,8 @@ private partial def renderPart (styles : Styles) (renderers : Renderers g) (fing
 
 /-- The shared document stylesheet. React 19 hoists it into the document head
 and keeps one copy per page; older hosts keep it in place, where it is not displayed. -/
-private def stylesheet (styles : Styles) : ReactM Node := do
+private def stylesheet (styles : Styles) (options : Options g) : ReactM Node := do
+  unless options.includeStylesheet do return Node.ofJs (← Js.Nullable.null (α := Node))
   let props ← Js.Object.empty
   Js.Object.set props styles.strings.keys.href styles.sheetId
   Js.Object.set props styles.strings.keys.precedence styles.sheetId
@@ -425,7 +430,7 @@ def render (styles : Styles) (input : Doc.Part g) (options : Options g := {})
   let changedIds : Std.HashSet String := ({} : Std.HashSet String).insertMany options.changedIds
   let rootPart ← renderPart styles renderers fingerprint changedIds options.focus options.debug rootIdentity 1 input
   let props ← rootProps styles options changedIds
-  return ← jsx%{<article @props={props}>{stylesheet styles}{pure rootPart}</article>}
+  return ← jsx%{<article @props={props}>{stylesheet styles options}{pure rootPart}</article>}
 
 /-- Render blocks without a part around them, such as a docstring or a popup
 body: a `div` with `options.chrome`, and the same block identities, change
@@ -437,7 +442,7 @@ def renderBlocks (styles : Styles) (blocks : Array (Doc.Block g)) (options : Opt
   let nodes ← renderBlock.renderBlockArray styles renderers fingerprint changedIds options.focus
     options.debug rootIdentity.semanticKey rootIdentity.debugPath blocks
   let props ← rootProps styles options changedIds
-  return ← jsx%{<div @props={props}>{stylesheet styles}{Js.Array.ofArray nodes}</div>}
+  return ← jsx%{<div @props={props}>{stylesheet styles options}{Js.Array.ofArray nodes}</div>}
 
 /-- Render inlines as phrasing content, valid inside a paragraph, heading or
 popup title: a `span.vir-verso-inline` with the caller's attributes. Inline
@@ -448,6 +453,6 @@ def renderInlines (styles : Styles) (inlines : Array (Doc.Inline g)) (options : 
   let props ← Js.Object.empty
   Js.Object.set props styles.strings.keys.className styles.strings.values.inlineClass
   applyAttributes props options.attributes
-  return ← jsx%{<span @props={props}>{stylesheet styles}{Js.Array.ofArray nodes}</span>}
+  return ← jsx%{<span @props={props}>{stylesheet styles options}{Js.Array.ofArray nodes}</span>}
 
 end VersoCast.Renderer

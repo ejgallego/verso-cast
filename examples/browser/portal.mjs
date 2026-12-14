@@ -12,12 +12,15 @@ const runtime = await createVirRuntime({
 document.head.appendChild(document.createElement("style")).textContent = runtime.call("VersoCastPortal.css");
 const template = document.querySelector("template");
 const layer = document.querySelector("#layer");
+const sources = runtime.call("VersoCastPortal.sources");
+const preview = document.createElement("aside");
 for (const [mode, destination] of [["Inline", null], ["Portal", layer]]) {
   const panel = template.content.firstElementChild.cloneNode(true);
   panel.querySelector("h2").textContent = mode;
-  panel.querySelector(".path").textContent = destination ? "Outside the code" : "Inside the code";
+  panel.querySelector(".path").textContent = destination ? "Rendered Markdown" : "Markdown source";
   document.querySelector("main").appendChild(panel);
   const pre = panel.querySelector("pre");
+  if (!destination) pre.after(preview);
   const source = panel.querySelector("output");
   const status = panel.querySelector(".status");
   let original;
@@ -29,6 +32,10 @@ for (const [mode, destination] of [["Inline", null], ["Portal", layer]]) {
     const clean = code.textContent === original;
     status.textContent = clean ? "Source only" : "Includes hover";
     status.classList.toggle("changed", !clean);
+    if (destination) {
+      const selected = code.querySelector("[data-verso-hover-anchor]")?.textContent;
+      preview.textContent = sources[selected] ?? "";
+    }
     if (destination && !panel.dataset.ready && code.querySelector('[tabindex="0"]')) {
       panel.dataset.ready = "true";
       if (document.activeElement === document.body && innerWidth >= 820) code.querySelector(".const").focus();

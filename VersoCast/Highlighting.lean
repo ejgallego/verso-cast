@@ -129,9 +129,9 @@ variable's or literal's type, a keyword's or option's documentation, and
 universe notes, in Verso's markup (`code`, then `span.sep` and
 `.docstring`). Beyond Verso's HTML, the other syntax atoms (operators,
 delimiters, brackets, separators) show their docstrings and holes their types.
-`none` for no hover. `docs` renders a docstring's Markdown into its
-`.docstring` span; the default shows the source text. -/
-def hoverContent (docs : String → ReactM Node := plainDocs) :
+`none` for no hover. `docstringNode` supplies the entire keyed
+`.docstring` element, allowing portal hovers to contain blocks. -/
+def hoverContentWith (docstringNode : String → ReactM Node) :
     Token.Kind → ReactM (Option Node)
   | .const _ signature doc _ _ | .anonCtor _ signature doc _ => withDocs signature doc
   | .option name _ doc => withDocs name.toString doc
@@ -147,8 +147,6 @@ def hoverContent (docs : String → ReactM Node := plainDocs) :
     docstring "The impredicative maximum of two universes:\n\n * `imax u 0 = 0`\n * `imax u (v+1) = max u (v+1)`"
   | _ => pure none
 where
-  docstringNode (doc : String) : ReactM Node := do
-    jsx%{<span key="docs" className="docstring">{docs doc}</span>}
   docstring (doc : String) : ReactM (Option Node) := some <$> docstringNode doc
   withDocs (code : String) (doc : Option String) : ReactM (Option Node) := do
     let code ← codeText "signature" code
@@ -156,6 +154,12 @@ where
     let separator ← jsx%{<span key="sep" className="sep"></span>}
     return some (← Node.fragment (← Js.Object.empty)
       (← Js.Array.ofArray #[code, separator, ← docstringNode doc]))
+
+/-- Verso's token hover. `docs` supplies phrasing content for the docstring
+span. By default it shows the original Markdown as text. -/
+def hoverContent (docs : String → ReactM Node := plainDocs) :
+    Token.Kind → ReactM (Option Node) :=
+  hoverContentWith fun doc => jsx%{<span key="docs" className="docstring">{docs doc}</span>}
 
 /-- What a `Highlighter` does with tokens. -/
 structure TokenHooks where

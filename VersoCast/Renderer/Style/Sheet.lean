@@ -166,6 +166,8 @@ def rules : List String := [
   ":where([data-verso-hover-popover] > code) { display: block; padding: 0; background: transparent; font-family: " ++
     monoFamily ++ "; font-size: 0.95em; white-space: pre-wrap; }",
   ":where([data-verso-hover-popover] > .docstring) { display: block; white-space: pre-wrap; }",
+  ":where([data-verso-hover-popover] > .docstring > .vir-verso-bare) { white-space: normal; grid-template-columns: minmax(0, 1fr); }",
+  ":where([data-verso-hover-popover] > .docstring > .vir-verso-bare :not(pre) > code) { white-space: pre-wrap; }",
   "@keyframes vir-verso-hover-in { from { visibility: hidden; } }",
   "@keyframes vir-verso-hover-mark { from { background: transparent; } }",
   -- Anchor names stay within their code element; clickable tokens point.
