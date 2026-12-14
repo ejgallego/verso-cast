@@ -21,6 +21,7 @@ lean_lib VersoCastServer where
   roots := #[`VersoCastServer]
   globs := #[
     .one `VersoCastServer,
+    .one `VersoCast.Markdown,
     .one `VersoCast.RenderPath,
     .one `VersoCast.Fingerprint,
     .one `VersoCast.SourceMap,

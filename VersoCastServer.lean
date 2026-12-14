@@ -8,6 +8,7 @@ module
 
 public import VersoCast.RenderPath
 public import VersoCast.Fingerprint
+public import VersoCast.Markdown
 public import VersoCast.SourceMap
 public import VersoCast.Debug.Types
 public import VersoCast.Renderer.Style.Sheet
