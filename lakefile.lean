@@ -88,5 +88,5 @@ lean_exe «cast-codec-input» where
 -- Optional live example; the renderer library does not import Infoview.
 lean_lib VersoCastExamples where
   srcDir := "examples"
-  roots := #[`VersoCastDemo, `VersoCastShowcase]
+  roots := #[`VersoCastDemo, `VersoCastShowcase, `VersoCastPortal]
   requiresModuleSystem := true
