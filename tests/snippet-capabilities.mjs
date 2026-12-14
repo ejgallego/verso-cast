@@ -7,6 +7,7 @@ import { hostRuntimeBuilds, openTestRuntime, root } from "./runtime.mjs";
 import { writeFile } from "node:fs/promises";
 import { build } from "esbuild";
 import { stageProgram, serveDemo } from "../tools/demo.mjs";
+import { checkPortal } from "./portal-hovers.mjs";
 
 const { runtime } = await openTestRuntime("+VersoCastTests.SnippetCapabilities:vir");
 let docHtml, bareHtml, blocksHtml, inlinesHtml;
@@ -168,6 +169,7 @@ try {
   for (const name of Object.keys(builds)) {
     await checkKeyboard(name);
     await checkHovers(name);
+    await checkPortal(live, url, name);
   }
 } finally {
   try { await live.close(); }

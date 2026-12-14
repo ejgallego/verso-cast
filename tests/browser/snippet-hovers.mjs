@@ -46,14 +46,18 @@ window.customTokens = {
   },
 };
 
-const render = (id, props = {}) => {
+const render = (id, props = {}, Component = View) => {
   let root = roots.get(id);
   if (!root) {
     const container = document.getElementById(id) ?? document.body.appendChild(
       Object.assign(document.createElement("div"), { id }));
     roots.set(id, root = createRoot(container));
   }
-  root.render(React.createElement(React.StrictMode, null, React.createElement(View, props)));
+  root.render(React.createElement(React.StrictMode, null, React.createElement(Component, props)));
+};
+window.mountPortal = (id, target) => {
+  const PortalView = runtime.call("VersoCastTests.SnippetCapabilities.PortalView", target);
+  return props => render(id, props, PortalView);
 };
 // Unmount a root, holding only weak references to its code elements, so the
 // test can check that nothing retains an unmounted highlighter.

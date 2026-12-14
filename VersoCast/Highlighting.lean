@@ -160,8 +160,8 @@ where
 /-- What a `Highlighter` does with tokens. -/
 structure TokenHooks where
   /-- A token's hover, or `none` for no hover. It renders in its own
-  component, so it may use React hooks, and inside the code element, so it
-  should be phrasing content (spans styled as blocks). Default: Verso's own,
+  component, so it may use React hooks. Use phrasing content for inline
+  hovers. A portal can also contain blocks. Default: Verso's own,
   `hoverContent`; use `hoverContent (docs := ...)` to render docstrings'
   Markdown. -/
   hover : Token → ReactM (Option Node) := fun token => hoverContent plainDocs token.kind
@@ -208,14 +208,37 @@ private structure PopoverProps where
   popup : Keyboard.ElementRef
   dismiss : RuntimeM Unit
 
-/-- The open hover of the token at `index`, for the component in
-`Highlighter.create`, which keys it by its token so that a host's `hover`
-may use hooks: the hover itself, and a `style` element that highlights the
-token and makes it the hover's anchor. The rule is scoped to the style's parent,
-the code element, and anchor names do not leave it (`anchor-scope`), so one
-anchor name serves every code element on a page. Nothing when `hover` gives
-none. -/
-private def createPopover (hooks : TokenHooks) :
+/-- Mark the actual occurrence, even for a repeated export token. The marker
+also lets a containing panel defer Escape when the popup lives elsewhere. -/
+private def usePortalAnchor (anchor : Keyboard.ElementRef) (enabled : Bool) : ReactM Unit := do
+  let setup ← Js.Function.ofLean0 <| Browser.DomM.toRuntime do
+    let done ← Js.UndefinedOr.undefined (α := Js.Function0 Unit)
+    unless enabled do return done
+    let some token := Js.Nullable.toOption (← Ref.get anchor) | return done
+    let marker ← js#"data-verso-hover-anchor"
+    token.setAttribute marker (← js#"true")
+    let cleanup ← Js.Function.ofLean0Void <| Browser.DomM.toRuntime (token.removeAttribute marker)
+    return Js.UndefinedOr.ofJs cleanup
+  Hooks.useBrowserLayoutEffect setup (Js.UndefinedOr.ofJs (← js#[Js.erase (← JsValue.ofBool enabled)]))
+
+/-- A pointer can leave before the floating listeners attach. Check only
+when opening, so a later render cannot interrupt pointer travel or selection. -/
+private def usePointerEntry (anchor popup : Keyboard.ElementRef) (pointer : Bool)
+    (dismiss : RuntimeM Unit) : ReactM Unit := do
+  let setup ← Js.Function.ofLean0 <| Browser.DomM.toRuntime do
+    let done ← Js.UndefinedOr.undefined (α := Js.Function0 Unit)
+    unless pointer do return done
+    let some token := Js.Nullable.toOption (← Ref.get anchor) | return done
+    let some surface := Js.Nullable.toOption (← Ref.get popup) | return done
+    unless (← token.matchesSelector (← js#":hover")) || (← surface.matchesSelector (← js#":hover, :focus-within")) do
+      dismiss
+    return done
+  Hooks.useEffect setup (Js.UndefinedOr.ofJs (← js#[Js.erase (← JsValue.ofBool pointer)]))
+
+/-- Each token gets a keyed component so a host's `hover` may use hooks.
+The default renders a scoped anchor rule and a popup inside the code.
+A portal uses the actual token ref for positioning and highlighting. -/
+private def createPopover (hooks : TokenHooks) (portalTarget? : Option Browser.Element) :
     RuntimeM (FunctionComponent (Props.WithData PopoverProps)) := do
   -- Events inside the hover are not the code's: no new hover, no click action.
   let stop ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) =>
@@ -225,7 +248,18 @@ private def createPopover (hooks : TokenHooks) :
     let content? ← hooks.hover token
     -- Only a rendered tooltip may claim Escape from a surrounding host.
     Hooks.useDismiss anchor popup content?.isSome dismiss
-    Keyboard.useDescription popup index (keyboard && content?.isSome)
+    Keyboard.useDescription anchor popup (keyboard && content?.isSome)
+    -- The destination is fixed for the lifetime of this component factory.
+    if let some target := portalTarget? then
+      usePortalAnchor anchor content?.isSome
+      Hooks.useFloating anchor popup content?.isSome dismiss
+      usePointerEntry anchor popup (!keyboard && content?.isSome) dismiss
+      let some content := content? | return ← Node.text (← js#"")
+      let mode ← if keyboard then js#"keyboard" else js#"pointer"
+      let hover ← jsx%{<div ref={popup} role="tooltip" data-verso-hover-popover="true"
+        data-verso-hover-portal={mode} onMouseOver={stop} onClick={stop} onDoubleClick={stop}>
+        {pure content}</div>}
+      return ← React.createPortal hover target
     let some content := content? | return ← Node.text (← js#"")
     let rule := s!"@scope to ([data-verso-hover-popover], code.hl) \{ [data-verso-token-index=\"{index}\"] \{ anchor-name: --verso-hover; " ++
       s!"padding-block: 0.25em; border-radius: 2px; background: {Renderer.Style.hoverHighlight}; " ++
@@ -246,16 +280,19 @@ with a hover shows it; moving onto other code, or out of the element, hides it.
 The token tree arrives as children, so a hover changes only this element's own
 nodes. Anchor positioning, where the browser has it, puts the hover at its
 token. Pass `createBoundary(React).Boundary` as `boundary?` to isolate a
-custom hover and show the built-in hover if rendering fails. -/
+custom hover and show the built-in hover if rendering fails. An optional
+`portalTarget?` outside the clipping container receives floating hovers.
+The host owns the destination and its inherited theme. -/
 def Highlighter.create (hooks : TokenHooks := {})
-    (boundary? : Option (FunctionComponent Props) := none) : ReactM Highlighter := do
+    (boundary? : Option (FunctionComponent Props) := none)
+    (portalTarget? : Option Browser.Element := none) : ReactM Highlighter := do
   let indexKey ← js#"data-verso-token-index"
   let tokenSelector ← js#"[data-verso-token-index]"
   let detailKey ← js#"detail"
   let empty ← js#""
-  let popover ← createPopover hooks
+  let popover ← createPopover hooks portalTarget?
   let protected? ← boundary?.mapM fun boundary => do
-    return (boundary, ← createPopover {})
+    return (boundary, ← createPopover {} portalTarget?)
   let interactive ← FunctionComponent.ofLean fun (props : Props.WithData (Array Token × Keyboard.ElementRef)) => do
     let (tokens, code) ← LeanRef.fromJSL (← Props.WithData.data props)
     let anchor ← Hooks.useRef (← Js.Nullable.null (α := Browser.Element))
@@ -329,10 +366,13 @@ def Highlighter.create (hooks : TokenHooks := {})
       if keyboard then
         if hit.isNone || hit.map Prod.fst == open?.map Prod.fst then return
         if ← Keyboard.hasFocus popup then return
+      -- VIR owns pointer travel across the gap to a floating surface.
+      if portalTarget?.isSome && hit.isNone && (Js.Nullable.toOption (← Ref.get popup)).isSome then return
       let some (index, element) := hit | return ← dismiss
       let some token := tokens[index]? | return ← dismiss
       setOpen (← JsValue.ofString s!"{index}:{hash token}") (some element)
     let leave ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) => do
+      if portalTarget?.isSome && (Js.Nullable.toOption (← Ref.get popup)).isSome then return
       unless keyboard && (← Browser.DomM.toRuntime (Keyboard.hasFocus code)) do dismiss
     let click ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
       -- The second click of a double click selects text: it is not an action.
@@ -340,6 +380,8 @@ def Highlighter.create (hooks : TokenHooks := {})
         if (← JsValue.toFloat clicks) > 1 then return
       let some (index, element) ← Browser.DomM.toRuntime (tokenElementAt event (pointer := true)) | return
       let some token := tokens[index]? | return
+      -- A click ends the pointer preview before a host opens its own UI.
+      if portalTarget?.isSome && !keyboard then dismiss
       if let some action := hooks.actionFor token then action element
     let immediate ← if keyboard then pure (Js.UndefinedOr.ofJs (← js#"true"))
       else Js.UndefinedOr.undefined
