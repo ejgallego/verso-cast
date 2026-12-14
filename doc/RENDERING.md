@@ -87,8 +87,9 @@ background, and inherits the host's text colour. Embedded content usually wants
 declaration link inside the application. It receives the key, the destination
 and the lazy children; returning `none` keeps the plain `<a href>`.
 
-Cast does not generate DOM ids. Footnotes render in place, and links keep their
-destinations, so several embedded snippets on one page cannot collide.
+Footnotes render in place and links keep their destinations. Cast generates
+no anchor IDs for them. A live keyboard hover uses a temporary ID to link
+its description to the focused token.
 
 ## Genre extensions
 
@@ -377,6 +378,36 @@ let highlighter ← Highlighting.Highlighter.create {
   to open its declaration, or `none`. Tokens with an action are marked
   `data-verso-token-action` and show a pointer. A double click, which selects
   the token's text, acts once.
+- **Keyboard access.** Tab visits each live code sample once, initially at
+  its first token. Left and Right move by token. Home and End go to the
+  first and last tokens. Tab and Shift+Tab leave the sample, and returning
+  to it restores the last token while it remains mounted. Browser shortcuts
+  with modifiers keep their usual behaviour.
+  - Keyboard focus outlines the token and shows its hover immediately.
+    `aria-describedby` links the focused token to the rendered tooltip.
+    Escape dismisses both keyboard and pointer hovers without activating
+    the token. Escape inside a keyboard hover's control returns focus
+    to the token. A control can handle Escape itself with `preventDefault`.
+  - Moving the pointer over the same token or across whitespace keeps
+    the keyboard hover. Switching input on the same token preserves host
+    state, including a failure fallback. A focused control inside the
+    popup keeps focus as the pointer moves. Selecting popup text can blur
+    the token, in which case leaving the sample dismisses the popup.
+  - Enter or Space runs the focused token's `activate?` action once per
+    press. For a token without an action, either key reopens its description.
+  - VIR's `Hooks.useRovingFocus` manages the Tab stop and arrow navigation.
+    Cast assigns button roles to eligible actionable tokens after mount.
+    Static output, `Highlighter.plain` and code inside a link, button or
+    editable region add neither.
+  - VIR's `Hooks.useDismiss` handles outside presses, focus changes and
+    Escape. Cast also clears a keyboard hover when focus leaves the document
+    and preserves selections inside the popup. Keys used to compose text
+    stay with the input method.
+  - An enclosing panel with its own Escape handler should respect
+    `defaultPrevented`. If its handler runs before VIR's document listener,
+    defer dismissal while the panel contains a `[data-verso-hover-popover]`.
+    This lets the first Escape close the tooltip and the next close the
+    panel. A token with no tooltip leaves Escape to the host.
 - **Pointer behaviour.**
   - A hover opens once the pointer rests on its token for
     `--verso-hover-delay` (300ms), and its token is highlighted then.
@@ -407,7 +438,7 @@ let highlighter ← Highlighting.Highlighter.create {
     do not apply to Cast's tokens.
   - The open hover is `[data-verso-hover-popover]`.
 - **Cost.**
-  - A token's hover is built only when the pointer reaches it.
+  - A token's hover is built only when the pointer or keyboard reaches it.
   - Moving between tokens re-renders only the code element's own nodes, not
     its tokens.
   - Server rendering emits no open hover.
@@ -418,11 +449,8 @@ let highlighter ← Highlighting.Highlighter.create {
   `--verso-hover-border` and `--verso-token-hover` on any ancestor. In VS Code
   they fall back to the editor's hover-widget colours.
 - **Not yet covered.**
-  - Keyboard and touch: tokens are not focusable, as on Verso's pages, so
-    `activate?` actions and hovers need a pointer, and the hover has no
-    tooltip role. There is no Escape to dismiss a hover, and a touch opens one
-    that stays until another touch. Offer another way to reach what an action
-    opens.
+  - A touch can open a hover that stays until another touch. Offer another
+    way to reach what an action opens on touch-only devices.
   - Verso's rich signature formats (`signatureFormat`): signatures show as
     plain text.
   - Goals and messages attached to tactic spans.

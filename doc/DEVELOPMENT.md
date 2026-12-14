@@ -96,7 +96,7 @@ Each named test below runs with `npm run <name>`.
 | `test:identity`, `test:navigation` | Retained state, focus addresses and change markers |
 | `test:widget`, `test:showcase` | Component state, callbacks, retained DOM and disposal |
 | `test:math`, `test:manual`, `test:blog`, `test:slides` | Math and genre adapters |
-| `test:snippet` | Embedding, token markup and exports; token hovers on React 19, React 18 and `preact/compat`, including release after unmount |
+| `test:snippet` | Embedding, token markup, exports, keyboard and pointer hovers, accessible descriptions and release after unmount on React 19, React 18 and `preact/compat` |
 | `test:host` | Host components and their boundary on React 19, React 18 and `preact/compat` (from `tests/host-runtimes`): SSR fallbacks, hydration, crash containment, retry, resets and signals |
 | `test:debug` | Debug timing panel: last update, trend, auto range, fixed scales, markup and Chromium widths |
 | `test:reference-setup` | Reference-manual patching, edit-protection preflight and idempotent recovery |
@@ -165,7 +165,9 @@ it. Restart the Lean server or reopen the file after refreshing runtime assets.
 ## Generated document codec acceptance
 
 The generated codec test uses the SDK for the exact VIR pin through `@lean_vir:virSdk`.
-VIR's normal Lake acquisition downloads and verifies the matching SDK:
+The RC2 release SDK predates the current pin. The test selects the matching
+VIR CI artifact using the lockfile. Run it with an authenticated `gh` session
+or provide the matching archive via `VIR_SDK_ARCHIVE` as described above.
 
 ```sh
 npm run test:json-safe

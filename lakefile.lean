@@ -4,7 +4,7 @@ open Lake DSL
 require verso from git "https://github.com/leanprover/verso" @
   "38c6773641843621c38125e220702c6230a3faae"
 require lean_vir from git "https://github.com/leanprover/lean-vir" @
-  "48ac7937c67276bb4df53a3800ab7cfb1ec170a9"
+  "da9c49a4e7f409c82ac27eb779ca4fdbf77627a3"
 
 package «verso-cast» where
   leanOptions := #[⟨`experimental.module, true⟩]
@@ -47,6 +47,7 @@ lean_lib VersoCast where
     .one `VersoCast.Renderer.Changes,
     .one `VersoCast.Renderer.Table,
     .one `VersoCast.Renderer,
+    .one `VersoCast.Highlighting.Keyboard,
     .one `VersoCast.Highlighting,
     .one `VersoCast.Blog,
     .one `VersoCast.Manual,
