@@ -4,6 +4,7 @@ module
 public import VersoCast
 public import VersoCast.Manual
 public import VersoCast.Highlighting
+import VersoCast.Highlighting.Markdown
 meta import Vir.Attributes
 
 /-! VIR exports for embedding Verso content: `render` and `renderBlocks` with
@@ -177,6 +178,20 @@ def HoverView : ReactM (FunctionComponent Props) := hoverView none
 @[vir_export]
 def PortalView (target : Browser.Element) : ReactM (FunctionComponent Props) :=
   hoverView (some target)
+
+@[vir_export]
+def markdownView (target : Browser.Element) (math : FunctionComponent Props) :
+    ReactM (FunctionComponent Props) := do
+  let styles ← Renderer.Styles.create
+  let highlighter ← Highlighting.Highlighter.create {
+    hover := ← Highlighting.createMarkdownHover styles (some math)
+  } (portalTarget? := some target)
+  FunctionComponent.ofLean fun (props : Props) => do
+    let some text ← Js.cast? (target := Js.String) (← Js.Object.get props (← js#"source"))
+      | return ← Node.text (← js#"")
+    let doc ← JsValue.toString text
+    highlighter.code (.token {
+      kind := .const `Nat.add "Nat.add : Nat → Nat → Nat" (some doc) true none, content := "Nat.add" })
 
 /-- A host's live hover component can fail independently of the token tree. -/
 @[vir_export]

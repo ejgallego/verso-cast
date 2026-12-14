@@ -344,6 +344,27 @@ For untrusted Markdown, check destinations against the host's URL policy
 in `Renderers.renderLink?`. Return `some` with an inert label for a rejected
 link. Returning `none` lets the renderer create an anchor with the original URL.
 
+For floating tooltips, import `VersoCast.Highlighting.Markdown`. Create
+the hook once with your renderer styles and a stable portal destination.
+
+```lean
+let highlighter ← Highlighting.Highlighter.create {
+  hover := ← Highlighting.createMarkdownHover styles
+} (portalTarget? := some layer)
+```
+
+The hook uses `Renderer.renderBlocks` with bare chrome. It needs a portal
+because paragraphs and lists cannot live inside an inline tooltip. Link
+labels keep their formatting without adding interactive controls. Math
+shows its source by default. Pass `(mathComponent? := some math)` to
+`createMarkdownHover` to use the same component as the surrounding document.
+
+The hook parses only the current docstring. It reuses up to eight results
+per hook, keyed by the exact source. Parsing runs on the browser thread
+before the hover delay, so sources over `maxBytes` (4096 UTF-8 bytes by
+default) appear in full as plain text. Unsupported or empty conversions
+also preserve the source. Ordinary highlighters need no Markdown import.
+
 ### Token hovers
 
 A `Highlighting.Highlighter` draws highlighted code whose tokens show hovers.
@@ -372,8 +393,9 @@ let highlighter ← Highlighting.Highlighter.create {
     universe notes.
   - It also shows the docstrings of operators, delimiters, brackets and
     separators, and the types of holes.
-  - Docstrings are Markdown. By default they show as written; pass a renderer
-    as `hoverContent`'s `docs`.
+  - Docstrings show as written by default. Supply phrasing content through
+    `hoverContent`'s `docs` or use [Markdown docstrings](#markdown-docstrings)
+    for formatted blocks in a portal.
 - **Where it renders.**
   - A hover renders in its own component, so it may use React hooks.
   - To contain failures in custom content, pass the host's
@@ -396,8 +418,9 @@ let highlighter ← Highlighting.Highlighter.create {
     ancestors. Keep it in the same theme and inside any modal dialog.
     The host owns the layer. It must outlive the highlighter.
   - Run `npm run demo:portal` and open `_out/portal/index.html` to compare
-    the two modes offline. Try toggling clipping and inspecting the live
-    source readouts while a tooltip is open.
+    the two modes offline with real Lean docstrings. Inspect a token on the
+    right to see its Markdown source on the left. Toggle clipping and watch
+    the source readouts while a tooltip is open.
   - `hover` runs when the pointer reaches the token, before the delay, so it
     should be cheap; start slow work in an effect.
 - **Token content.** `TokenHooks.renderContent?` can replace a token's inner

@@ -59,6 +59,11 @@ window.mountPortal = (id, target) => {
   const PortalView = runtime.call("VersoCastTests.SnippetCapabilities.PortalView", target);
   return props => render(id, props, PortalView);
 };
+window.mountMarkdown = (id, target) => {
+  const math = props => React.createElement("span", { "data-formula": props["data-verso-math-mode"] }, props.source);
+  const View = runtime.call("VersoCastTests.SnippetCapabilities.markdownView", target, math);
+  return source => render(id, { source }, View);
+};
 // Unmount a root, holding only weak references to its code elements, so the
 // test can check that nothing retains an unmounted highlighter.
 const released = [];

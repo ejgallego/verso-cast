@@ -200,7 +200,46 @@ export async function checkPortal(browser, url, name) {
     await page.evaluate(() => window.castHovers.unmount("activity"));
     await popup.waitFor({ state: "detached" });
   }
+  const markdown = "Adds **two** `Nat` values. [Read *more*](#more)\n\n3. $x$\n4. $$y$$\n\n```lean\n#eval 1 + 1\n```";
+  await page.evaluate(source => {
+    window.markdown = window.mountMarkdown("markdown", document.getElementById("layer"));
+    window.markdown(source);
+  }, markdown);
+  const origin = page.locator("#markdown .token[tabindex]");
+  await origin.focus();
+  const doc = popup.locator("div.docstring > .vir-verso-bare");
+  await doc.waitFor();
+  assert.equal(await origin.textContent(), "Nat.add");
+  assert.equal(await popup.locator(":scope > code").textContent(), "Nat.add : Nat → Nat → Nat");
+  assert.equal(await doc.locator("strong").textContent(), "two");
+  assert.equal(await doc.locator("em").textContent(), "more");
+  assert.equal(await doc.locator("a").count(), 0, "link labels are inert in tooltips");
+  assert.equal(await doc.locator("ol").getAttribute("start"), "3");
+  assert.equal(await doc.locator('[data-formula="inline"]').textContent(), "x");
+  assert.equal(await doc.locator('[data-formula="display"]').textContent(), "y");
+  assert.equal(await doc.locator("pre code").textContent(), "#eval 1 + 1\n");
+  // An edit to unsupported content dismisses stale blocks. Reopening shows
+  // the complete original docstring as text, including the supported prefix.
+  const raw = "**keep**\n\n<div>html</div>";
+  await page.evaluate(source => window.markdown(source), raw);
+  await popup.waitFor({ state: "detached" });
+  await press("Enter");
+  assert.equal(await popup.locator("span.docstring").textContent(), raw);
+  assert.equal(await popup.locator(".docstring *").count(), 0);
+  await press("Escape");
+  await popup.waitFor({ state: "detached" });
+  assert.ok(await origin.evaluate(el => document.activeElement === el));
+  // The synchronous parser's input budget is in UTF-8 bytes.
+  const large = "**" + "α".repeat(2047) + "**";
+  await page.evaluate(source => window.markdown(source), large);
+  await origin.hover();
+  assert.equal(await popup.locator("span.docstring").textContent(), large);
+  await page.evaluate(source => window.markdown(source), markdown);
+  await popup.waitFor({ state: "detached" });
+  await press("Enter");
+  assert.equal(await doc.locator("strong").textContent(), "two");
+  await page.evaluate(() => window.castHovers.unmount("markdown"));
   assert.deepEqual(errors, [], name);
   await page.close();
-  console.log(name, "portal clipping, source, pointer travel, selection, nested Escape, ARIA, resize, scroll, edits and unmount PASS");
+  console.log(name, "portal clipping, source, pointer travel, selection, nested Escape, ARIA, resize, scroll, edits, Markdown and unmount PASS");
 }

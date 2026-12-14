@@ -50,6 +50,7 @@ lean_lib VersoCast where
     .one `VersoCast.Renderer,
     .one `VersoCast.Highlighting.Keyboard,
     .one `VersoCast.Highlighting,
+    .one `VersoCast.Highlighting.Markdown,
     .one `VersoCast.Blog,
     .one `VersoCast.Manual,
     .one `VersoCast.Debug
