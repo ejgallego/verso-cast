@@ -11,6 +11,7 @@ public import Vir.React
 public section
 namespace VersoCast.Renderer
 open Lean.Vir Lean.Vir.React
+open scoped Lean.Vir.Js
 
 /-- A host component to mount in place of an extension. Props are JSON, so no
 Lean closure or runtime handle can reach the component, and server and client
@@ -58,7 +59,7 @@ from `verso-cast/boundary`, and `components` looks up the host's registry,
 whose entries `hostComponent?` checks. Create once, in the component factory. -/
 def HostComponents.create (boundary : FunctionComponent Props)
     (components : String → Option (FunctionComponent Props)) : RuntimeM HostComponents := do
-  let attributesKey ← JsValue.ofString "attributes"
+  let attributesKey ← js#"attributes"
   let fallback ← FunctionComponent.ofLean fun (props : Props.WithData (Props → ReactM Node)) => do
     let render : Props → ReactM Node ← LeanRef.fromJSL (← Props.WithData.data props)
     let given ← Js.Object.get (Props.WithData.asProps props) attributesKey
@@ -68,10 +69,10 @@ def HostComponents.create (boundary : FunctionComponent Props)
     else Js.Object.empty
     render attributes
   let keys : HostKeys := {
-    key := ← JsValue.ofString "key", resetKey := ← JsValue.ofString "resetKey"
-    name := ← JsValue.ofString "name", inline := ← JsValue.ofString "inline"
-    component := ← JsValue.ofString "component", json := ← JsValue.ofString "json"
-    attributes := ← JsValue.ofString "attributes", staticFallback := ← JsValue.ofString "staticFallback" }
+    key := ← js#"key", resetKey := ← js#"resetKey"
+    name := ← js#"name", inline := ← js#"inline"
+    component := ← js#"component", json := ← js#"json"
+    attributes := attributesKey, staticFallback := ← js#"staticFallback" }
   return { boundary, components, fallback, keys }
 
 /-- Whether the host has a component of this name. -/
@@ -94,12 +95,12 @@ def HostComponents.mount (host : HostComponents) (key identity : String) (mount 
   let resetKey := (Lean.toJson #[identity, mount.name, mount.resetKey?.getD (toString (hash text))]).compress
   let props ← Js.Object.empty
   let keys := host.keys
-  Js.Object.set props keys.key (← JsValue.ofString key)
-  Js.Object.set props keys.resetKey (← JsValue.ofString resetKey)
-  Js.Object.set props keys.name (← JsValue.ofString mount.name)
+  Js.Object.set props keys.key (← key.toJs)
+  Js.Object.set props keys.resetKey (← resetKey.toJs)
+  Js.Object.set props keys.name (← mount.name.toJs)
   Js.Object.set props keys.inline (← JsValue.ofBool inline)
   Js.Object.set props keys.component component
-  Js.Object.set props keys.json (← JsValue.ofString text)
+  Js.Object.set props keys.json (← text.toJs)
   Js.Object.set props keys.attributes attributes
   if let some staticFallback := mount.staticFallback? then
     let data ← Props.WithData.make (← LeanRef.toJSL staticFallback)
@@ -118,13 +119,13 @@ def hostComponent? [JsHandleView α] (registry : α) (name : Js.String) :
   | "function" => return some (JsHandleView.unsafeCast value)
   | "object" =>
     if Js.Nullable.isNull (Js.Nullable.ofJs value) then return none
-    let tag ← Js.Object.get value (← JsValue.ofString "$$typeof")
+    let tag ← Js.Object.get value (← js#"$$typeof")
     unless (← JsValue.toString (← Js.typeof tag)) == "symbol" do return none
     -- Symbol.keyFor distinguishes React's global tags from local symbols
     -- with the same description, and elements from component types.
-    let symbol ← Js.Object.get tag (← JsValue.ofString "constructor")
+    let symbol ← Js.Object.get tag (← js#"constructor")
     let keyFor : Js.Function1 Js.Any Js.Any :=
-      JsHandleView.unsafeCast (← Js.Object.get symbol (← JsValue.ofString "keyFor"))
+      JsHandleView.unsafeCast (← Js.Object.get symbol (← js#"keyFor"))
     let some key ← Js.cast? (target := Js.String) (← Js.Function.call keyFor tag) | return none
     match ← JsValue.toString key with
     | "react.memo" | "react.forward_ref" | "react.lazy" =>

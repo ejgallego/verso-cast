@@ -49,9 +49,9 @@ def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles
   let labelStyle ← js%{ "fontWeight" := (← js#"600"), "fontSize" := (← js#"0.8rem") }
   let lexed := fun (content : Genre.Blog.LexedText) => do
     content.content.mapIdxM fun index (category, text) => do
-      let props ← js%{ "key" := (← JsValue.ofString s!"token:{index}") }
+      let props ← js%{ "key" := (← (s!"token:{index}").toJs) }
       if let some category := category then
-        Js.Object.set props styles.strings.keys.className (← JsValue.ofString category)
+        Js.Object.set props styles.strings.keys.className (← category.toJs)
       return ← jsx%{<span @props={props}>{ProofWidgets.Html.text text}</span>}
   return {
     inlineName := fun extension => inlineName (bg.inline_eq ▸ extension)
@@ -62,13 +62,13 @@ def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles
       | .highlightedCode _ highlighted | .customHighlight highlighted =>
         return some (← highlighter.code highlighted (some key))
       | .lexedText content =>
-        return some (← jsx%{<code key={← JsValue.ofString key}>
+        return some (← jsx%{<code key={← key.toJs}>
           {Js.Array.ofArray (← lexed content)}</code>})
       | .message message traces =>
-        return some (← jsx%{<code key={← JsValue.ofString key}>
+        return some (← jsx%{<code key={← key.toJs}>
           {ProofWidgets.Html.text (message.toString traces)}</code>})
       | .htmlSpan classes =>
-        return some (← jsx%{<span key={← JsValue.ofString key} className={← JsValue.ofString classes}>
+        return some (← jsx%{<span key={← key.toJs} className={← classes.toJs}>
           {Js.Array.ofArray (← children ())}</span>})
       | _ => return none
     renderBlock? := fun _ attributes extension children => do
@@ -79,14 +79,14 @@ def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles
         return some (← jsx%{<pre @props={props}>{highlighter.code highlighted}</pre>})
       | .lexedText content =>
         let props ← attributes "lexed" styles.plain
-        Js.Object.set props (← js#"data-language") (← JsValue.ofString content.name)
+        Js.Object.set props (← js#"data-language") (← content.name.toJs)
         return some (← jsx%{<pre @props={props}><code>{Js.Array.ofArray (← lexed content)}</code></pre>})
       | .message summarize message traces =>
         let props ← attributes "lean-output" styles.plain
         return some (← Highlighting.renderMessage labelStyle props message summarize traces)
       | .htmlDiv classes =>
         let props ← attributes "html-div" styles.part
-        Renderer.appendClass props styles.strings.keys.className (← JsValue.ofString s!" {classes}")
+        Renderer.appendClass props styles.strings.keys.className (← (s!" {classes}").toJs)
         return some (← jsx%{<div @props={props}>{Js.Array.ofArray (← children.render ())}</div>})
       | .docstring _ _ =>
         let props ← attributes "docstring" styles.aside
@@ -99,7 +99,7 @@ def createRenderers (g : Doc.Genre) [bg : BlogGenre g] (styles : Renderer.Styles
         -- Reuse the title paragraph's key/source/focus/change attributes.
         Js.Object.set headingProps styles.strings.keys.dataVersoKind (← js#"docstring-heading")
         let heading ← Node.createElement
-          (← ElementType.tag (← JsValue.ofString s!"h{level + 1}")) headingProps
+          (← ElementType.tag (← (s!"h{level + 1}").toJs)) headingProps
           (← Js.Array.ofArray inlines)
         return some (← jsx%{<section @props={props}>{pure heading}{Js.Array.ofArray (← body ())}</section>})
       | _ => return none }

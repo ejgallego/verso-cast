@@ -38,8 +38,8 @@ private def prepareAttributes (styles : Renderer.Styles) (fields : Array (String
   if !fields.all (supportedAttribute ·.1) then return none
   let fields ← fields.mapM fun (key, value) => do
     let append := key == "class"
-    return (append, (← JsValue.ofString (if append then "className" else key)),
-      (← JsValue.ofString (if append then " " ++ value else value)))
+    return (append, (← (if append then "className" else key).toJs),
+      (← (if append then " " ++ value else value).toJs))
   return some fun props => do
     for (append, key, value) in fields do
       if append then Renderer.appendClass props styles.strings.keys.className value
@@ -66,8 +66,8 @@ def createRenderers (styles : Renderer.Styles)
   -- frame and a "Speaker notes" caption from the shared stylesheet.
   let notesStyle ← js%{ "display" := (← js#"grid"), "gap" := (← js#"8px"),
     "padding" := (← js#"8px 10px"), "borderRadius" := (← js#"5px"),
-    "border" := (← JsValue.ofString ("1px dashed " ++ Renderer.Style.borderColor)),
-    "color" := (← JsValue.ofString Renderer.Style.muted) }
+    "border" := (← ("1px dashed " ++ Renderer.Style.borderColor).toJs),
+    "color" := (← Renderer.Style.muted.toJs) }
   let notesLabel ← js#"Speaker notes"
   let labelKey ← js#"data-verso-label"
   return {
@@ -75,13 +75,13 @@ def createRenderers (styles : Renderer.Styles)
     renderInline? := fun key extension children => do
       match extension with
       | .fragment style index =>
-        let props ← js%{ "key" := (← JsValue.ofString key),
-          "className" := (← JsValue.ofString (fragmentClass style)) }
-        if let some index := index then Js.Object.set props fragmentKey (← JsValue.ofString (toString index))
+        let props ← js%{ "key" := (← key.toJs),
+          "className" := (← (fragmentClass style).toJs) }
+        if let some index := index then Js.Object.set props fragmentKey (← (toString index).toJs)
         return some (← jsx%{<span @props={props}>{Js.Array.ofArray (← children ())}</span>})
       | .styled fields =>
         let some apply ← prepareAttributes styles fields | return none
-        let props ← js%{ "key" := (← JsValue.ofString key), "className" := (← js#"") }
+        let props ← js%{ "key" := (← key.toJs), "className" := (← js#"") }
         apply props
         return some (← jsx%{<span @props={props}>{Js.Array.ofArray (← children ())}</span>})
       | .image source alt width height cssClass =>
@@ -89,19 +89,19 @@ def createRenderers (styles : Renderer.Styles)
         if url.isEmpty then return none
         -- Fresh style props: never mutate a shared factory style with dimensions.
         let imageStyle ← js%{ "maxWidth" := (← js#"100%"), "verticalAlign" := (← js#"middle") }
-        if let some width := width then Js.Object.set imageStyle (← js#"width") (← JsValue.ofString width)
-        if let some height := height then Js.Object.set imageStyle (← js#"height") (← JsValue.ofString height)
+        if let some width := width then Js.Object.set imageStyle (← js#"width") (← width.toJs)
+        if let some height := height then Js.Object.set imageStyle (← js#"height") (← height.toJs)
         let classes := if width.isSome || height.isSome then
           "explicit-size" ++ (cssClass.map (" " ++ ·)).getD "" else cssClass.getD ""
-        return some (← jsx%{<img key={← JsValue.ofString key} src={← JsValue.ofString url}
-          alt={← JsValue.ofString alt} className={← JsValue.ofString classes} style={imageStyle}/>})
+        return some (← jsx%{<img key={← key.toJs} src={← url.toJs}
+          alt={← alt.toJs} className={← classes.toJs} style={imageStyle}/>})
       | .leanCode source | .name source =>
         let .ok highlighted := Code.decodeHighlighted source | return none
-        return some (← jsx%{<code key={← JsValue.ofString key} className="hl lean">
+        return some (← jsx%{<code key={← key.toJs} className="hl lean">
           {VersoCast.Highlighting.render highlighted}</code>})
       | .slideCode source =>
         let .ok contents := Code.decode source | return none
-        return some (← jsx%{<code key={← JsValue.ofString key} className="hl lean">
+        return some (← jsx%{<code key={← key.toJs} className="hl lean">
           {Code.render code "content" contents}</code>})
       | _ => return none
     renderBlock? := fun key attributes extension children => do
@@ -113,16 +113,16 @@ def createRenderers (styles : Renderer.Styles)
         Js.Object.set props labelKey notesLabel
         return some (← jsx%{<aside @props={props}>{Js.Array.ofArray (← children.render ())}</aside>})
       | .fragment style index =>
-        let suffix ← JsValue.ofString s!" {fragmentClass style}"
-        let index ← index.mapM fun index => JsValue.ofString (toString index)
+        let suffix ← (s!" {fragmentClass style}").toJs
+        let index ← index.mapM fun index => (toString index).toJs
         let nodes ← children.renderWith fun props => do
           Renderer.appendClass props styles.strings.keys.className suffix
           if let some index := index then Js.Object.set props fragmentKey index
-        return some (← Node.fragment (← js%{ "key" := (← JsValue.ofString key) }) (← Js.Array.ofArray nodes))
+        return some (← Node.fragment (← js%{ "key" := (← key.toJs) }) (← Js.Array.ofArray nodes))
       | .attr fields =>
         let some apply ← prepareAttributes styles fields | return none
         let nodes ← children.renderWith apply
-        return some (← Node.fragment (← js%{ "key" := (← JsValue.ofString key) }) (← Js.Array.ofArray nodes))
+        return some (← Node.fragment (← js%{ "key" := (← key.toJs) }) (← Js.Array.ofArray nodes))
       | .wrap fields =>
         let some apply ← prepareAttributes styles fields | return none
         let props ← attributes "wrap" wrapperStyle
@@ -131,8 +131,8 @@ def createRenderers (styles : Renderer.Styles)
       | .otherLanguage language code =>
         let props ← attributes "code" styles.plain
         return some (← jsx%{<pre @props={props}><code
-          className={← JsValue.ofString s!"language-{language}"}
-          data-language={← JsValue.ofString language}>{ProofWidgets.Html.text code}</code></pre>})
+          className={← (s!"language-{language}").toJs}
+          data-language={← language.toJs}>{ProofWidgets.Html.text code}</code></pre>})
       | .leanCode source panel =>
         let .ok highlighted := Code.decodeHighlighted source | return none
         let props ← attributes "lean" styles.plain
@@ -155,14 +155,14 @@ def createRenderers (styles : Renderer.Styles)
         return ← Renderer.Table.render tables (← attributes "table" styles.plain) columns style.colHeaders cells
       | _ => return none
     renderPart? := fun key metadata _part renderDefault => do
-      let props ← js%{ "key" := (← JsValue.ofString key),
+      let props ← js%{ "key" := (← key.toJs),
         "data-slide-vertical" := (← JsValue.ofBool (metadata.vertical.getD false)) }
       if let some color := metadata.backgroundColor then
-        Js.Object.set props (← js#"data-background-color") (← JsValue.ofString color)
+        Js.Object.set props (← js#"data-background-color") (← color.toJs)
         -- A swatch rather than a repaint: the theme's text colour stays readable
         -- whatever the authored background.
         Js.Object.set props styles.strings.keys.style (← js%{
-          "borderLeft" := (← JsValue.ofString s!"6px solid {color}"), "paddingLeft" := (← js#"10px") })
+          "borderLeft" := (← (s!"6px solid {color}").toJs), "paddingLeft" := (← js#"10px") })
       return some (← jsx%{<div @props={props}>{renderDefault none}</div>}) }
 
 end VersoCast.Slides

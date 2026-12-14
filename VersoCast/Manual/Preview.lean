@@ -87,7 +87,7 @@ private def natField? (raw : Js.Any) : RuntimeM (Option Nat) := do
   return some value.toUInt64.toNat
 
 private def decodeError (error : String) : RuntimeM Js.Object :=
-  js%{ "ok" := (← JsValue.ofBool false), "error" := (← JsValue.ofString error) }
+  js%{ "ok" := (← JsValue.ofBool false), "error" := (← error.toJs) }
 
 /-- Prepare the Lean decoder and renderer once per runtime. Request ownership and
 UI chrome stay in the native host, so cleanup does not need a healthy interpreter. -/
@@ -162,7 +162,7 @@ def create (config : Config := {}) : RuntimeM Bridge := do
       Renderer.render styles snapshot.document { debug, changedIds, focus }
         (renderers := renderers snapshot.page matchesSelection)
     let focusKey ← match focus with
-      | some path => pure (Js.erase (← JsValue.ofString path))
+      | some path => pure (Js.erase (← path.toJs))
       | none => pure (Js.erase (← Js.Nullable.null (α := Js.String)))
     Hooks.useMemo render (← js#[Js.erase data, Js.erase changes, focusKey,
       Js.erase (← JsValue.ofBool debug), Js.erase (← JsValue.ofBool matchesSelection)])

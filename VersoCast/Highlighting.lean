@@ -29,20 +29,20 @@ private structure Mark where
 private def renderToken (key : String) (token : Token) (mark? : Option Mark := none)
     (renderContent? : Option (Token → ReactM (Option Node)) := none) :
     ReactM Node := do
-  let props ← js%{ "key" := (← JsValue.ofString key),
-    "className" := (← JsValue.ofString (token.kind.cssClass ++ " token")),
+  let props ← js%{ "key" := (← key.toJs),
+    "className" := (← (token.kind.cssClass ++ " token").toJs),
     "data-verso-token" := (← js#"true") }
   let binding := token.kind.binding
-  unless binding.isEmpty do Js.Object.set props (← js#"data-binding") (← JsValue.ofString binding)
+  unless binding.isEmpty do Js.Object.set props (← js#"data-binding") (← binding.toJs)
   if let some mark := mark? then
-    Js.Object.set props (← js#"data-verso-token-index") (← JsValue.ofString (toString mark.index))
+    Js.Object.set props (← js#"data-verso-token-index") (← (toString mark.index).toJs)
     if mark.actionable then Js.Object.set props (← js#"data-verso-token-action") (← js#"true")
   let custom? ← match renderContent? with
     | some render => render token
     | none => pure none
   let content ← match custom? with
     | some node => pure node
-    | none => Node.text (← JsValue.ofString token.content)
+    | none => Node.text (← token.content.toJs)
   jsx%{<span @props={props}>{pure content}</span>}
 
 /-- A token, marked when `actionable?` is given: it joins the state's
@@ -61,10 +61,10 @@ private partial def renderAt (actionable? : Option (Token → Bool))
     (renderContent? : Option (Token → ReactM (Option Node))) (key : String) :
     Highlighted → StateT (Array Token) ReactM Node
   | .token token => renderLeaf actionable? renderContent? key token
-  | .text text | .unparsed text => do Node.text (← JsValue.ofString text)
+  | .text text | .unparsed text => do Node.text (← text.toJs)
   | .seq values => do
     let values ← values.mapIdxM fun index => renderAt actionable? renderContent? (toString index)
-    let props ← js%{ "key" := (← JsValue.ofString key) }
+    let props ← js%{ "key" := (← key.toJs) }
     Node.fragment props (← Js.Array.ofArray values)
   | .span _ content | .tactics _ _ _ content => renderAt actionable? renderContent? key content
   | .point .. => do Node.text (← js#"")
@@ -91,13 +91,13 @@ where
     | .token tokenKey =>
       let some token := tokens[tokenKey]? | return none
       return some (← renderLeaf actionable? renderContent? key token)
-    | .text text | .unparsed text => return some (← Node.text (← JsValue.ofString text))
+    | .text text | .unparsed text => return some (← Node.text (← text.toJs))
     | .seq children =>
       let mut nodes := #[]
       for child in children do
         let some node ← go fuel (toString nodes.size) child | return none
         nodes := nodes.push node
-      return some (← Node.fragment (← js%{ "key" := (← JsValue.ofString key) }) (← Js.Array.ofArray nodes))
+      return some (← Node.fragment (← js%{ "key" := (← key.toJs) }) (← Js.Array.ofArray nodes))
     | .span _ content | .tactics _ _ _ content => go fuel key content
     | .point .. => return some (← Node.text (← js#""))
 
@@ -114,14 +114,14 @@ def renderExport (tokens : Array Token) (code : Array Export.Highlighted) (root 
 
 /-- A docstring as written: its Markdown source, line breaks kept. -/
 def plainDocs (markdown : String) : ReactM Node := do
-  Node.text (← JsValue.ofString markdown)
+  Node.text (← markdown.toJs)
 
 private def codeText (key text : String) : ReactM Node :=
-  jsx%{<code key={← JsValue.ofString key}>{ProofWidgets.Html.text text}</code>}
+  jsx%{<code key={← key.toJs}>{ProofWidgets.Html.text text}</code>}
 
 /-- A literal and its type, as Verso shows a string's or character's hover. -/
 private def literalType (literalClass literal type : String) : ReactM Node := do
-  jsx%{<code key="type"><span className={← JsValue.ofString literalClass}>
+  jsx%{<code key="type"><span className={← literalClass.toJs}>
     {ProofWidgets.Html.text literal}</span>{ProofWidgets.Html.text s!" : {type}"}</code>}
 
 /-- Verso's hover for a token kind: a constant's signature and docstring, a
@@ -328,7 +328,7 @@ def Highlighter.create (hooks : TokenHooks := {})
       let some index := Js.Nullable.toOption (← element.getAttribute indexKey) | return none
       return (← JsValue.toString index).toNat?.map (·, element)
     let inspect (index : Nat) (token : Token) (element : Browser.Element) : RuntimeM Unit := do
-      setOpen (← JsValue.ofString s!"k{index}:{hash token}") (some element)
+      setOpen (← (s!"k{index}:{hash token}").toJs) (some element)
     let focus ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => Browser.DomM.toRuntime do
       let some (index, element) ← tokenElementAt event | return
       let some token := tokens[index]? | return
@@ -366,7 +366,7 @@ def Highlighter.create (hooks : TokenHooks := {})
       if portalTarget?.isSome && hit.isNone && (Js.Nullable.toOption (← Ref.get popup)).isSome then return
       let some (index, element) := hit | return ← dismiss
       let some token := tokens[index]? | return ← dismiss
-      setOpen (← JsValue.ofString s!"{index}:{hash token}") (some element)
+      setOpen (← (s!"{index}:{hash token}").toJs) (some element)
     let leave ← Js.Function.ofLeanVoid fun (_ : SyntheticEvent) => do
       if portalTarget?.isSome && (Js.Nullable.toOption (← Ref.get popup)).isSome then return
       unless keyboard && (← Browser.DomM.toRuntime (Keyboard.hasFocus code)) do dismiss
@@ -385,7 +385,7 @@ def Highlighter.create (hooks : TokenHooks := {})
     let hover : Js.Nullable Node ← match open? with
       | none => Js.Nullable.null
       | some (index, token) =>
-        let key ← JsValue.ofString identity
+        let key ← identity.toJs
         let data ← Props.WithData.make (← LeanRef.toJSL
           ({ index, token, keyboard, anchor, popup, dismiss } : PopoverProps))
         Js.Object.set (Props.WithData.asProps data) (← js#"key") key
@@ -416,12 +416,12 @@ private def Highlighter.wrap (component : FunctionComponent (Props.WithData (Arr
     (key : Option String) (tokens : Array Token) (node : Node) : ReactM Node := do
   let props ← Props.WithData.make (← LeanRef.toJSL tokens)
   if let some key := key then
-    Js.Object.set (Props.WithData.asProps props) (← js#"key") (← JsValue.ofString key)
+    Js.Object.set (Props.WithData.asProps props) (← js#"key") (← key.toJs)
   Node.functionComponent component props (← Js.Array.ofArray #[node])
 
 private def plainCode (key : Option String) (node : Node) : ReactM Node := do
   let props ← js%{ "className" := (← js#"hl lean") }
-  if let some key := key then Js.Object.set props (← js#"key") (← JsValue.ofString key)
+  if let some key := key then Js.Object.set props (← js#"key") (← key.toJs)
   jsx%{<code @props={props}>{pure node}</code>}
 
 /-- `value` as `<code class="hl lean">`, with hovers; wrap it in `pre` for a
@@ -451,7 +451,7 @@ def Highlighter.codeExport (highlighter : Highlighter) (tokens : Array Token)
 /-- Mark fresh props as a compiler message of this severity: the sheet frames
 it with the severity's colour and keeps its line breaks. -/
 def markSeverity (props : Props) (severity : Highlighted.Span.Kind) : ReactM Unit := do
-  Js.Object.set props (← js#"data-verso-message-severity") (← JsValue.ofString severity.toString)
+  Js.Object.set props (← js#"data-verso-message-severity") (← severity.toString.toJs)
 
 /-- Shared compiler-message presentation. The caller supplies fresh outer props
 with its source identity and a factory-created label style. Summarized messages

@@ -25,7 +25,7 @@ document spaces its own blocks. -/
 def part : ReactM Props :=
   js%{
     "display" := (← js#"grid"),
-    "gap" := (← JsValue.ofString blockGap),
+    "gap" := (← blockGap.toJs),
     "minWidth" := (← js#"0")
   }
 
@@ -37,7 +37,7 @@ def aside : ReactM Props :=
     "gap" := (← js#"8px"),
     "minWidth" := (← js#"0"),
     "padding" := (← js#"2px 0 2px 12px"),
-    "borderLeft" := (← JsValue.ofString ("3px solid " ++ borderColor))
+    "borderLeft" := (← ("3px solid " ++ borderColor).toJs)
   }
 
 end Style
@@ -60,8 +60,8 @@ structure Styles where
 def Styles.create : ReactM Styles := do
   return {
     strings := ← JsStrings.Fixed.create
-    sheet := ← JsValue.ofString Style.sheet
-    sheetId := ← JsValue.ofString Style.sheetId
+    sheet := ← Style.sheet.toJs
+    sheetId := ← Style.sheetId.toJs
     plain := ← Js.Object.empty
     part := ← Style.part
     aside := ← Style.aside

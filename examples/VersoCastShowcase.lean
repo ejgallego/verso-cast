@@ -45,19 +45,19 @@ private def document (showNote : Bool) : Doc.Part genre :=
   let badgeStyle ← js%{ "padding" := (← js#"0.1em 0.5em"), "borderRadius" := (← js#"999px"),
     "background" := (← js#"#e8f0ff"), "color" := (← js#"#244b86"), "fontWeight" := (← js#"600") }
   let noteStyle ← js%{ "padding" := (← js#"12px"), "borderLeft" := (← js#"3px solid #4a77bd"),
-    "background" := (← JsValue.ofString VersoCast.Renderer.Style.codeBackground),
+    "background" := (← VersoCast.Renderer.Style.codeBackground.toJs),
     "display" := (← js#"grid"), "gap" := (← js#"8px") }
   let handlers : VersoCast.Renderer.Renderers genre := {
     renderInline? := fun key _ children => do
-      let props ← js%{ "key" := (← JsValue.ofString key), "style" := badgeStyle }
+      let props ← js%{ "key" := (← key.toJs), "style" := badgeStyle }
       return some (← jsx%{<span @props={props}>{Js.Array.ofArray (← children ())}</span>})
     renderBlock? := fun _key attributes _ children => do
       let props ← attributes "note" noteStyle
       return some (← jsx%{<aside @props={props}>{Js.Array.ofArray (← children.render ())}</aside>})
     renderPart? := fun _key (label : String) _part renderDefault => do
       let header : VersoCast.Renderer.HeaderRenderer := fun level props title => do
-        Js.Object.set props (← JsValue.ofString "id") (← JsValue.ofString s!"showcase-{label}")
-        Node.createElement (← ElementType.tag (← JsValue.ofString s!"h{level}"))
+        Js.Object.set props (← js#"id") (← (s!"showcase-{label}").toJs)
+        Node.createElement (← ElementType.tag (← (s!"h{level}").toJs))
           props (← Js.Array.ofArray title)
       return some (← renderDefault (some header)) }
   let initial ← JsValue.ofBool true

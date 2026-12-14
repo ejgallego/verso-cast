@@ -28,6 +28,15 @@ libraries needed by the browser tests. `setup:host-runtimes` installs React 18
 `tests/host-runtimes`, apart from the package's React 19: browser tests of
 host-facing components run on all three.
 
+### Strings at the JavaScript boundary
+
+Use `← text.toJs` for Lean strings and `← js#"literal"` for literals with
+`open scoped Lean.Vir.Js`. Both perform a conversion. Bind the result once
+when several properties need it. Keep shared keys in the renderer factory.
+Inside `js%{ "color" := js#"red" }`, VIR binds the literal for you.
+For a value already in JavaScript, such as React's ID, use
+`js#!"verso-hover-{reactId}"` to avoid a round trip through Lean text.
+
 ### Testing an unreleased VIR revision
 
 The Wasm resource pack used by `cast-assets` and the full SDK used by
