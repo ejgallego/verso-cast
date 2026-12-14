@@ -66,7 +66,8 @@ def activate (event : SyntheticEvent) (action? : Option (RuntimeM Unit))
 /-- Link the focused token to its actual rendered description, including
 host content. Only the keyboard popup needs an ID. -/
 def useDescription (anchor ref : ElementRef) (enabled : Bool) : ReactM Unit := do
-  let id ← JsValue.ofString ("verso-hover-" ++ (← JsValue.toString (← Hooks.useId)))
+  let reactId ← Hooks.useId
+  let id ← js#!"verso-hover-{reactId}"
   let setup ← Js.Function.ofLean0 <| Browser.DomM.toRuntime do
     let done ← Js.UndefinedOr.undefined (α := Js.Function0 Unit)
     unless enabled do return done

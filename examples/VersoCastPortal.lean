@@ -23,7 +23,7 @@ private def mulDocs : String := by_elab docs ``Nat.mul
 
 @[vir_export]
 def sources : ReactM Props := do
-  js%{ "Nat.div" := (← JsValue.ofString divDocs), "Nat.mul" := (← JsValue.ofString mulDocs) }
+  js%{ "Nat.div" := (← divDocs.toJs), "Nat.mul" := (← mulDocs.toJs) }
 
 private def expression : Highlighted :=
   .seq #[
@@ -49,6 +49,6 @@ def sample (target : Js.Nullable Browser.Element) : ReactM Node := do
   highlighter.code expression
 
 @[vir_export]
-def css : ReactM Js.String := JsValue.ofString Renderer.Style.sheet
+def css : ReactM Js.String := Renderer.Style.sheet.toJs
 
 end VersoCastPortal

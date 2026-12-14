@@ -50,10 +50,10 @@ def createRenderers (styles : Renderer.Styles)
         return some (← highlighter.code hl (some key))
       else if ext.name == `Verso.Genre.Manual.deftech then
         let .ok ((_key, _term) : String × String) := Lean.fromJson? ext.data | return none
-        return some (← jsx%{<dfn key={← JsValue.ofString key}>{Js.Array.ofArray (← children ())}</dfn>})
+        return some (← jsx%{<dfn key={← key.toJs}>{Js.Array.ofArray (← children ())}</dfn>})
       else if ext.name == `Verso.Genre.Manual.tech then
         let .arr #[.str _, _, _] := ext.data | return none
-        return some (← jsx%{<em key={← JsValue.ofString key}>{Js.Array.ofArray (← children ())}</em>})
+        return some (← jsx%{<em key={← key.toJs}>{Js.Array.ofArray (← children ())}</em>})
       else if ext.name == `Verso.Genre.Manual.index || ext.name == `Verso.Genre.Manual.see then
         let valid := if ext.name == `Verso.Genre.Manual.index then
           (Lean.fromJson? (α := Verso.Genre.Manual.Index.Entry) ext.data).isOk
@@ -61,7 +61,7 @@ def createRenderers (styles : Renderer.Styles)
         if !valid then return none
         -- These annotate an index, not the visible prose. No traversal/anchors;
         -- retain any supplied children rather than displaying the metadata.
-        let props ← js%{ "key" := (← JsValue.ofString key) }
+        let props ← js%{ "key" := (← key.toJs) }
         return some (← Node.fragment props (← Js.Array.ofArray (← children ())))
       else return none
     renderBlock? := fun _ attributes ext children => do
@@ -73,7 +73,7 @@ def createRenderers (styles : Renderer.Styles)
         let props ← attributes "table" styles.plain
         if let some alignment := alignment then
           Js.Object.set props (← js#"data-verso-table-alignment")
-            (← JsValue.ofString alignment.htmlClass)
+            (← alignment.htmlClass.toJs)
         return ← Renderer.Table.render tableStyles props columns header cells
       else if ext.name == `Verso.Genre.Manual.Block.paragraph then
         if ext.data != .null then return none
@@ -101,7 +101,7 @@ def createRenderers (styles : Renderer.Styles)
         let props ← attributes "field-signature" styles.part
         let inherited : ReactM (Js.Nullable Node) := if inheritedFrom.isSome then do
           let names ← parents.mapIdxM fun index parent => do
-            return ← jsx%{<li key={← JsValue.ofString s!"parent:{index}"}>
+            return ← jsx%{<li key={← (s!"parent:{index}").toJs}>
               {highlighter.code parent}</li>}
           return Js.Nullable.ofJs (← jsx%{<div>Inherited from <ul>{Js.Array.ofArray names}</ul></div>})
         else Js.Nullable.null
@@ -149,7 +149,7 @@ def createRenderers (styles : Renderer.Styles)
       else if ext.name == `Verso.Genre.Manual.Block.docstringSection then
         let .ok label := ext.data.getStr? | return none
         let props ← attributes "docstring-section" styles.part
-        Js.Object.set props (← js#"aria-label") (← JsValue.ofString label)
+        Js.Object.set props (← js#"aria-label") (← label.toJs)
         return some (← jsx%{<section @props={props}>
           <strong>{ProofWidgets.Html.text label}</strong>{Js.Array.ofArray (← children.render ())}</section>})
       else if ext.name == `Verso.Genre.Manual.Block.docstring then
@@ -159,7 +159,7 @@ def createRenderers (styles : Renderer.Styles)
         let .ok (signature : SubVerso.Highlighting.Highlighted) :=
           signature.getObjValAs? SubVerso.Highlighting.Highlighted "narrow" | return none
         let props ← attributes "docstring" styles.aside
-        Js.Object.set props (← js#"aria-label") (← JsValue.ofString name)
+        Js.Object.set props (← js#"aria-label") (← name.toJs)
         return some (← jsx%{<section @props={props}>
           <pre>{highlighter.code signature}</pre>
           {Js.Array.ofArray (← children.render ())}</section>})

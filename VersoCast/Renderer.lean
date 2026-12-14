@@ -57,13 +57,13 @@ private def blockProps
     | false, true => classes.blockFocusedClass
     | true, true => classes.blockChangedFocusedClass
   if let some decorate := decorate then decorate props
-  if keyed then Js.Object.set props styles.strings.keys.key (← JsValue.ofString identity.reactKey)
-  Js.Object.set props styles.strings.keys.dataVersoBlock (← JsValue.ofString identity.debugPath)
-  Js.Object.set props styles.strings.keys.dataVersoKind (← JsValue.ofString kind)
+  if keyed then Js.Object.set props styles.strings.keys.key (← identity.reactKey.toJs)
+  Js.Object.set props styles.strings.keys.dataVersoBlock (← identity.debugPath.toJs)
+  Js.Object.set props styles.strings.keys.dataVersoKind (← kind.toJs)
   if debug then
-    Js.Object.set props styles.strings.keys.dataVersoRenderId (← JsValue.ofString identity.friendlyId)
+    Js.Object.set props styles.strings.keys.dataVersoRenderId (← identity.friendlyId.toJs)
     Js.Object.set props styles.strings.keys.dataVersoIdentityOrigin (identity.origin.jsLabel styles.strings)
-    Js.Object.set props styles.strings.keys.title (← JsValue.ofString s!"render path: {identity.debugPath}\nidentity: {identity.friendlyId} ({identity.origin.label})")
+    Js.Object.set props styles.strings.keys.title (← (s!"render path: {identity.debugPath}\nidentity: {identity.friendlyId} ({identity.origin.label})").toJs)
   if changed then Js.Object.set props styles.strings.keys.dataVersoChange styles.strings.values.changed
   if focused then Js.Object.set props styles.strings.keys.dataVersoFocus styles.strings.values.cursor
   pure props
@@ -74,12 +74,12 @@ private def listItemProps
     (key path kind : String)
     (focused : Bool) : ReactM Props := do
   let props ← Js.Object.empty
-  Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
+  Js.Object.set props styles.strings.keys.key (← key.toJs)
   Js.Object.set props styles.strings.keys.className
     (if focused then styles.strings.values.listItemFocusedClass else styles.strings.values.listItemClass)
-  Js.Object.set props styles.strings.keys.dataVersoListItem (← JsValue.ofString path)
-  Js.Object.set props styles.strings.keys.dataVersoKind (← JsValue.ofString kind)
-  if debug then Js.Object.set props styles.strings.keys.title (← JsValue.ofString s!"source list item: {path}")
+  Js.Object.set props styles.strings.keys.dataVersoListItem (← path.toJs)
+  Js.Object.set props styles.strings.keys.dataVersoKind (← kind.toJs)
+  if debug then Js.Object.set props styles.strings.keys.title (← (s!"source list item: {path}").toJs)
   if focused then Js.Object.set props styles.strings.keys.dataVersoFocus styles.strings.values.cursor
   pure props
 
@@ -102,12 +102,12 @@ def renderMath
   let props ← Js.Object.empty
   Js.Object.set props styles.strings.keys.className classValue
   applyAttributes props attributes
-  Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
+  Js.Object.set props styles.strings.keys.key (← key.toJs)
   Js.Object.set props styles.strings.keys.dataVersoMathMode modeValue
   if let some component := component? then
-    Js.Object.set props styles.strings.keys.source (← JsValue.ofString source)
+    Js.Object.set props styles.strings.keys.source (← source.toJs)
     return ← Node.functionComponent component props (← js#[])
-  return ← jsx%{<code @props={props}>{Lean.Vir.React.Node.text (← JsValue.ofString source)}</code>}
+  return ← jsx%{<code @props={props}>{Lean.Vir.React.Node.text (← source.toJs)}</code>}
 
 /-- Whether an inline certainly renders something visible. Extension children
 count unless they have children that show nothing: an empty one has an adapter
@@ -121,43 +121,43 @@ private partial def showsContent : _root_.Verso.Doc.Inline g → Bool
 
 private partial def renderInline (styles : Styles) (renderers : Renderers g) (debug : Bool)
     (key : String) : _root_.Verso.Doc.Inline g → ReactM Node
-  | .text value => do Node.text (← JsValue.ofString value)
+  | .text value => do Node.text (← value.toJs)
   | .linebreak value => do
       if renderers.hardLineBreaks then
-        return ← jsx%{<br key={← JsValue.ofString key} />}
-      Node.text (← JsValue.ofString value)
+        return ← jsx%{<br key={← key.toJs} />}
+      Node.text (← value.toJs)
   | .code value => do
       let props ← Js.Object.empty
-      Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
-      return ← jsx%{<code @props={props}>{Lean.Vir.React.Node.text (← JsValue.ofString value)}</code>}
+      Js.Object.set props styles.strings.keys.key (← key.toJs)
+      return ← jsx%{<code @props={props}>{Lean.Vir.React.Node.text (← value.toJs)}</code>}
   | .math mode value => renderMath styles key mode value #[] renderers.mathComponent?
   | .emph content => do
       let children ← renderInlineArray styles renderers debug content
-      return ← jsx%{<em key={← JsValue.ofString key}>{Js.Array.ofArray children}</em>}
+      return ← jsx%{<em key={← key.toJs}>{Js.Array.ofArray children}</em>}
   | .bold content => do
       let children ← renderInlineArray styles renderers debug content
-      return ← jsx%{<strong key={← JsValue.ofString key}>{Js.Array.ofArray children}</strong>}
+      return ← jsx%{<strong key={← key.toJs}>{Js.Array.ofArray children}</strong>}
   | .link content destination => do
       let renderChildren := fun _ => renderInlineArray styles renderers debug content
       if let some rendered ← renderers.renderLink? key destination renderChildren then
         return rendered
       let children ← renderChildren ()
-      return ← jsx%{<a key={← JsValue.ofString key} href={← JsValue.ofString destination}>{Js.Array.ofArray children}</a>}
+      return ← jsx%{<a key={← key.toJs} href={← destination.toJs}>{Js.Array.ofArray children}</a>}
   | .footnote name content => do
-      let label ← Node.text (← JsValue.ofString s!"[{name}]")
+      let label ← Node.text (← (s!"[{name}]").toJs)
       let label ← jsx%{<sup key="structural:label">{pure label}</sup>}
       let children ← renderInlineArray styles renderers debug content
       -- Footnotes are inline values: details/summary would make a paragraph
       -- invalid and cause the HTML parser to relocate its children during SSR.
-      return ← jsx%{<span key={← JsValue.ofString key} className="vir-verso-footnote" role="note">
+      return ← jsx%{<span key={← key.toJs} className="vir-verso-footnote" role="note">
         {pure label}<span key="structural:body">{Js.Array.ofArray children}</span>
       </span>}
   | .image alt destination => do
-      return ← jsx%{<img key={← JsValue.ofString key} src={← JsValue.ofString destination}
-        alt={← JsValue.ofString alt}/>}
+      return ← jsx%{<img key={← key.toJs} src={← destination.toJs}
+        alt={← alt.toJs}/>}
   | .concat content => do
       let props ← Js.Object.empty
-      Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
+      Js.Object.set props styles.strings.keys.key (← key.toJs)
       Node.fragment props (← Js.Array.ofArray (← renderInlineArray styles renderers debug content))
   | .other extension content => do
       if let (some host, some mount) := (renderers.host?, renderers.hostInline? extension) then
@@ -171,18 +171,18 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g) (de
           let name := renderers.inlineName extension
           let props ← Js.Object.empty
           Js.Object.set props styles.strings.keys.className styles.strings.values.unsupportedExtensionClass
-          Js.Object.set props styles.strings.keys.dataVersoExtension (← JsValue.ofString name)
+          Js.Object.set props styles.strings.keys.dataVersoExtension (← name.toJs)
           if content.any showsContent then
             -- Visible children carry the content; the name would interrupt the
             -- sentence. Keep it in the data attribute, and as a debug tooltip.
-            Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
+            Js.Object.set props styles.strings.keys.key (← key.toJs)
             if debug then
               Js.Object.set props styles.strings.keys.title
-                (← JsValue.ofString s!"unsupported inline extension: {name}")
+                (← (s!"unsupported inline extension: {name}").toJs)
             return ← jsx%{<span @props={props}>{Js.Array.ofArray (← renderInlineArray styles renderers debug content)}</span>}
           -- Without visible children, the marker is the only visible trace of the extension.
-          Js.Object.set props styles.strings.keys.key (← JsValue.ofString key)
-          return ← jsx%{<code @props={props}>{Lean.Vir.React.Node.text (← JsValue.ofString s!"[inline extension: {name}]")}</code>}
+          Js.Object.set props styles.strings.keys.key (← key.toJs)
+          return ← jsx%{<code @props={props}>{Lean.Vir.React.Node.text (← (s!"[inline extension: {name}]").toJs)}</code>}
 
 where
   renderInlineArray (styles : Styles) (renderers : Renderers g) (debug : Bool)
@@ -222,7 +222,7 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
       let children ← renderInlineList styles renderers debug content
       return ← jsx%{<p @props={props}>{Js.Array.ofArray children}</p>}
   | .code source => do
-      let text ← Node.text (← JsValue.ofString source)
+      let text ← Node.text (← source.toJs)
       let codeProps ← Js.Object.empty
       Js.Object.set codeProps styles.strings.keys.dataLanguage styles.strings.values.empty
       let code ← jsx%{<code @props={codeProps}>{pure text}</code>}
@@ -234,7 +234,7 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
       return ← jsx%{<ul @props={props}>{Js.Array.ofArray children}</ul>}
   | .ol start items => do
       let props ← blockProps styles debug identity "ordered-list" (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
-      Js.Object.set props styles.strings.keys.start (← JsValue.ofString (toString start))
+      Js.Object.set props styles.strings.keys.start (← (toString start).toJs)
       let children ← items.mapIdxM fun index item => renderListItem styles renderers fingerprint changedIds focus debug identity.semanticKey s!"item:{index}" s!"{identity.debugPath}-item-{index}" item
       return ← jsx%{<ol @props={props}>{Js.Array.ofArray children}</ol>}
   | .dl items => do
@@ -250,7 +250,7 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
       -- Concatenations are React fragments, not DOM nodes. A source block may
       -- expand to several children; mark those children without adding a wrapper.
       let props ← Js.Object.empty
-      Js.Object.set props styles.strings.keys.key (← JsValue.ofString identity.reactKey)
+      Js.Object.set props styles.strings.keys.key (← identity.reactKey.toJs)
       Node.fragment props
         (← Js.Array.ofArray
           (← renderBlockArray styles renderers fingerprint changedIds focus debug identity.semanticKey identity.debugPath content
@@ -294,7 +294,7 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
       if let (some host, some mount) := (renderers.host?, renderers.hostBlock? extension) then
         if host.has mount.name then
           let props ← blockProps styles debug identity "host-component" changed focused decorate (keyed := false)
-          Js.Object.set props styles.strings.keys.dataVersoExtension (← JsValue.ofString mount.name)
+          Js.Object.set props styles.strings.keys.dataVersoExtension (← mount.name.toJs)
           let nodes ← if mount.children then children.render () else pure #[]
           if let some node ← host.mount identity.reactKey identity.semanticKey mount props (children := nodes) then
             return node
@@ -302,9 +302,9 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
       | some rendered => pure rendered
       | none =>
           let markerProps ← Js.Object.empty
-          let marker ← jsx%{<code @props={markerProps}>{Lean.Vir.React.Node.text (← JsValue.ofString s!"[block extension: {renderers.blockName extension}]")}</code>}
+          let marker ← jsx%{<code @props={markerProps}>{Lean.Vir.React.Node.text (← (s!"[block extension: {renderers.blockName extension}]").toJs)}</code>}
           let props ← blockProps styles debug identity "unsupported-extension" changed focused decorate
-          Js.Object.set props styles.strings.keys.dataVersoExtension (← JsValue.ofString (renderers.blockName extension))
+          Js.Object.set props styles.strings.keys.dataVersoExtension (← (renderers.blockName extension).toJs)
           let childNodes ← children.render ()
           return ← jsx%{<div @props={props}>{pure marker}{Js.Array.ofArray childNodes}</div>}
 
@@ -385,13 +385,13 @@ private partial def renderPart (styles : Styles) (renderers : Renderers g) (fing
   let subParts ← part.subParts.mapIdxM fun index child =>
     renderPart styles renderers fingerprint changedIds focus debug partIdentities[index]! (level + 1) child
   let props ← Js.Object.empty
-  Js.Object.set props styles.strings.keys.key (← JsValue.ofString identity.reactKey)
+  Js.Object.set props styles.strings.keys.key (← identity.reactKey.toJs)
   Js.Object.set props styles.strings.keys.className styles.strings.values.partClass
-  Js.Object.set props styles.strings.keys.dataVersoPart (← JsValue.ofString identity.debugPath)
+  Js.Object.set props styles.strings.keys.dataVersoPart (← identity.debugPath.toJs)
   if debug then
-    Js.Object.set props styles.strings.keys.dataVersoRenderId (← JsValue.ofString identity.friendlyId)
+    Js.Object.set props styles.strings.keys.dataVersoRenderId (← identity.friendlyId.toJs)
     Js.Object.set props styles.strings.keys.dataVersoIdentityOrigin (identity.origin.jsLabel styles.strings)
-    Js.Object.set props styles.strings.keys.title (← JsValue.ofString s!"render path: {identity.debugPath}\nidentity: {identity.friendlyId} ({identity.origin.label})")
+    Js.Object.set props styles.strings.keys.title (← (s!"render path: {identity.debugPath}\nidentity: {identity.friendlyId} ({identity.origin.label})").toJs)
   return ← jsx%{<section @props={props}>{pure heading}{Js.Array.ofArray content}{Js.Array.ofArray subParts}</section>}
 
 /-- The shared document stylesheet. React 19 hoists it into the document head
@@ -418,8 +418,8 @@ private def rootProps (styles : Styles) (options : Options g) (changedIds : Std.
   Js.Object.set props styles.strings.keys.className (chromeClass styles options.chrome)
   applyAttributes props options.attributes
   if options.debug then
-    Js.Object.set props styles.strings.keys.dataVersoChangedBlockCount (← JsValue.ofString (toString changedIds.size))
-    Js.Object.set props styles.strings.keys.dataVersoFocusBlock (← JsValue.ofString (options.focus.getD ""))
+    Js.Object.set props styles.strings.keys.dataVersoChangedBlockCount (← (toString changedIds.size).toJs)
+    Js.Object.set props styles.strings.keys.dataVersoFocusBlock (← (options.focus.getD "").toJs)
   return props
 
 /-- Construct a native React subtree for any Verso genre. No JSON or equality instances are required. -/

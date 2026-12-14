@@ -37,7 +37,7 @@ public def createMarkdownHover (styles : Renderer.Styles)
       renderLink? := fun key destination children => do
         let label ← children ()
         if label.isEmpty then return some (← plainDocs destination)
-        return some (← jsx%{<span key={← JsValue.ofString key}>{Js.Array.ofArray label}</span>})
+        return some (← jsx%{<span key={← key.toJs}>{Js.Array.ofArray label}</span>})
     }
     jsx%{<div key="docs" className="docstring">{pure body}</div>}
   return fun token => hoverContentWith renderDocs token.kind

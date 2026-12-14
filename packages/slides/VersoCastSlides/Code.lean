@@ -52,34 +52,34 @@ partial def render (styles : Styles) (key : String) : SlideCode → ReactM Node
   | .hl content => VersoCast.Highlighting.render content key
   | .seq parts => do
     let nodes ← parts.mapIdxM fun index part => render styles (toString index) part
-    Node.fragment (← js%{ "key" := (← JsValue.ofString key) }) (← Js.Array.ofArray nodes)
+    Node.fragment (← js%{ "key" := (← key.toJs) }) (← Js.Array.ofArray nodes)
   | .tactics _ startPos endPos content =>
-    jsx%{<span key={← JsValue.ofString key} className={← js#"tactic"}
-      data-tactic-range={← JsValue.ofString s!"{startPos}-{endPos}"}>{render styles "content" content}</span>}
+    jsx%{<span key={← key.toJs} className={← js#"tactic"}
+      data-tactic-range={← (s!"{startPos}-{endPos}").toJs}>{render styles "content" content}</span>}
   | .span info content =>
-    jsx%{<span key={← JsValue.ofString key}
-      className={← JsValue.ofString (if info.isEmpty then "has-info" else "has-info " ++ (severity info).«class»)}>
+    jsx%{<span key={← key.toJs}
+      className={← (if info.isEmpty then "has-info" else "has-info " ++ (severity info).«class»).toJs}>
       {render styles "content" content}</span>}
   | .fragment wrapper isBlock content => do
-    let props ← js%{ "key" := (← JsValue.ofString key),
-      "className" := (← JsValue.ofString ("fragment" ++ (wrapper.style.map (" " ++ ·)).getD "")) }
-    if let some index := wrapper.index then Js.Object.set props styles.fragmentIndex (← JsValue.ofString (toString index))
+    let props ← js%{ "key" := (← key.toJs),
+      "className" := (← ("fragment" ++ (wrapper.style.map (" " ++ ·)).getD "").toJs) }
+    if let some index := wrapper.index then Js.Object.set props styles.fragmentIndex (← (toString index).toJs)
     if isBlock then
       Js.Object.set props (← js#"style") styles.block
       Js.Object.set props (← js#"data-slide-code-block") (← js#"true")
     return ← jsx%{<span @props={props}>{render styles "content" content}</span>}
   | .click target index => do
-    let props ← js%{ "key" := (← JsValue.ofString key), "className" := (← js#"fragment slide-click-only") }
-    if let some index := index then Js.Object.set props styles.fragmentIndex (← JsValue.ofString (toString index))
+    let props ← js%{ "key" := (← key.toJs), "className" := (← js#"fragment slide-click-only") }
+    if let some index := index then Js.Object.set props styles.fragmentIndex (← (toString index).toJs)
     return ← jsx%{<span @props={props}>{render styles "target" target}</span>}
   | .commandOutput info => do
     let nodes ← info.mapIdxM fun index (kind, message) => do
-      let props ← js%{ "key" := (← JsValue.ofString (toString index)),
-        "className" := (← JsValue.ofString ("verso-message " ++ kind.«class»)) }
+      let props ← js%{ "key" := (← (toString index).toJs),
+        "className" := (← ("verso-message " ++ kind.«class»).toJs) }
       VersoCast.Highlighting.markSeverity props kind
       jsx%{<code @props={props}>{ProofWidgets.Html.text (message.toString [])}</code>}
-    return ← jsx%{<span key={← JsValue.ofString key}
-      className={← JsValue.ofString ("command-output " ++ (severity info).«class»)}
+    return ← jsx%{<span key={← key.toJs}
+      className={← ("command-output " ++ (severity info).«class»).toJs}
       style={styles.block}>{Js.Array.ofArray nodes}</span>}
 
 end VersoCast.Slides.Code
