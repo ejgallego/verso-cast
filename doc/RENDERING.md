@@ -323,6 +323,23 @@ message, and `Highlighting.markSeverity` marks your own element as one.
 `Export` tables, given as arrays indexed by key, without rebuilding the
 `Highlighted` tree. It returns `none` for a missing key or a cyclic table.
 
+### Markdown docstrings
+
+Import `VersoCast.Markdown` to parse a docstring with Lean's Markdown parser.
+The result uses ordinary Verso blocks and works with any genre. For example,
+when no extensions are needed, use `Verso.Doc.Genre.none`.
+
+```lean
+def docBlocks (source : String) : Except String (Array (Verso.Doc.Block Verso.Doc.Genre.none)) :=
+  VersoCast.Markdown.parseBlocks source
+```
+
+The adapter needs no browser runtime. It resolves reference links, enables
+dollar-delimited math and keeps code as text. It treats headings as bold
+paragraphs and nested headings as italic paragraphs. The host decides how
+to handle link destinations. On raw HTML, images or thematic breaks it
+returns an error so the caller can display the original source.
+
 ### Token hovers
 
 A `Highlighting.Highlighter` draws highlighted code whose tokens show hovers.

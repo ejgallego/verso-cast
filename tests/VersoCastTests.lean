@@ -20,6 +20,7 @@ public import VersoCastTests.Changes
 import VersoCastTests.SourceMap
 import VersoCastTests.PreviewChanges
 import VersoCastTests.Style
+import VersoCastTests.Markdown
 meta import VersoCast.Renderer
 meta import VersoCast.Manual
 meta import VersoManual.Basic
