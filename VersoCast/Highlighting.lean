@@ -121,7 +121,9 @@ private partial def renderAt (r : TokenRenderer) (key : RenderKey) :
   | .point .. => do Node.text (← js#"")
 
 /-- The caller may provide a sibling-local root key when composing highlighting
-leaves into another typed renderer. Descendant token keys stay local. -/
+leaves into another typed renderer. Descendant token keys stay local. Each call
+converts its shared names and classes again. A `Highlighter` from
+`Highlighter.create` keeps them across renders. -/
 def render (value : Highlighted) (key : String := "root") : ReactM Node := do
   (·.1) <$> (renderAt (← TokenRenderer.create) (.root key) value).run #[]
 
@@ -251,7 +253,8 @@ structure Highlighter where
   private parts : Option (TokenRenderer × FunctionComponent (Props.WithData (Array Token)))
 
 /-- Highlighted code without hovers: `code` and `codeExport` wrap `render` and
-`renderExport` in `code.hl.lean`. -/
+`renderExport` in `code.hl.lean`. Being a plain value, it keeps no native names,
+so each call converts them as `render` does. -/
 def Highlighter.plain : Highlighter := .ofParts none
 
 private structure PopoverProps where

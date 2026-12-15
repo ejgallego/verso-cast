@@ -71,7 +71,9 @@ def createActivation : RuntimeM (SyntheticEvent → Option (RuntimeM Unit) →
     unless ← Js.strictEqual (← Js.Object.get native repeating) yes do
       if let some action := action? then action else inspect
 
-/-- Standalone activation. A highlighter reuses `createActivation` instead. -/
+/-- Standalone activation, for a handler outside a highlighter. Each call
+converts the key names again. Call `createActivation` once instead when one
+handler serves many events, as a highlighter does. -/
 def activate (event : SyntheticEvent) (action? : Option (RuntimeM Unit))
     (inspect : RuntimeM Unit) : Browser.DomM Unit := do
   let handler ← createActivation
