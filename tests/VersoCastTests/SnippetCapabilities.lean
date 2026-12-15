@@ -112,6 +112,16 @@ def renderExport (root : String) : ReactM Node := do
   | some node => jsx%{<code className="hl lean">{pure node}</code>}
   | none => jsx%{<span>none</span>}
 
+/-- Repeated subtrees restart sibling keys but continue the occurrence table.
+Both string classes come from the same token constructor. -/
+@[vir_export]
+def nestedStrings : ReactM Node := do
+  let highlighter ← Highlighting.Highlighter.create
+  let some node ← highlighter.codeExport
+    #[{ kind := .str none false, content := "a" }, { kind := .str none true, content := "b" }]
+    #[.token 0, .token 1, .seq #[0, 1], .seq #[2, 2]] 3 | return ← Node.text (← js#"")
+  return node
+
 /-- A long line in a narrow block, so its `pre` scrolls and a hover must
 escape it: `x : Nat`, a hole and a keyword without docs, then `Nat.add`,
 whose docstring `revised` changes: the same text, another token. -/
