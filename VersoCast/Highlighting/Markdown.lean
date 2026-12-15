@@ -39,7 +39,7 @@ public def createMarkdownHover (styles : Renderer.Styles)
         if label.isEmpty then return some (← plainDocs destination)
         return some (← jsx%{<span key={← key.toJs}>{Js.Array.ofArray label}</span>})
     }
-    jsx%{<div key="docs" className="docstring">{pure body}</div>}
+    jsx%{<div key="docs" className="docstring">{body}</div>}
   return fun token => hoverContentWith renderDocs token.kind
 
 end VersoCast.Highlighting

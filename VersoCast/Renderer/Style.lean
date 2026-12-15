@@ -24,19 +24,19 @@ namespace Style
 document spaces its own blocks. -/
 def part : ReactM Props :=
   js%{
-    "display" := (← js#"grid"),
+    "display" := js#"grid",
     "gap" := (← blockGap.toJs),
-    "minWidth" := (← js#"0")
+    "minWidth" := js#"0"
   }
 
 /-- A set-off container for primary content, such as docstrings and example
 files: a side rule like a blockquote, but without muting its text. -/
 def aside : ReactM Props :=
   js%{
-    "display" := (← js#"grid"),
-    "gap" := (← js#"8px"),
-    "minWidth" := (← js#"0"),
-    "padding" := (← js#"2px 0 2px 12px"),
+    "display" := js#"grid",
+    "gap" := js#"8px",
+    "minWidth" := js#"0",
+    "padding" := js#"2px 0 2px 12px",
     "borderLeft" := (← ("3px solid " ++ borderColor).toJs)
   }
 

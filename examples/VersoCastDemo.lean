@@ -43,7 +43,7 @@ def View : RuntimeM (FunctionComponent PanelWidgetProps) := do
       (renderers := VersoCast.Manual.renderers)
     return ← jsx%{<div data-testid="cast-demo">
       <label><input type="checkbox" checked={extra} onChange={change}/> Show an extra block</label>
-      {pure rendered}
+      {rendered}
     </div>}
 
 vir_proof_widget View

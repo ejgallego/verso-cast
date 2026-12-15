@@ -42,7 +42,7 @@ structure Styles where
   fragmentIndex : Js.String
 
 def Styles.create : ReactM Styles := do
-  let block ← js%{ "display" := (← js#"block") }
+  let block ← js%{ "display" := js#"block" }
   let fragmentIndex ← js#"data-fragment-index"
   return { block, fragmentIndex }
 
@@ -54,7 +54,7 @@ partial def render (styles : Styles) (key : String) : SlideCode → ReactM Node
     let nodes ← parts.mapIdxM fun index part => render styles (toString index) part
     Node.fragment (← js%{ "key" := (← key.toJs) }) (← Js.Array.ofArray nodes)
   | .tactics _ startPos endPos content =>
-    jsx%{<span key={← key.toJs} className={← js#"tactic"}
+    jsx%{<span key={← key.toJs} className="tactic"
       data-tactic-range={← (s!"{startPos}-{endPos}").toJs}>{render styles "content" content}</span>}
   | .span info content =>
     jsx%{<span key={← key.toJs}
@@ -69,7 +69,7 @@ partial def render (styles : Styles) (key : String) : SlideCode → ReactM Node
       Js.Object.set props (← js#"data-slide-code-block") (← js#"true")
     return ← jsx%{<span @props={props}>{render styles "content" content}</span>}
   | .click target index => do
-    let props ← js%{ "key" := (← key.toJs), "className" := (← js#"fragment slide-click-only") }
+    let props ← js%{ "key" := (← key.toJs), "className" := js#"fragment slide-click-only" }
     if let some index := index then Js.Object.set props styles.fragmentIndex (← (toString index).toJs)
     return ← jsx%{<span @props={props}>{render styles "target" target}</span>}
   | .commandOutput info => do

@@ -107,7 +107,7 @@ def renderMath
   if let some component := component? then
     Js.Object.set props styles.strings.keys.source (← source.toJs)
     return ← Node.functionComponent component props (← js#[])
-  return ← jsx%{<code @props={props}>{Lean.Vir.React.Node.text (← source.toJs)}</code>}
+  return ← jsx%{<code @props={props}>{source.toJs}</code>}
 
 /-- Whether an inline certainly renders something visible. Extension children
 count unless they have children that show nothing: an empty one has an adapter
@@ -129,7 +129,7 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g) (de
   | .code value => do
       let props ← Js.Object.empty
       Js.Object.set props styles.strings.keys.key (← key.toJs)
-      return ← jsx%{<code @props={props}>{Lean.Vir.React.Node.text (← value.toJs)}</code>}
+      return ← jsx%{<code @props={props}>{value.toJs}</code>}
   | .math mode value => renderMath styles key mode value #[] renderers.mathComponent?
   | .emph content => do
       let children ← renderInlineArray styles renderers debug content
@@ -145,12 +145,12 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g) (de
       return ← jsx%{<a key={← key.toJs} href={← destination.toJs}>{Js.Array.ofArray children}</a>}
   | .footnote name content => do
       let label ← Node.text (← (s!"[{name}]").toJs)
-      let label ← jsx%{<sup key="structural:label">{pure label}</sup>}
+      let label ← jsx%{<sup key="structural:label">{label}</sup>}
       let children ← renderInlineArray styles renderers debug content
       -- Footnotes are inline values: details/summary would make a paragraph
       -- invalid and cause the HTML parser to relocate its children during SSR.
       return ← jsx%{<span key={← key.toJs} className="vir-verso-footnote" role="note">
-        {pure label}<span key="structural:body">{Js.Array.ofArray children}</span>
+        {label}<span key="structural:body">{Js.Array.ofArray children}</span>
       </span>}
   | .image alt destination => do
       return ← jsx%{<img key={← key.toJs} src={← destination.toJs}
@@ -182,7 +182,7 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g) (de
             return ← jsx%{<span @props={props}>{Js.Array.ofArray (← renderInlineArray styles renderers debug content)}</span>}
           -- Without visible children, the marker is the only visible trace of the extension.
           Js.Object.set props styles.strings.keys.key (← key.toJs)
-          return ← jsx%{<code @props={props}>{Lean.Vir.React.Node.text (← (s!"[inline extension: {name}]").toJs)}</code>}
+          return ← jsx%{<code @props={props}>{(s!"[inline extension: {name}]").toJs}</code>}
 
 where
   renderInlineArray (styles : Styles) (renderers : Renderers g) (debug : Bool)
@@ -225,9 +225,9 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
       let text ← Node.text (← source.toJs)
       let codeProps ← Js.Object.empty
       Js.Object.set codeProps styles.strings.keys.dataLanguage styles.strings.values.empty
-      let code ← jsx%{<code @props={codeProps}>{pure text}</code>}
+      let code ← jsx%{<code @props={codeProps}>{text}</code>}
       let props ← blockProps styles debug identity "code" (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
-      return ← jsx%{<pre @props={props}>{pure code}</pre>}
+      return ← jsx%{<pre @props={props}>{code}</pre>}
   | .ul items => do
       let props ← blockProps styles debug identity "unordered-list" (changedIds.contains identity.debugPath) (focus == some identity.debugPath) decorate
       let children ← items.mapIdxM fun index item => renderListItem styles renderers fingerprint changedIds focus debug identity.semanticKey s!"item:{index}" s!"{identity.debugPath}-item-{index}" item
@@ -302,11 +302,11 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
       | some rendered => pure rendered
       | none =>
           let markerProps ← Js.Object.empty
-          let marker ← jsx%{<code @props={markerProps}>{Lean.Vir.React.Node.text (← (s!"[block extension: {renderers.blockName extension}]").toJs)}</code>}
+          let marker ← jsx%{<code @props={markerProps}>{(s!"[block extension: {renderers.blockName extension}]").toJs}</code>}
           let props ← blockProps styles debug identity "unsupported-extension" changed focused decorate
           Js.Object.set props styles.strings.keys.dataVersoExtension (← (renderers.blockName extension).toJs)
           let childNodes ← children.render ()
-          return ← jsx%{<div @props={props}>{pure marker}{Js.Array.ofArray childNodes}</div>}
+          return ← jsx%{<div @props={props}>{marker}{Js.Array.ofArray childNodes}</div>}
 
 where
   renderListItem (styles : Styles) (renderers : Renderers g) (fingerprint : Fingerprint.Value g → Option String)
@@ -392,7 +392,7 @@ private partial def renderPart (styles : Styles) (renderers : Renderers g) (fing
     Js.Object.set props styles.strings.keys.dataVersoRenderId (← identity.friendlyId.toJs)
     Js.Object.set props styles.strings.keys.dataVersoIdentityOrigin (identity.origin.jsLabel styles.strings)
     Js.Object.set props styles.strings.keys.title (← (s!"render path: {identity.debugPath}\nidentity: {identity.friendlyId} ({identity.origin.label})").toJs)
-  return ← jsx%{<section @props={props}>{pure heading}{Js.Array.ofArray content}{Js.Array.ofArray subParts}</section>}
+  return ← jsx%{<section @props={props}>{heading}{Js.Array.ofArray content}{Js.Array.ofArray subParts}</section>}
 
 /-- The shared document stylesheet. React 19 hoists it into the document head
 and keeps one copy per page; older hosts keep it in place, where it is not displayed. -/
@@ -430,7 +430,7 @@ def render (styles : Styles) (input : Doc.Part g) (options : Options g := {})
   let changedIds : Std.HashSet String := ({} : Std.HashSet String).insertMany options.changedIds
   let rootPart ← renderPart styles renderers fingerprint changedIds options.focus options.debug rootIdentity 1 input
   let props ← rootProps styles options changedIds
-  return ← jsx%{<article @props={props}>{stylesheet styles options}{pure rootPart}</article>}
+  return ← jsx%{<article @props={props}>{stylesheet styles options}{rootPart}</article>}
 
 /-- Render blocks without a part around them, such as a docstring or a popup
 body: a `div` with `options.chrome`, and the same block identities, change
