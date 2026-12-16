@@ -37,6 +37,13 @@ export function createPreviewDocument(uri) {
     // with busy progress. A late idle alone must not reopen a closed page.
     if (closed && next !== "busy") return;
     closed = false;
+    // A closing worker can still report progress. Until an edit or commit
+    // confirms the new document, a new worker can start at a lower version.
+    // Keep each guess separate so a retired selection retains its own floor.
+    if (facts.reopening && version != null && facts.minVersion !== undefined && version !== facts.minVersion) {
+      if (next !== "busy") return;
+      facts = { reopening: true };
+    }
     if (version != null && facts.minVersion !== undefined && version < facts.minVersion) return;
     const newer = expectedVersion === undefined && Number.isSafeInteger(version) &&
       version >= 0 && (facts.minVersion === undefined || version > facts.minVersion);
@@ -45,7 +52,7 @@ export function createPreviewDocument(uri) {
     if (!newer && processing === next) {
       // A matching idle may race a restarted request. Allow one retry,
       // without turning repeated rejections and idle events into a loop.
-      if (retry === "pending") replace("used");
+      if (next === "idle" && retry === "pending") replace("used");
       return;
     }
     if (!newer && processing === "failed" && next === "idle") return;
@@ -69,15 +76,15 @@ export function createPreviewDocument(uri) {
       closed = true;
       processing = "idle";
       expectedVersion = undefined;
-      facts = {};
+      facts = { reopening: true };
       replace();
     },
     change(version, at = performance.now()) {
       if (!Number.isSafeInteger(version) || version < 0 ||
-          (facts.minVersion !== undefined && version < facts.minVersion)) return;
+          (!facts.reopening && facts.minVersion !== undefined && version < facts.minVersion)) return;
       closed = false;
-      expectedVersion = facts.minVersion = version;
-      facts.editedAt = at;
+      expectedVersion = version;
+      facts = { minVersion: version, editedAt: at };
       processing = "busy";
       replace();
     },
@@ -106,6 +113,7 @@ export function createPreviewDocument(uri) {
     // Only the commit that displayed this page consumes the pending edit.
     commit(source, version) {
       if (!source || source !== selection || source.signal.aborted) return;
+      facts.reopening = false;
       facts.minVersion = version;
       facts.editedAt = undefined;
       retry = "none";

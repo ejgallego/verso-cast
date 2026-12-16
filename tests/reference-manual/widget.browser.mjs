@@ -90,7 +90,7 @@ export async function checkEditorOwner() {
       progress([], 17);
     });
     check(calls.length === 6 && !current(), "stale idle cannot finish a newer edit");
-    await act(() => peer.notify("restarted"));
+    await act(() => { peer.notify("stopped", undefined); peer.notify("restarted"); });
     const restarted = calls.at(-1);
     const before = selectionSignals.length;
     await act(() => restarted.resolve({ version: 17, documentJson: "stale" }));
@@ -110,12 +110,25 @@ export async function checkEditorOwner() {
     });
     check(!current() && calls.length === 8 && !document.querySelector("article"),
       "closed documents stay closed and release displayed content");
+    // A final busy/idle pair from the old worker can outlive didClose.
+    await act(() => { progress([{}], 18); progress([], 18); });
+    const closing = calls.at(-1);
     version = 1;
     // Lean starts a reopened worker with busy progress. VS Code forwards no didOpen.
-    await act(() => { progress([{}], version); progress([], version); });
+    await act(() => { progress([{}], version); progress([], 18); });
+    check(closing.signal.aborted && calls.at(-1) === closing, "late idle cannot finish the new worker");
+    await act(() => progress([], version));
+    check(closing.signal.aborted && calls.at(-1) !== closing, "v1 supersedes late v18 progress after close");
+    await act(() => closing.resolve());
+    check(!current() && !document.querySelector("article"), "the old worker cannot publish into the reopened page");
     await act(() => calls.at(-1).resolve());
     check(current() && document.querySelector("article").textContent === "page 1", "reopen resets the version floor");
     const old = calls.at(-1);
+    await act(() => {
+      progress([{}], 0);
+      peer.notify("textDocument/didChange", { textDocument: { uri, version: 0 }, contentChanges: [{}] });
+    });
+    check(current() && !old.signal.aborted, "commit restores the lower bound for progress and edits");
     await act(() => {
       peer.notify("textDocument/didClose", { textDocument: { uri } });
       progress([{}], version);
@@ -128,7 +141,8 @@ export async function checkEditorOwner() {
     check(current(), "new epoch accepts its own reply");
     await act(() => {
       peer.notify("textDocument/didClose", { textDocument: { uri } });
-      version = 0;
+      progress([{}], 18); progress([], 18);
+      version = 2;
       peer.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{}] });
     });
     check(!document.querySelector("article") && calls.length === opened,
