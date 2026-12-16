@@ -1,7 +1,6 @@
 import React from "react";
 
-// Controlled editor transport for the production native wrapper. This does not
-// emulate the VIR shell or claim an actual VS Code/LSP acceptance.
+// Controlled editor transport and keyed shell for the production native wrapper.
 const listeners = new Map();
 export const peer = {
   session: null,
@@ -28,3 +27,9 @@ function useNotification(key, callback, dependencies) {
 export const useClientNotificationEffect = useNotification;
 export const useServerNotificationEffect = useNotification;
 export const useEvent = useNotification;
+
+// The real shell keys its installed component by generation. During loading
+// or after a runtime failure the shell can render without a page host.
+export default function Shell({ pageHost, pos, generation, ...bridge }) {
+  return generation == null ? null : React.createElement(pageHost, { key: generation, uri: pos.uri, ...bridge });
+}

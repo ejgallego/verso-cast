@@ -3,6 +3,8 @@ import { createElement, useEffect, useLayoutEffect, useRef, useState } from "rea
 
 /** The host owns selection.signal: abort it before replacing a selection or
  * stopping its execution owners. Selection is immutable and cursor-independent.
+ * expectedVersion is exact when known. A host may supply a live minVersion
+ * to reject older replies across retries when the exact version is unknown.
  * This hook owns only the request; its cleanup works without a live Lean runtime.
  * decode(session, signal, reply) receives the original selection signal, not the
  * composed request signal, and returns {ok, value?, error?}; value is opaque Lean data.
@@ -28,6 +30,12 @@ function utf8Bytes(text) {
   return new Blob([text]).size;
 }
 
+function acceptsVersion(selection, version) {
+  return Number.isSafeInteger(version) && version >= 0 &&
+    (selection.expectedVersion === undefined || version === selection.expectedVersion) &&
+    (selection.minVersion === undefined || version >= selection.minVersion);
+}
+
 export function usePage(selection, decode) {
   const committed = useRef(null);
   const [state, setState] = useState({ selection: null, decode: null, lastGood: null,
@@ -43,9 +51,10 @@ export function usePage(selection, decode) {
     let live = true;
     const current = () => live && !controller.signal.aborted &&
       !selection.signal.aborted && committed.current?.selection === selection && committed.current.decode === decode;
-    const publish = update => {
-      if (!current()) return;
-      setState(previous => current() ? { ...update(previous), selection, decode } : previous);
+    const publish = (update, version) => {
+      const valid = () => current() && (version === undefined || acceptsVersion(selection, version));
+      if (!valid()) return;
+      setState(previous => valid() ? { ...update(previous), selection, decode } : previous);
     };
     const failed = (message, kind = "failed") => publish(previous => ({ ...previous,
       lastUpdate: { id: ++nextUpdateId, ok: false, kind, phases: [] },
@@ -63,11 +72,10 @@ export function usePage(selection, decode) {
       Promise.resolve(request).then(reply => {
         if (!current()) return;
         const received = performance.now();
-        if (reply?.uri !== selection.uri || !Number.isSafeInteger(reply.version) || reply.version < 0 ||
+        if (reply?.uri !== selection.uri || !acceptsVersion(selection, reply.version) ||
             typeof reply.documentJson !== "string" || typeof reply.sourceMapJson !== "string" ||
             typeof reply.hasErrors !== "boolean" ||
-            !reply.snapshotRef || typeof reply.snapshotRef !== "object" ||
-            (selection.expectedVersion !== undefined && reply.version !== selection.expectedVersion)) {
+            !reply.snapshotRef || typeof reply.snapshotRef !== "object") {
           failed("Preview reply does not match the requested page/version", "invalid");
           return;
         }
@@ -75,7 +83,7 @@ export function usePage(selection, decode) {
         const decoded = performance.now();
         const decodeMs = Math.max(0, decoded - received);
         // Decoding may call foreign code; invalidation/reentry must still win.
-        if (!current()) return;
+        if (!current() || !acceptsVersion(selection, reply.version)) return;
         if (!result.ok) { failed(`Invalid manual preview: ${result.error}`, "invalid"); return; }
         const phases = [...serverTiming(reply),
           { key: "decode", label: "Decode", nanos: Math.round(decodeMs * 1e6) }];
@@ -89,8 +97,9 @@ export function usePage(selection, decode) {
           const previousGood = !prior ? null : prior.version !== reply.version ? prior :
             previous.previousGood;
           return { lastGood, previousGood, lastUpdate, status: { kind: "ready" } };
-        });
+        }, reply.version);
       }, error => {
+        if (!current()) return;
         const message = error?.code === -32602 && typeof error.message === "string" ? error.message.trim() : "";
         failed(message || "Could not load this page. Showing the last successful preview, if any.");
       })
@@ -110,7 +119,8 @@ export function usePage(selection, decode) {
   const matchesRequest = state.selection === selection && state.decode === decode;
   if (matchesRequest && state.status.kind === "fatal") throw state.status.error;
   const matchesSelection = !!selection && !selection.signal.aborted && matchesRequest &&
-    state.lastGood?.selection === selection && state.status.kind === "ready";
+    state.lastGood?.selection === selection && state.status.kind === "ready" &&
+    acceptsVersion(selection, state.lastGood.version);
   const status = !selection ? { kind: "idle" } : !matchesRequest ? { kind: "loading" } : state.status;
   // Another runtime's page must never reach this decoder's view.
   const own = page => page?.decode === decode ? page : null;

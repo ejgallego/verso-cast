@@ -106,7 +106,7 @@ function revealOnDoubleClick(bridge, state, reveal) {
   };
 }
 
-export function PanelView({ bridge, state, position, reveal }) {
+export function PanelView({ bridge, state, position, reveal, retry }) {
   const [debug, setDebug] = React.useState(false);
   const [followCursor, setFollowCursor] = React.useState(true);
   const [highlightChanges, setHighlightChanges] = React.useState(false);
@@ -139,7 +139,8 @@ export function PanelView({ bridge, state, position, reveal }) {
     store.set({ measurement, details: [["payload", kilobytes(update.bytes)]], notes: warning ? [warning] : [],
       history: [...previous.history, { label: measurement.label, total }].slice(-trendLength) });
   }, [state.lastUpdate, store]);
-  const message = state.status.kind === "loading" ? "Loading page…" :
+  const message = retry ? "Lean could not finish checking this file." :
+    state.status.kind === "loading" ? "Loading page…" :
     state.status.kind === "error" ? state.status.message :
     state.status.kind === "idle" ? "Waiting for a page…" : "";
   return React.createElement("section", { ref: section, "data-cast-preview": true,
@@ -148,6 +149,7 @@ export function PanelView({ bridge, state, position, reveal }) {
     // Debug stays pinned with the controls, so the document scrolls beneath it.
     React.createElement("header", { ref: header, "data-cast-preview-shell": true, style: headerStyle },
       React.createElement("div", { style: controlsStyle },
+        retry && React.createElement("button", { type: "button", onClick: retry }, "Retry"),
         toggle("Debug", debug, setDebug, "Timing of the whole checked page, decoded from the raw document without website traversal"),
         toggle("Follow cursor", followCursor, setFollowCursor),
         debug && toggle("Highlight changes", highlightChanges, setHighlightChanges)),
@@ -158,7 +160,12 @@ export function PanelView({ bridge, state, position, reveal }) {
       highlightChanges: debug && highlightChanges }));
 }
 
-export function PreviewPanel({ selection, position, decode, view, locate, debugPanel, reveal }) {
+export function PreviewPanel({ owner, processing, selection, position, decode, view, locate, debugPanel, reveal }) {
   const state = usePage(selection, decode);
-  return React.createElement(PanelView, { bridge: { view, locate, debugPanel }, state, position, reveal });
+  React.useLayoutEffect(() => {
+    if (state.matchesSelection) owner.commit(selection, state.lastGood.version);
+    else if (state.status.kind === "error") owner.reject(selection);
+  }, [owner, selection, state.matchesSelection, state.lastGood, state.status.kind]);
+  return React.createElement(PanelView, { retry: processing === "failed" ? owner.refresh : undefined,
+    bridge: { view, locate, debugPanel }, state, position, reveal });
 }
