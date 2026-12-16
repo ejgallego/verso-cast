@@ -8,11 +8,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const lock = JSON.parse(await readFile(resolve(root, "lake-manifest.json"), "utf8"));
 const virCommit = lock.packages.find(pkg => pkg.name === "lean_vir").rev;
-// The RC2 release SDK predates this pin. Explicit archive, URL and tag
-// overrides still take precedence in VIR's SDK fetcher.
 const lake = args => execFileSync("lake", args, {
   cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"],
-  env: { VIR_SDK_COMMIT: virCommit, ...process.env },
 });
 const query = target => resolve(root, JSON.parse(lake(["--json", "query", target])));
 lake(["build", "cast-codec-input", "+VersoCastTests.JsonSafe:vir"]);
@@ -20,9 +17,9 @@ const sdkManifest = query("@lean_vir:virSdk");
 const sdk = dirname(sdkManifest);
 const identity = JSON.parse(await readFile(sdkManifest, "utf8"));
 assert.equal(identity.leanToolchain, (await readFile(resolve(root, "lean-toolchain"), "utf8")).trim());
-assert.equal(identity.packageFormatVersion, 13);
+assert.equal(identity.packageFormatVersion, 14);
 assert.equal(identity.manifestVersion, 17);
-assert.equal(identity.runtimeAbiVersion, 4);
+assert.equal(identity.runtimeAbiVersion, 5);
 assert.equal(identity.gitCommit, virCommit,
   "the SDK must match the locked VIR source");
 for (const file of identity.files) {

@@ -173,10 +173,9 @@ it. Restart the Lean server or reopen the file after refreshing runtime assets.
 
 ## Generated document codec acceptance
 
-The generated codec test uses the SDK for the exact VIR pin through `@lean_vir:virSdk`.
-The RC2 release SDK predates the current pin. The test selects the matching
-VIR CI artifact using the lockfile. Run it with an authenticated `gh` session
-or provide the matching archive via `VIR_SDK_ARCHIVE` as described above.
+The generated codec test fetches the published VIR SDK through `@lean_vir:virSdk`
+and checks its Git revision against `lake-manifest.json`. For an unreleased
+pin, use the [SDK overrides](#testing-an-unreleased-vir-revision).
 
 ```sh
 npm run test:json-safe
