@@ -56,8 +56,6 @@ jobs:
           npm run test:preview-server
           npm run test:preview-client
       - name: Check generated codec against the pinned VIR SDK
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: npm run test:json-safe
       - name: Check optional Slides package and public consumer
         run: |
