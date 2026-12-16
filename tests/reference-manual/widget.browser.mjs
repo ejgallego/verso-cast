@@ -1,6 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { ReferencePage } from "./widget.mjs";
+import Widget from "./widget.mjs";
 import { peer } from "./infoview-peer.mjs";
 
 export async function checkEditorOwner() {
@@ -14,10 +14,11 @@ export async function checkEditorOwner() {
     let resolve;
     const promise = new Promise(accept => { resolve = accept; });
     const reply = { uri, version, snapshotRef: {}, hasErrors: false, documentJson: `page ${version}`, sourceMapJson: "{}" };
-    calls.push({ signal: options.abortSignal, resolve: () => resolve(reply) });
+    calls.push({ signal: options.abortSignal, expected: params.expectedVersion,
+      resolve: (overrides = {}) => resolve({ ...reply, ...overrides }) });
     return promise;
   } };
-  const decode = (_session, signal, reply) => {
+  let decode = (_session, signal, reply) => {
     check(signal instanceof AbortSignal && signal !== calls.at(-1).signal,
       "widget gives the decoder a selection signal distinct from the composed RPC signal");
     selectionSignals.push(signal);
@@ -25,9 +26,11 @@ export async function checkEditorOwner() {
   };
   const view = ({ data }) => React.createElement("article", null, data);
   const root = createRoot(document.getElementById("app"));
+  let generation = 1;
   const render = () => root.render(React.createElement(React.StrictMode, null,
-    React.createElement(ReferencePage, { uri, decode, view })));
-  const progress = processing => peer.notify("$/lean/fileProgress", { textDocument: { uri }, processing });
+    React.createElement(Widget, { pos: { uri }, generation, decode, view })));
+  const progress = (processing, version) =>
+    peer.notify("$/lean/fileProgress", { textDocument: { uri, version }, processing });
   const current = () => document.querySelector("section").dataset.castPreviewCurrent === "true";
   try {
     await act(render);
@@ -74,12 +77,164 @@ export async function checkEditorOwner() {
     check(current(), "that edit is accepted");
     await act(() => peer.notify("stopped", { message: "Lean server has stopped.", reason: "test" }));
     check(calls.at(-1).signal.aborted && !current(), "server stop aborts immediately");
-    await act(() => peer.notify("restarted"));
-    check(calls.length === 6, "server restart creates a fresh selection");
+    // Restart File only clears the worker stop reason. There is no serverRestarted.
+    await act(() => { peer.notify("stopped", undefined); peer.notify("stopped", undefined); });
+    check(calls.length === 6 && calls.at(-1).expected === version, "worker recovery refreshes once");
     await act(() => calls.at(-1).resolve());
     check(current(), "restarted page accepted");
+    const prior = selectionSignals.at(-1);
+    version = 18;
+    await act(() => {
+      peer.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{ text: "v18" }] });
+      check(prior.aborted, "host execution owners abort before React cleanup");
+      progress([], 17);
+    });
+    check(calls.length === 6 && !current(), "stale idle cannot finish a newer edit");
+    await act(() => { peer.notify("stopped", undefined); peer.notify("restarted"); });
+    const restarted = calls.at(-1);
+    const before = selectionSignals.length;
+    await act(() => restarted.resolve({ version: 17, documentJson: "stale" }));
+    check(!current() && selectionSignals.length === before && restarted.expected === 18,
+      "restart retains the edit version and rejects v17 before decode");
+    await act(() => { progress([{}], 17); progress([], 17); });
+    check(calls.at(-1) === restarted && !restarted.signal.aborted, "stale progress after restart is inert");
+    await act(() => { progress([], 18); progress([], 18); });
+    check(calls.length === 8 && calls.at(-1).expected === 18, "matching progress replaces the stale attempt");
+    await act(() => calls.at(-1).resolve());
+    check(current() && selectionSignals.length === before + 1, "v18 recovers");
+    await act(() => {
+      peer.notify("textDocument/didClose", { textDocument: { uri } });
+      peer.notify("stopped", undefined);
+      peer.notify("restarted");
+      progress([], 18);
+    });
+    check(!current() && calls.length === 8 && !document.querySelector("article"),
+      "closed documents stay closed and release displayed content");
+    // A final busy/idle pair from the old worker can outlive didClose.
+    await act(() => { progress([{}], 18); progress([], 18); });
+    const closing = calls.at(-1);
+    version = 1;
+    // Lean starts a reopened worker with busy progress. VS Code forwards no didOpen.
+    await act(() => { progress([{}], version); progress([], 18); });
+    check(closing.signal.aborted && calls.at(-1) === closing, "late idle cannot finish the new worker");
+    await act(() => progress([], version));
+    check(closing.signal.aborted && calls.at(-1) !== closing, "v1 supersedes late v18 progress after close");
+    await act(() => closing.resolve());
+    check(!current() && !document.querySelector("article"), "the old worker cannot publish into the reopened page");
+    await act(() => calls.at(-1).resolve());
+    check(current() && document.querySelector("article").textContent === "page 1", "reopen resets the version floor");
+    const old = calls.at(-1);
+    await act(() => {
+      progress([{}], 0);
+      peer.notify("textDocument/didChange", { textDocument: { uri, version: 0 }, contentChanges: [{}] });
+    });
+    check(current() && !old.signal.aborted, "commit restores the lower bound for progress and edits");
+    await act(() => {
+      peer.notify("textDocument/didClose", { textDocument: { uri } });
+      progress([{}], version);
+      progress([], version);
+    });
+    const opened = calls.length;
+    check(old.signal.aborted && !current() && calls.at(-1) !== old &&
+      calls.filter(call => !call.signal.aborted).length === 1, "same-version open starts a new epoch");
+    await act(() => calls.at(-1).resolve());
+    check(current(), "new epoch accepts its own reply");
+    await act(() => {
+      peer.notify("textDocument/didClose", { textDocument: { uri } });
+      progress([{}], 18); progress([], 18);
+      version = 2;
+      peer.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{}] });
+    });
+    check(!document.querySelector("article") && calls.length === opened,
+      "a busy new epoch cannot resurrect the previous page");
+    await act(() => progress([], version));
+    await act(() => calls.at(-1).resolve());
+    check(current() && calls.at(-1).expected === version, "an edit alone reopens at a lower version");
+    // A selected RPC session with no editor version learns its floor only on
+    // the first successful commit. Swapping the decoder keeps this selection.
+    version = 18;
+    await act(() => {
+      peer.notify("textDocument/didClose", { textDocument: { uri } });
+      progress([{}]); progress([]);
+    });
+    await act(() => calls.at(-1).resolve());
+    const active = selectionSignals.at(-1);
+    const seen = selectionSignals.length;
+    const original = decode;
+    decode = (...args) => original(...args);
+    await act(render);
+    await act(() => calls.at(-1).resolve({ version: 17, documentJson: "stale" }));
+    check(!active.aborted && !current() && selectionSignals.length === seen,
+      "decoder-only retry must check the committed floor before decoding v17");
+    decode = (...args) => original(...args);
+    await act(render);
+    await act(() => calls.at(-1).resolve());
+    check(current() && selectionSignals.at(-1) === active && selectionSignals.length === seen + 1,
+      "v18 can recover with the original live selection");
+    const count = calls.length;
+    await act(() => progress([{ kind: 2 }], 17));
+    check(current() && !active.aborted, "fatal progress from an older version is ignored");
+    await act(() => {
+      version++;
+      peer.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{}] });
+      progress([{ kind: 1 }, { kind: 2 }], version);
+    });
+    const retry = document.querySelector("header button");
+    check(!current() && calls.length === count && retry?.textContent === "Retry" &&
+      document.querySelector("article").textContent === "page 18",
+      "fatal progress offers retry without waiting for idle or discarding last-good content");
+    await act(() => retry.click());
+    check(calls.length === count + 1 && calls.at(-1).expected === 19, "retry requests the current edit");
+    await act(() => calls.at(-1).resolve());
+    check(current() && !document.querySelector("header button"), "successful retry clears terminal status");
+
+    await act(() => { progress([{ kind: 2 }], version); progress([], version); });
+    check(document.querySelector("header button") && calls.length === count + 1,
+      "a trailing idle alone cannot clear fatal progress");
+    await act(() => {
+      peer.notify("stopped", undefined);
+      progress([{}], version);
+      progress([], version);
+    });
+    check(calls.length === count + 2 && calls.at(-1).expected === version, "Restart File retries the same version");
+    await act(() => calls.at(-1).resolve());
+    check(current() && !document.querySelector("header button"), "worker progress clears fatal status");
+
+    const previous = selectionSignals.at(-1);
+    const decoded = selectionSignals.length;
+    generation++;
+    await act(render);
+    check(previous.aborted && !document.querySelector("article") && calls.at(-1).expected === 19,
+      "replacement discards runtime data and keeps the open document version");
+    await act(() => calls.at(-1).resolve({ version: 18 }));
+    check(!current() && selectionSignals.length === decoded, "replacement rejects a stale reply before decode");
+    await act(() => progress([], 19));
+    await act(() => calls.at(-1).resolve());
+    check(current(), "replacement recovers on matching progress");
+
+    await act(() => { progress([{}], 19); progress([], 19); });
+    const inFlight = calls.at(-1);
+    const beforeGap = selectionSignals.length;
+    generation = null;
+    await act(render);
+    const detached = calls.length;
+    check(inFlight.signal.aborted && !document.querySelector("section"), "loading detaches the old runtime");
+    await act(() => {
+      version++;
+      peer.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{}] });
+      progress([], version);
+    });
+    check(calls.length === detached, "no requests without a runtime");
+    generation = 3;
+    await act(render);
+    check(calls.length > detached && calls.slice(detached).every(call => call.expected === 20) &&
+      calls.filter(call => !call.signal.aborted).length === 1, "edit during loading survives");
+    await act(() => inFlight.resolve());
+    check(!current() && selectionSignals.length === beforeGap, "a late reply cannot enter the detached runtime");
+    await act(() => calls.at(-1).resolve());
+    check(current(), "new runtime accepts the edit");
   } finally { await act(() => root.unmount()); }
   check(peer.subscriptions === 0 && calls.at(-1).signal.aborted, "native owner unsubscribes and aborts on unmount");
   check(selectionSignals.at(-1).aborted, "unmount also aborts the selection observed by the decoder");
-  return "Editor owner: batched/duplicate progress, edits, late replies and restart/unmount PASS";
+  return "Editor owner: batched progress, stale restart replies, recovery, reopen, widget replacement and unmount PASS";
 }

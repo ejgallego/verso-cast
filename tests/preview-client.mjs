@@ -4,17 +4,52 @@ import { resolve } from "node:path";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 import { serveDemo } from "../tools/demo.mjs";
+import { createPreviewDocument } from "./reference-manual/document.mjs";
+
+// A failed or detached request must leave the edit available for the next
+// generation. A successful commit attributes it once, even on a decoder retry.
+{
+  const owner = createPreviewDocument("file:///Page.lean");
+  let current, publications = 0;
+  const connect = () => owner.connect({}, ({ selection }) => { current = selection; publications++; });
+  const detach = connect();
+  owner.change(18, 5);
+  owner.restart();
+  const first = current;
+  owner.reject(first);
+  owner.progress(18, false);
+  assert.notEqual(current, first);
+  const retry = current;
+  owner.reject(retry);
+  owner.progress(18, false);
+  assert.equal(current, retry, "duplicate idle cannot retry a second rejection");
+  detach();
+  const disconnect = connect();
+  owner.commit(first, 18);
+  assert.ok(first.signal.aborted);
+  assert.equal(current.notifiedAt, 5);
+  owner.commit(current, 18);
+  assert.equal(current.notifiedAt, undefined);
+  owner.change(19, 10);
+  owner.stop({ reason: "shutdown" });
+  owner.restart();
+  assert.equal(current.expectedVersion, 19);
+  assert.equal(current.notifiedAt, undefined);
+  const before = publications;
+  current.signal.addEventListener("abort", () => owner.close());
+  owner.restart();
+  assert.equal(current, null, "a synchronous close from an abort listener wins over restart");
+  assert.equal(publications, before + 1);
+  disconnect();
+}
 
 const output = resolve("_out/preview-client");
 await mkdir(output, { recursive: true });
 await writeFile(resolve(output, "index.html"), '<div id="app"></div><script type="module" src="app.js"></script>');
 await build({ entryPoints: ["tests/preview-client.browser.mjs"], outfile: resolve(output, "app.js"),
   bundle: true, format: "esm", plugins: [{ name: "editor-peer", setup(builder) {
-    builder.onResolve({ filter: /^@leanprover\/infoview$/ }, () =>
+    builder.onResolve({ filter: /^(@leanprover\/infoview|__VIR_SHELL__)$/ }, () =>
       ({ path: resolve("tests/reference-manual/infoview-peer.mjs") }));
-    builder.onResolve({ filter: /^__VIR_SHELL__$/ }, () => ({ path: "shell", namespace: "fixture" }));
-    builder.onLoad({ filter: /.*/, namespace: "fixture" }, () =>
-      ({ contents: "export default function Shell() {}" }));
   } }] });
 const { server, url } = await serveDemo(output);
 let browser;
