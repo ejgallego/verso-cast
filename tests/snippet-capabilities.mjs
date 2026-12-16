@@ -53,8 +53,14 @@ try {
   assert.doesNotMatch(actions, /data-verso-token-index[^>]*(?:tabindex|role="button")/i);
   assert.doesNotMatch(docHtml, /data-verso-hover=/, "Verso's own hover attribute keeps its meaning");
   const never = () => { throw Error("hover mounted on the server"); };
-  const protectedHtml = renderToStaticMarkup(runtime.call(
-    "VersoCastTests.SnippetCapabilities.protectedCode", never, never));
+  const protectedTree = runtime.call("VersoCastTests.SnippetCapabilities.protectedCode", never, never);
+  const fragment = protectedTree.props.children;
+  assert.equal(fragment.key, "root");
+  assert.deepEqual(fragment.props.children.filter(child => typeof child !== "string")
+    .map(child => [child.key, child.props["data-verso-token-index"]]),
+    [["0", 0], ["2", 1], ["4", 2], ["6", 3]],
+    "React keys count spaces while numeric occurrence indices count tokens only");
+  const protectedHtml = renderToStaticMarkup(protectedTree);
   assert.match(protectedHtml, /Nat\.add/);
   assert.doesNotMatch(protectedHtml, /data-verso-hover-popover/);
   const staticHtml = renderToStaticMarkup(runtime.call("VersoCastTests.SnippetCapabilities.renderStatic"));
@@ -78,6 +84,16 @@ try {
     `<code class="hl lean"><span class="keyword token" data-verso-token="true">theorem</span> ${constant} ${constant}</code>`);
   assert.equal(exported("cycle"), "<span>none</span>", "a cyclic table is rejected, not recursed forever");
   assert.equal(exported("missing"), "<span>none</span>", "a missing key is rejected");
+  const nested = runtime.call("VersoCastTests.SnippetCapabilities.nestedStrings");
+  const groups = nested.props.children.props.children;
+  assert.deepEqual(groups.map(group => group.key), ["0", "1"]);
+  for (const [i, group] of groups.entries()) {
+    assert.deepEqual(group.props.children.map(child =>
+      [child.key, child.props["data-verso-token-index"], child.props.className]), [
+      ["0", i * 2, "literal string token"],
+      ["1", i * 2 + 1, "literal string interpolation token"],
+    ]);
+  }
 } finally {
   runtime.dispose();
 }
@@ -278,9 +294,21 @@ async function checkKeyboard(name) {
   await popup.filter({ hasText: "Addition, revised." }).waitFor();
   await press("Shift+ArrowLeft");
   assert.equal(await focused.textContent(), "Nat.add", "modified arrows remain native");
-  await focused.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  const claimed = await focused.evaluate(token => {
+    const send = (options, prevented = false) => {
+      const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...options });
+      if (prevented) event.preventDefault();
+      return !token.dispatchEvent(event);
+    };
+    const modified = ["isComposing", "altKey", "ctrlKey", "metaKey", "shiftKey"]
+      .map(flag => send({ [flag]: true }));
+    send({}, true);
+    return { modified, repeat: send({ key: " ", repeat: true }) };
+  });
+  assert.deepEqual(claimed, { modified: [false, false, false, false, false], repeat: true },
+    "leave composition and shortcuts alone, claim repeated Space to prevent scrolling");
   assert.equal(await page.locator("body").getAttribute("data-actions"), null,
-    "confirming composition does not activate a token");
+    "composition, shortcuts, prevented and repeated events do not activate a token");
   await page.keyboard.down("Enter");
   await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
