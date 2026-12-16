@@ -33,9 +33,6 @@ function OpenDocument({ uri, children }) {
     if (event.textDocument.uri === uri && event.contentChanges.length)
       owner.change(event.textDocument.version);
   }, [uri, owner]);
-  useClientNotificationEffect("textDocument/didOpen", event => {
-    if (event.textDocument.uri === uri) owner.open(event.textDocument.version);
-  }, [uri, owner]);
   useClientNotificationEffect("textDocument/didClose", event => {
     if (event.textDocument.uri === uri) owner.close();
   }, [uri, owner]);

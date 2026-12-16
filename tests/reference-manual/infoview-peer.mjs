@@ -24,7 +24,12 @@ function useNotification(key, callback, dependencies) {
     return () => callbacks.delete(callback);
   }, dependencies);
 }
-export const useClientNotificationEffect = useNotification;
+// Match vscode-lean4's subscription API. In particular it cannot forward didOpen.
+export function useClientNotificationEffect(key, callback, dependencies) {
+  if (key !== "textDocument/didChange" && key !== "textDocument/didClose")
+    throw Error("Unsupported client notification: " + key);
+  useNotification(key, callback, dependencies);
+}
 export const useServerNotificationEffect = useNotification;
 export const useEvent = useNotification;
 

@@ -77,8 +77,9 @@ export async function checkEditorOwner() {
     check(current(), "that edit is accepted");
     await act(() => peer.notify("stopped", { message: "Lean server has stopped.", reason: "test" }));
     check(calls.at(-1).signal.aborted && !current(), "server stop aborts immediately");
-    await act(() => peer.notify("restarted"));
-    check(calls.length === 6, "server restart creates a fresh selection");
+    // Restart File only clears the worker stop reason. There is no serverRestarted.
+    await act(() => { peer.notify("stopped", undefined); peer.notify("stopped", undefined); });
+    check(calls.length === 6 && calls.at(-1).expected === version, "worker recovery refreshes once");
     await act(() => calls.at(-1).resolve());
     check(current(), "restarted page accepted");
     const prior = selectionSignals.at(-1);
@@ -110,30 +111,38 @@ export async function checkEditorOwner() {
     check(!current() && calls.length === 8 && !document.querySelector("article"),
       "closed documents stay closed and release displayed content");
     version = 1;
-    await act(() => peer.notify("textDocument/didOpen", { textDocument: { uri, version } }));
+    // Lean starts a reopened worker with busy progress. VS Code forwards no didOpen.
+    await act(() => { progress([{}], version); progress([], version); });
     await act(() => calls.at(-1).resolve());
-    check(current() && calls.at(-1).expected === 1, "reopen resets the version floor");
+    check(current() && document.querySelector("article").textContent === "page 1", "reopen resets the version floor");
     const old = calls.at(-1);
-    await act(() => peer.notify("textDocument/didOpen", { textDocument: { uri, version } }));
+    await act(() => {
+      peer.notify("textDocument/didClose", { textDocument: { uri } });
+      progress([{}], version);
+      progress([], version);
+    });
     const opened = calls.length;
     check(old.signal.aborted && !current() && calls.at(-1) !== old &&
       calls.filter(call => !call.signal.aborted).length === 1, "same-version open starts a new epoch");
     await act(() => calls.at(-1).resolve());
     check(current(), "new epoch accepts its own reply");
     await act(() => {
-      peer.notify("textDocument/didOpen", { textDocument: { uri, version } });
-      version++;
+      peer.notify("textDocument/didClose", { textDocument: { uri } });
+      version = 0;
       peer.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{}] });
     });
     check(!document.querySelector("article") && calls.length === opened,
       "a busy new epoch cannot resurrect the previous page");
     await act(() => progress([], version));
     await act(() => calls.at(-1).resolve());
-    check(current(), "busy reopen recovers");
+    check(current() && calls.at(-1).expected === version, "an edit alone reopens at a lower version");
     // A selected RPC session with no editor version learns its floor only on
     // the first successful commit. Swapping the decoder keeps this selection.
     version = 18;
-    await act(() => peer.notify("textDocument/didOpen", { textDocument: { uri } }));
+    await act(() => {
+      peer.notify("textDocument/didClose", { textDocument: { uri } });
+      progress([{}]); progress([]);
+    });
     await act(() => calls.at(-1).resolve());
     const active = selectionSignals.at(-1);
     const seen = selectionSignals.length;
@@ -164,6 +173,18 @@ export async function checkEditorOwner() {
     check(calls.length === count + 1 && calls.at(-1).expected === 19, "retry requests the current edit");
     await act(() => calls.at(-1).resolve());
     check(current() && !document.querySelector("header button"), "successful retry clears terminal status");
+
+    await act(() => { progress([{ kind: 2 }], version); progress([], version); });
+    check(document.querySelector("header button") && calls.length === count + 1,
+      "a trailing idle alone cannot clear fatal progress");
+    await act(() => {
+      peer.notify("stopped", undefined);
+      progress([{}], version);
+      progress([], version);
+    });
+    check(calls.length === count + 2 && calls.at(-1).expected === version, "Restart File retries the same version");
+    await act(() => calls.at(-1).resolve());
+    check(current() && !document.querySelector("header button"), "worker progress clears fatal status");
 
     const previous = selectionSignals.at(-1);
     const decoded = selectionSignals.length;

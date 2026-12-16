@@ -2,16 +2,16 @@
 
 /** One open document in one host. The host forwards events for this URI and
  * supplies a stable session in a layout effect. An RPC session can restart
- * without starting a new document epoch. A real open always starts one.
+ * without starting a new document epoch. Closing ends the current epoch.
  * Only a connected generation holds an RPC session and a React setter. */
 export function createPreviewDocument(uri) {
   let connection, controller, selection = null;
-  let closed = false, stopped = false, processing = "idle", retry = false;
+  let closed = false, stopped = false, processing = "idle", retry = "none";
   let generation = 0;
   let epoch = 0, expectedVersion;
   let facts = {};
 
-  function replace(retryOnIdle = false) {
+  function replace(retryOnIdle = "none") {
     const turn = ++generation;
     const old = controller;
     controller = undefined;
@@ -33,12 +33,22 @@ export function createPreviewDocument(uri) {
   }
 
   function progress(version, next) {
-    if (closed || stopped) return;
+    // vscode-lean4 has no didOpen subscription. Lean announces a new worker
+    // with busy progress. A late idle alone must not reopen a closed page.
+    if (closed && next !== "busy") return;
+    closed = false;
     if (version != null && facts.minVersion !== undefined && version < facts.minVersion) return;
     const newer = expectedVersion === undefined && Number.isSafeInteger(version) &&
       version >= 0 && (facts.minVersion === undefined || version > facts.minVersion);
     if (newer) facts.minVersion = version;
-    if (!newer && !retry && (processing === next || processing === "failed")) return;
+    if (stopped) return;
+    if (!newer && processing === next) {
+      // A matching idle may race a restarted request. Allow one retry,
+      // without turning repeated rejections and idle events into a loop.
+      if (retry === "pending") replace("used");
+      return;
+    }
+    if (!newer && processing === "failed" && next === "idle") return;
     processing = next;
     replace();
   }
@@ -47,20 +57,12 @@ export function createPreviewDocument(uri) {
     connect(session, publish) {
       const token = { session, publish };
       connection = token;
-      replace(facts.editedAt !== undefined && processing === "idle");
+      replace(facts.editedAt !== undefined && processing === "idle" ? "pending" : "none");
       return () => {
         if (connection !== token) return;
         connection = undefined;
         replace();
       };
-    },
-    open(version) {
-      epoch++;
-      closed = false;
-      processing = "idle";
-      expectedVersion = Number.isSafeInteger(version) && version >= 0 ? version : undefined;
-      facts = { minVersion: expectedVersion };
-      replace();
     },
     close() {
       epoch++;
@@ -71,8 +73,9 @@ export function createPreviewDocument(uri) {
       replace();
     },
     change(version, at = performance.now()) {
-      if (closed || !Number.isSafeInteger(version) || version < 0 ||
+      if (!Number.isSafeInteger(version) || version < 0 ||
           (facts.minVersion !== undefined && version < facts.minVersion)) return;
+      closed = false;
       expectedVersion = facts.minVersion = version;
       facts.editedAt = at;
       processing = "busy";
@@ -81,17 +84,18 @@ export function createPreviewDocument(uri) {
     progress(version, busy) { progress(version, busy ? "busy" : "idle"); },
     fail(version) { progress(version, "failed"); },
     stop(reason) {
-      if (!reason) return;
-      stopped = true;
+      // Restart File clears a worker stop without restarting the server.
+      // Repeated "running" events also accompany ordinary cursor movement.
+      if (!reason && !stopped) return;
+      stopped = !!reason;
       processing = "idle";
-      facts.editedAt = undefined;
+      if (stopped) facts.editedAt = undefined;
       replace();
     },
     restart() {
       stopped = false;
       processing = "idle";
-      // Matching idle can race the first reply from a restarted RPC server.
-      replace(facts.editedAt !== undefined);
+      replace(facts.editedAt !== undefined ? "pending" : "none");
     },
     refresh() {
       if (processing !== "failed") return;
@@ -104,10 +108,10 @@ export function createPreviewDocument(uri) {
       if (!source || source !== selection || source.signal.aborted) return;
       facts.minVersion = version;
       facts.editedAt = undefined;
-      retry = false;
+      retry = "none";
     },
     reject(source) {
-      if (source && source === selection) retry = true;
+      if (source && source === selection && retry !== "used") retry = "pending";
     },
   };
 }
