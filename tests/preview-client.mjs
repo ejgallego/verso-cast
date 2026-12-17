@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 import { serveDemo } from "../tools/demo.mjs";
-import { createPreviewDocument } from "./reference-manual/document.mjs";
+import { createPreviewDocument } from "verso-cast/preview";
 
 // A failed or detached request must leave the edit available for the next
 // generation. A successful commit attributes it once, even on a decoder retry.
@@ -28,6 +28,9 @@ import { createPreviewDocument } from "./reference-manual/document.mjs";
   owner.commit(first, 18);
   assert.ok(first.signal.aborted);
   assert.equal(current.notifiedAt, 5);
+  owner.commit(current, 17);
+  owner.commit(current, 19);
+  assert.equal(current.notifiedAt, 5, "a mismatched version cannot consume an edit");
   owner.commit(current, 18);
   assert.equal(current.notifiedAt, undefined);
   owner.change(19, 10);

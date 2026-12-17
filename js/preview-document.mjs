@@ -1,7 +1,13 @@
 // Copyright (c) 2026 Lean FRO LLC. Released under Apache-2.0.
 
+export function acceptsVersion(selection, version) {
+  return Number.isSafeInteger(version) && version >= 0 &&
+    (selection.expectedVersion === undefined || version === selection.expectedVersion) &&
+    (selection.minVersion === undefined || version >= selection.minVersion);
+}
+
 /** One open document in one host. The host forwards events for this URI and
- * supplies a stable session in a layout effect. An RPC session can restart
+ * connects a stable session for the lifetime of each generation. An RPC session can restart
  * without starting a new document epoch. Closing ends the current epoch.
  * Only a connected generation holds an RPC session and a React setter. */
 export function createPreviewDocument(uri) {
@@ -112,7 +118,8 @@ export function createPreviewDocument(uri) {
 
     // Only the commit that displayed this page consumes the pending edit.
     commit(source, version) {
-      if (!source || source !== selection || source.signal.aborted) return;
+      if (!source || source !== selection || source.signal.aborted ||
+          !acceptsVersion(source, version)) return;
       facts.reopening = false;
       facts.minVersion = version;
       facts.editedAt = undefined;

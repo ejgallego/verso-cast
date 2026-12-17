@@ -1,5 +1,38 @@
 // Copyright (c) 2026 Lean FRO LLC. Released under Apache-2.0.
-import { createElement, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { acceptsVersion } from "./preview-document.mjs";
+export { createPreviewDocument } from "./preview-document.mjs";
+
+let nextUpdateId = 0;
+
+function serverTiming(reply) {
+  if (!Array.isArray(reply?.timing)) return [];
+  return reply.timing.filter(phase => phase && typeof phase.key === "string" &&
+    typeof phase.label === "string" && Number.isFinite(phase.nanos) && phase.nanos >= 0)
+    .map(phase => ({ key: phase.key, label: phase.label, nanos: Math.round(phase.nanos) }));
+}
+
+function utf8Bytes(text) {
+  return new Blob([text]).size;
+}
+
+// Hosts without a VIR bridge can use the same hook and a native decoder.
+function nativeRequest(session, signal, { params, resolve, reject }) {
+  return () => {
+    const controller = new AbortController();
+    try {
+      const abortSignal = AbortSignal.any([signal, controller.signal]);
+      const pending = session.call("VersoCast.Manual.Preview.Server.document", params, { abortSignal });
+      Promise.resolve(pending).then(
+        reply => { if (!abortSignal.aborted) resolve(reply); },
+        error => { if (!abortSignal.aborted) reject(error); });
+    } catch (error) {
+      controller.abort();
+      throw error;
+    }
+    return () => controller.abort();
+  };
+}
 
 /** The host owns selection.signal: abort it before replacing a selection or
  * stopping its execution owners. Selection is immutable and cursor-independent.
@@ -17,106 +50,90 @@ import { createElement, useEffect, useLayoutEffect, useRef, useState } from "rea
  * the current decode are returned: after a decoder (bridge) replacement, lastGood
  * and previousGood are null until the new decoder accepts a page.
  */
-let nextUpdateId = 0;
-
-function serverTiming(reply) {
-  if (!Array.isArray(reply?.timing)) return [];
-  return reply.timing.filter(phase => phase && typeof phase.key === "string" &&
-    typeof phase.label === "string" && Number.isFinite(phase.nanos) && phase.nanos >= 0)
-    .map(phase => ({ key: phase.key, label: phase.label, nanos: Math.round(phase.nanos) }));
-}
-
-function utf8Bytes(text) {
-  return new Blob([text]).size;
-}
-
-function acceptsVersion(selection, version) {
-  return Number.isSafeInteger(version) && version >= 0 &&
-    (selection.expectedVersion === undefined || version === selection.expectedVersion) &&
-    (selection.minVersion === undefined || version >= selection.minVersion);
-}
-
-export function usePage(selection, decode) {
+export function usePage(selection, decode, request = nativeRequest) {
   const committed = useRef(null);
-  const [state, setState] = useState({ selection: null, decode: null, lastGood: null,
+  const [state, setState] = useState({ attempt: null, lastGood: null,
     previousGood: null, lastUpdate: null, status: { kind: "idle" } });
-  useLayoutEffect(() => {
-    committed.current = { selection, decode };
-    return () => { committed.current = null; };
-  }, [selection, decode]);
 
-  useEffect(() => {
-    if (!selection || selection.signal.aborted) return;
-    const controller = new AbortController();
-    let live = true;
-    const current = () => live && !controller.signal.aborted &&
-      !selection.signal.aborted && committed.current?.selection === selection && committed.current.decode === decode;
+  const attempt = useMemo(() => {
+    if (!selection || selection.signal.aborted) return null;
+    const token = {};
+    let live = false, notified, requested;
+    const current = () => live && committed.current === token && !selection.signal.aborted;
     const publish = (update, version) => {
       const valid = () => current() && (version === undefined || acceptsVersion(selection, version));
       if (!valid()) return;
-      setState(previous => valid() ? { ...update(previous), selection, decode } : previous);
+      setState(previous => valid() ? { ...update(previous), attempt: token } : previous);
     };
-    const failed = (message, kind = "failed") => publish(previous => ({ ...previous,
-      lastUpdate: { id: ++nextUpdateId, ok: false, kind, phases: [] },
-      status: { kind: "error", message } }));
-    const cleanup = () => { live = false; controller.abort(); };
-    try {
-      const requestSignal = AbortSignal.any([selection.signal, controller.signal]);
-      publish(previous => ({ ...previous, status: { kind: "loading" } }));
-      const notified = Number.isFinite(selection.notifiedAt) ? selection.notifiedAt : undefined;
-      const requested = performance.now();
-      const params = selection.expectedVersion === undefined ? {} :
-        { expectedVersion: selection.expectedVersion };
-      const request = selection.session.call("VersoCast.Manual.Preview.Server.document", params,
-        { abortSignal: requestSignal });
-      Promise.resolve(request).then(reply => {
-        if (!current()) return;
-        const received = performance.now();
-        if (reply?.uri !== selection.uri || !acceptsVersion(selection, reply.version) ||
-            typeof reply.documentJson !== "string" || typeof reply.sourceMapJson !== "string" ||
-            typeof reply.hasErrors !== "boolean" ||
-            !reply.snapshotRef || typeof reply.snapshotRef !== "object") {
-          failed("Preview reply does not match the requested page/version", "invalid");
-          return;
-        }
-        const result = decode(selection.session, selection.signal, reply);
-        const decoded = performance.now();
-        const decodeMs = Math.max(0, decoded - received);
-        // Decoding may call foreign code; invalidation/reentry must still win.
-        if (!current() || !acceptsVersion(selection, reply.version)) return;
-        if (!result.ok) { failed(`Invalid manual preview: ${result.error}`, "invalid"); return; }
-        const phases = [...serverTiming(reply),
-          { key: "decode", label: "Decode", nanos: Math.round(decodeMs * 1e6) }];
-        const lastUpdate = { id: ++nextUpdateId, ok: true, version: reply.version,
-          bytes: utf8Bytes(reply.documentJson), phases, times: { notified, requested, received, decoded } };
-        const lastGood = { selection, decode, value: result.value, version: reply.version };
-        publish(previous => {
-          const prior = previous.lastGood?.decode === decode &&
-            previous.lastGood.selection.uri === selection.uri ? previous.lastGood : null;
-          // A refetch of the same version keeps comparing with the version before it.
-          const previousGood = !prior ? null : prior.version !== reply.version ? prior :
-            previous.previousGood;
-          return { lastGood, previousGood, lastUpdate, status: { kind: "ready" } };
-        }, reply.version);
-      }, error => {
-        if (!current()) return;
+    const failed = (message, kind = "failed") => {
+      const lastUpdate = { id: ++nextUpdateId, ok: false, kind, phases: [] };
+      publish(previous => ({ ...previous, lastUpdate, status: { kind: "error", message } }));
+    };
+    const receive = reply => {
+      const received = performance.now();
+      if (reply?.uri !== selection.uri || !acceptsVersion(selection, reply.version) ||
+          typeof reply.documentJson !== "string" || typeof reply.sourceMapJson !== "string" ||
+          typeof reply.hasErrors !== "boolean" ||
+          !reply.snapshotRef || typeof reply.snapshotRef !== "object") {
+        failed("Preview reply does not match the requested page/version", "invalid");
+        return;
+      }
+      const { hasErrors, version } = reply;
+      const result = decode(selection.session, selection.signal, reply);
+      const decoded = performance.now();
+      // Decoding may call foreign code; invalidation/reentry must still win.
+      if (!current() || !acceptsVersion(selection, version)) return;
+      if (!result.ok) { failed(`Invalid manual preview: ${result.error}`, "invalid"); return; }
+      const phases = [...serverTiming(reply),
+        { key: "decode", label: "Decode", nanos: Math.round(Math.max(0, decoded - received) * 1e6) }];
+      const lastUpdate = { id: ++nextUpdateId, ok: true, version,
+        bytes: utf8Bytes(reply.documentJson), phases, times: { notified, requested, received, decoded } };
+      const lastGood = { selection, decode, value: result.value, version, hasErrors };
+      publish(previous => {
+        const prior = previous.lastGood?.decode === decode &&
+          previous.lastGood.selection.uri === selection.uri ? previous.lastGood : null;
+        // A refetch of the same version keeps comparing with the version before it.
+        const previousGood = !prior ? null : prior.version !== version ? prior : previous.previousGood;
+        return { lastGood, previousGood, lastUpdate, status: { kind: "ready" } };
+      }, version);
+    };
+    const handle = action => value => {
+      if (!current()) return;
+      try { action(value); }
+      catch (error) {
+        // Preserve a thrown decoder/runtime failure for the error boundary.
+        publish(previous => ({ ...previous, status: { kind: "fatal", error } }));
+      }
+    };
+    const params = selection.expectedVersion === undefined ? {} :
+      { expectedVersion: selection.expectedVersion };
+    const setup = request(selection.session, selection.signal, {
+      params, resolve: handle(receive), reject: handle(error => {
         const message = error?.code === -32602 && typeof error.message === "string" ? error.message.trim() : "";
         failed(message || "Could not load this page. Showing the last successful preview, if any.");
-      })
-        .catch(error => {
-          // A thrown decoder/runtime error is not malformed document input.
-          publish(previous => ({ ...previous, status: { kind: "fatal", error } }));
-        });
-    } catch (error) {
-      const selected = current();
-      cleanup(); // rollback even when session.call throws before returning a Promise
-      if (selected) setState(previous => ({ ...previous, selection, decode, status: { kind: "error",
-        message: "Could not start the preview request" } }));
-    }
-    return cleanup;
-  }, [selection, decode]);
+      }),
+    });
+    return { token, start() {
+      if (selection.signal.aborted) return;
+      live = true;
+      notified = Number.isFinite(selection.notifiedAt) ? selection.notifiedAt : undefined;
+      requested = performance.now();
+      let cleanup;
+      try { cleanup = setup(); }
+      catch {
+        // Both setup implementations roll back before propagating the error.
+        failed("Could not start the preview request");
+      }
+      return () => { live = false; cleanup?.(); };
+    } };
+  }, [selection, decode, request]);
 
-  const matchesRequest = state.selection === selection && state.decode === decode;
+  // Invalidate a superseded decoder at commit, before passive cleanup. Suspense
+  // disconnects layout effects on hide, but the passive request is still live.
+  useLayoutEffect(() => { committed.current = attempt?.token; }, [attempt]);
+  useEffect(() => attempt?.start(), [attempt]);
+
+  const matchesRequest = !!attempt && state.attempt === attempt.token;
   if (matchesRequest && state.status.kind === "fatal") throw state.status.error;
   const matchesSelection = !!selection && !selection.signal.aborted && matchesRequest &&
     state.lastGood?.selection === selection && state.status.kind === "ready" &&

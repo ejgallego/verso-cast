@@ -129,7 +129,8 @@ def View : RuntimeM (FunctionComponent Infoview.PanelWidgetProps) := do
     -- This extra prop is a native component supplied by our Widget.Module.
     let some host ← VersoCast.Renderer.hostElementType? props pageHostKey |
       jsx%{<p role="alert">{ProofWidgets.Html.text "The preview widget lacks its page component."}</p>}
-    let input ← js%{ "uri" := uri, "position" := pos, "decode" := bridge.decode, "view" := bridge.view, "locate" := bridge.locate,
+    let input ← js%{ "uri" := uri, "position" := pos, "request" := bridge.request,
+      "decode" := bridge.decode, "view" := bridge.view, "locate" := bridge.locate,
       "debugPanel" := debugPanel, "inspect" := inspect,
       "selection" := (← Js.Object.get props selectionKey) }
     Node.createElement host input (← Js.Array.empty)

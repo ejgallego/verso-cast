@@ -26,9 +26,12 @@ export async function checkEditorOwner() {
   };
   const view = ({ data }) => React.createElement("article", null, data);
   const root = createRoot(document.getElementById("app"));
-  let generation = 1;
+  let generation = 1, hidden = false;
+  const pending = new Promise(() => {});
+  function Gate() { if (hidden) throw pending; return null; }
   const render = () => root.render(React.createElement(React.StrictMode, null,
-    React.createElement(Widget, { pos: { uri }, generation, decode, view })));
+    React.createElement(React.Suspense, { fallback: React.createElement("b", null, "waiting") },
+      React.createElement(Widget, { pos: { uri }, generation, decode, view }), React.createElement(Gate))));
   const progress = (processing, version) =>
     peer.notify("$/lean/fileProgress", { textDocument: { uri, version }, processing });
   const current = () => document.querySelector("section").dataset.castPreviewCurrent === "true";
@@ -233,6 +236,23 @@ export async function checkEditorOwner() {
     check(!current() && selectionSignals.length === beforeGap, "a late reply cannot enter the detached runtime");
     await act(() => calls.at(-1).resolve());
     check(current(), "new runtime accepts the edit");
+
+    await act(() => { progress([{}], version); progress([], version); });
+    const held = calls.at(-1), beforeHide = calls.length, beforeDecode = selectionSignals.length;
+    hidden = true;
+    await act(render);
+    check(document.querySelector("b") && !held.signal.aborted, "Suspense keeps the session connected");
+    await act(() => held.resolve());
+    check(selectionSignals.length === beforeDecode + 1 && calls.length === beforeHide,
+      "a reply during Suspense reaches the original decoder exactly once");
+    hidden = false;
+    await act(render);
+    // React 19 development StrictMode replays passive effects on reveal.
+    if (held.signal.aborted) {
+      check(calls.length === beforeHide + 1 && !current(), "effect replay retires the old selection");
+      await act(() => calls.at(-1).resolve());
+    }
+    check(current(), "the editor recovers on reveal");
   } finally { await act(() => root.unmount()); }
   check(peer.subscriptions === 0 && calls.at(-1).signal.aborted, "native owner unsubscribes and aborts on unmount");
   check(selectionSignals.at(-1).aborted, "unmount also aborts the selection observed by the decoder");
