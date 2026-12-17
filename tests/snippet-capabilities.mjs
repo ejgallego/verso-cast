@@ -358,6 +358,13 @@ async function checkKeyboard(name) {
   assert.equal(await app.locator("p :focus").textContent(), "theorem");
   await press("Shift+Tab");
   await app.locator(".var.token[aria-describedby]").waitFor();
+  // During a popup press Firefox can blur the token with no related target.
+  // Canceling the press must restore normal blur dismissal.
+  await popup.dispatchEvent("pointerdown", { pointerId: 72, pointerType: "mouse" });
+  await first.dispatchEvent("focusout", { relatedTarget: null });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await popup.count(), 1, "a popup press protects a text selection");
+  await popup.dispatchEvent("pointercancel", { pointerId: 72, pointerType: "mouse" });
   await page.evaluate(() => document.activeElement.blur());
   await popup.waitFor({ state: "detached" }); // no focusin follows a blur to the page
   await app.locator(".exported .const.token").first().hover();

@@ -35,13 +35,12 @@ def useNavigation : ReactM ElementRef := do
 
 /-- Leaving the document produces no focusin for VIR to observe. Selecting
 popup text can also blur the token without focusing another element. -/
-def lostFocus (event : SyntheticEvent) (popup : ElementRef) : Browser.DomM Bool := do
-  let native ← ReactM.run (SyntheticEvent.nativeEvent event)
+def lostFocus (event : SyntheticEvent) (popupPressed : Ref (Js Bool)) : Browser.DomM Bool := do
+  let native ← event.nativeEventInDom
   if let some focus ← Browser.FocusEvent.fromEvent native then
     if let some target := Js.Nullable.toOption (← focus.getRelatedTarget) then
       if (← target.asElement).isSome then return false
-  let some surface := Js.Nullable.toOption (← Ref.get popup) | return true
-  return !(← surface.matchesSelector (← js#":active"))
+  return !(← JsValue.toBool (← Ref.get popupPressed))
 
 def hasFocus (ref : ElementRef) : Browser.DomM Bool := do
   let some element := Js.Nullable.toOption (← Ref.get ref) | return false
@@ -51,24 +50,21 @@ def hasFocus (ref : ElementRef) : Browser.DomM Bool := do
 while composition and modifiers belong to the native event. -/
 def createActivation : RuntimeM (SyntheticEvent → Option (RuntimeM Unit) →
     RuntimeM Unit → Browser.DomM Unit) := do
-  let key ← js#"key"
   let enter ← js#"Enter"
   let space ← js#" "
-  let blocked := #[← js#"defaultPrevented", ← js#"isComposing", ← js#"altKey",
-                   ← js#"metaKey", ← js#"ctrlKey", ← js#"shiftKey"]
-  let repeating ← js#"repeat"
-  let yes ← JsValue.ofBool true
   return fun event action? inspect => do
-    let value ← Js.Object.get event key
+    let some value ← Js.UndefinedOr.toOption (← event.getKey) | return
     unless (← Js.strictEqual value enter) || (← Js.strictEqual value space) do return
-    let native ← ReactM.run (SyntheticEvent.nativeEvent event)
-    for flag in blocked do
-      if ← Js.strictEqual (← Js.Object.get native flag) yes then return
+    let native ← event.nativeEventInDom
+    let some raw ← Browser.KeyboardEvent.fromEvent native | return
+    if (← native.getDefaultPrevented) || (← raw.getIsComposing) ||
+        (← raw.getAltKey) || (← raw.getCtrlKey) || (← raw.getMetaKey) ||
+        (← raw.getShiftKey) then return
     ReactM.run do
       SyntheticEvent.preventDefault event
       SyntheticEvent.stopPropagation event
     -- Repeats are claimed to prevent scrolling, but never activate twice.
-    unless ← Js.strictEqual (← Js.Object.get native repeating) yes do
+    unless ← raw.getRepeat do
       if let some action := action? then action else inspect
 
 /-- Standalone activation, for a handler outside a highlighter. Each call
