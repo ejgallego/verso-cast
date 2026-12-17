@@ -27,8 +27,8 @@ inductive Inline where
   TraverseContext := Unit
   TraverseState := Unit
 
-/-- The names this document mounts, resolved once per render from the host's
-registry object with the checked `Renderer.hostComponent?`. -/
+/-- The names this document mounts, resolved once per factory from the host's
+registry object with the checked `Renderer.hostElementType?`. -/
 private def names : Array String :=
   #["run-placement", "blueprint-graph", "blueprint-theorem", "badge", "absent", "toString"]
 
@@ -46,6 +46,12 @@ private def mountOf : Block → Option Renderer.HostMount
   | .widget name => some { name }
   | .theorem label => some { name := "blueprint-theorem", props := #[("label", .str label)], children := true }
 
+/-- Old registry consumers receive the same opaque identity as the typed path. -/
+@[vir_export] def lookup (registry : Props) (name : Js.String) : ReactM Js.Object := do
+  let typed ← Renderer.hostElementType? registry name
+  let legacy ← Renderer.hostComponent? registry name
+  js%{ "typed" := (← Js.Nullable.ofOption typed), "legacy" := (← Js.Nullable.ofOption legacy) }
+
 /-- A view of a document mounting host components from `registry`, inside
 `boundary`. Its props: `version`, where 2 gives the graph a node its component
 rejects and from 3 the placement's source changes, and `focus`, a cursor-only
@@ -53,9 +59,7 @@ change. -/
 @[vir_export] def create (boundary : FunctionComponent Props) (registry : Props) :
     ReactM (FunctionComponent Props) := do
   let styles ← Renderer.Styles.create
-  let found ← names.filterMapM fun name => do
-    return (← Renderer.hostComponent? registry (← JsValue.ofString name)).map (name, ·)
-  let host ← Renderer.HostComponents.create boundary fun name => (found.find? (·.1 == name)).map (·.2)
+  let host ← Renderer.HostComponents.fromRegistry boundary registry names
   let renderers : Renderer.Renderers genre := {
     host? := some host
     hostBlock? := mountOf

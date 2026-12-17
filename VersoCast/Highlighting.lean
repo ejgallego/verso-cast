@@ -21,8 +21,8 @@ open scoped Lean.Vir.Js Lean.Vir.ProofWidgets.Jsx
 
 /-- The extra fields used only by interactive code. -/
 private structure TokenActions where
-  index : Js.String
-  action : Js.String
+  index : Js.Object.Key
+  action : Js.Object.Key
   actionable : Token → Bool
   renderContent? : Token → ReactM (Option Node)
 
@@ -30,13 +30,13 @@ private structure TokenActions where
 rendering shares them across one tree. Each token still gets fresh props. -/
 private structure TokenRenderer where
   span : ElementType
-  key : Js.String
-  className : Js.String
+  key : Js.Object.Key
+  className : Js.Object.Key
   /-- Small sibling positions recur in every nested sequence. -/
-  positions : Array (Js Float)
+  positions : Option (Js.Number.IndexTable 16)
   classes : RuntimeRef (Std.HashMap String Js.String)
-  token : Js.String
-  binding : Js.String
+  token : Js.Object.Key
+  binding : Js.Object.Key
   yes : Js.String
   actions? : Option TokenActions
 
@@ -47,10 +47,12 @@ private def TokenRenderer.create (actions? : Option TokenActions := none) : Reac
     -- Amortize these handles only across live renders. A standalone tree
     -- converts just the positions it uses.
     positions := ← if actions?.isSome then
-      (Array.range 16).mapM fun i => JsValue.ofFloat i.toFloat
-    else pure #[]
-    key := ← js#"key", className := ← js#"className", token := ← js#"data-verso-token"
-    binding := ← js#"data-binding", yes := ← js#"true", actions? }
+      some <$> Js.Number.IndexTable.create 16
+    else pure none
+    key := ← Js.Object.Key.fromString "key"
+    className := ← Js.Object.Key.fromString "className"
+    token := ← Js.Object.Key.fromString "data-verso-token"
+    binding := ← Js.Object.Key.fromString "data-binding", yes := ← js#"true", actions? }
 
 /-- Cache by the actual SubVerso class. A single token kind can have multiple
 classes, for example plain and interpolated strings. -/
@@ -69,7 +71,7 @@ private inductive RenderKey where
 
 /-- Preserve exact decimal spelling if the index exceeds JS's safe integer range. -/
 private def TokenRenderer.indexValue (r : TokenRenderer) (index : Nat) : RuntimeM Js.Any := do
-  if let some value := r.positions[index]? then return Js.erase value
+  if let some value := r.positions.bind (·.get? index) then return Js.erase value
   if let some number ← JsValue.ofNatNumber? index then return Js.erase number
   return Js.erase (← (toString index).toJs)
 
@@ -79,7 +81,7 @@ private def TokenRenderer.keyValue (r : TokenRenderer) : RenderKey → RuntimeM 
 
 private def TokenRenderer.props (r : TokenRenderer) (key : Js.Any) : ReactM Props := do
   let props ← Js.Object.empty
-  Js.Construction.field props r.key key
+  r.key.set props key
   return props
 
 /-- A live token joins the occurrence table, even when it shares its
@@ -88,10 +90,10 @@ private def renderLeaf (r : TokenRenderer) (key : RenderKey) (token : Token) :
     StateT (Array Token) ReactM Node := do
   let nativeKey ← r.keyValue key
   let props ← r.props nativeKey
-  Js.Construction.field props r.className (← r.tokenClass token.kind)
-  Js.Construction.field props r.token r.yes
+  r.className.set props (← r.tokenClass token.kind)
+  r.token.set props r.yes
   let binding := token.kind.binding
-  unless binding.isEmpty do Js.Object.set props r.binding (← binding.toJs)
+  unless binding.isEmpty do r.binding.set props (← binding.toJs)
   let custom? ← match r.actions? with
     | none => pure none
     | some actions => do
@@ -100,8 +102,8 @@ private def renderLeaf (r : TokenRenderer) (key : RenderKey) (token : Token) :
       let occurrence ← match key with
         | .child position => if position == index then pure nativeKey else r.indexValue index
         | .root _ => r.indexValue index
-      Js.Object.set props actions.index occurrence
-      if actions.actionable token then Js.Object.set props actions.action r.yes
+      actions.index.set props occurrence
+      if actions.actionable token then actions.action.set props r.yes
       actions.renderContent? token
   let content ← match custom? with
     | some node => pure node
@@ -330,7 +332,8 @@ def Highlighter.create (hooks : TokenHooks := {})
     (portalTarget? : Option Browser.Element := none) : ReactM Highlighter := do
   let indexKey ← js#"data-verso-token-index"
   let renderer ← TokenRenderer.create (some {
-    index := indexKey, action := ← js#"data-verso-token-action"
+    index := Js.Object.Key.ofJs indexKey
+    action := ← Js.Object.Key.fromString "data-verso-token-action"
     actionable := fun token => (hooks.actionFor token).isSome
     renderContent? := hooks.renderContent? })
   let tokenSelector ← js#"[data-verso-token-index]"
@@ -448,7 +451,7 @@ def Highlighter.create (hooks : TokenHooks := {})
         let key ← identity.toJs
         let data ← Props.WithData.make (← LeanRef.toJSL
           ({ index, token, keyboard, anchor, popup, dismiss } : PopoverProps))
-        Js.Object.set (Props.WithData.asProps data) renderer.key key
+        renderer.key.set (Props.WithData.asProps data) key
         let child ← Node.functionComponent popover data (← Js.Array.empty)
         match protected? with
         | none => pure (Js.Nullable.ofJs child)

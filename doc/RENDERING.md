@@ -677,10 +677,7 @@ In Lean, create the host components once, in the component factory, and map
 extensions to mounts:
 
 ```lean
-let found ← names.filterMapM fun name => do
-  return (← Renderer.hostComponent? registry (← JsValue.ofString name)).map (name, ·)
-let host ← Renderer.HostComponents.create boundary fun name =>
-  (found.find? (·.1 == name)).map (·.2)
+let host ← Renderer.HostComponents.fromRegistry boundary registry names
 let renderers : Renderers g := {
   host? := some host
   hostBlock? := fun
@@ -690,12 +687,13 @@ let renderers : Renderers g := {
     | _ => none }
 ```
 
-- **Lookup.** `Renderer.hostComponent? registry name` returns an own property
+- **Lookup.** `Renderer.hostElementType? registry name` returns an own property
   of the registry that is a component: a function, or one of React's component
   objects (`memo`, `forwardRef`, `lazy`). Anything else, including inherited
   properties such as `toString`, is `none`. A name the host lacks leaves the
   extension to `renderBlock?` / `renderInline?` and then to the visible
-  fallback.
+  fallback. Existing callers of `hostComponent?` and `HostComponents.create`
+  can keep their original signatures.
 - **Props.** A mount's props are JSON, so no Lean closure or runtime handle
   reaches the component, and server and client renders receive the same
   values. The boundary parses them once per text, so arrays and objects keep
