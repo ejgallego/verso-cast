@@ -265,6 +265,7 @@ private structure PopoverProps where
   keyboard : Bool
   anchor : Keyboard.ElementRef
   popup : Keyboard.ElementRef
+  popupPressed : Ref (Js Bool)
   dismiss : RuntimeM Unit
 
 /-- Mark the actual occurrence, even for a repeated export token. The marker
@@ -289,10 +290,11 @@ private def createPopover (hooks : TokenHooks) (portalTarget? : Option Browser.E
   let stop ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) =>
     Browser.DomM.toRuntime (ReactM.run (SyntheticEvent.stopPropagation event))
   FunctionComponent.ofLean fun props => do
-    let ⟨index, token, keyboard, anchor, popup, dismiss⟩ ← LeanRef.fromJSL (← Props.WithData.data props)
+    let ⟨index, token, keyboard, anchor, popup, popupPressed, dismiss⟩ ← LeanRef.fromJSL (← Props.WithData.data props)
     let content? ← hooks.hover token
     -- Only a rendered tooltip may claim Escape from a surrounding host.
     Hooks.useDismiss anchor popup content?.isSome dismiss (consumeEscape := portalTarget?.isSome)
+      (pressState := some popupPressed)
     Keyboard.useDescription anchor popup (keyboard && content?.isSome)
     -- The destination is fixed for the lifetime of this component factory.
     if let some target := portalTarget? then
@@ -348,6 +350,8 @@ def Highlighter.create (hooks : TokenHooks := {})
     let (tokens, code) ← LeanRef.fromJSL (← Props.WithData.data props)
     let anchor ← Hooks.useRef (← Js.Nullable.null (α := Browser.Element))
     let popup ← Hooks.useRef (← Js.Nullable.null (α := Browser.Element))
+    -- Share the popup press with the parent blur handler across keyed popovers.
+    let popupPressed ← Hooks.useRef (← JsValue.ofBool false)
     -- Prefix index:hash with k for keyboard focus. After an edit, an index
     -- whose token changed, even with the same text, no longer counts as open.
     js#let (active, setActive) ← Hooks.useState (α := Js.String) empty
@@ -417,7 +421,7 @@ def Highlighter.create (hooks : TokenHooks := {})
     let blur ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => do
       -- An edit may have closed the popup. Forget its old identity on blur
       -- so that undo cannot reopen it after focus has moved elsewhere.
-      if inspected && (open?.isNone || (← Browser.DomM.toRuntime (Keyboard.lostFocus event popup))) then
+      if inspected && (open?.isNone || (← Browser.DomM.toRuntime (Keyboard.lostFocus event popupPressed))) then
         dismiss
     let over ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => Browser.DomM.toRuntime do
       let hit ← tokenElementAt event (pointer := true)
@@ -450,7 +454,7 @@ def Highlighter.create (hooks : TokenHooks := {})
       | some (index, token) =>
         let key ← identity.toJs
         let data ← Props.WithData.make (← LeanRef.toJSL
-          ({ index, token, keyboard, anchor, popup, dismiss } : PopoverProps))
+          ({ index, token, keyboard, anchor, popup, popupPressed, dismiss } : PopoverProps))
         renderer.key.set (Props.WithData.asProps data) key
         let child ← Node.functionComponent popover data (← Js.Array.empty)
         match protected? with
