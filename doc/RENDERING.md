@@ -219,13 +219,44 @@ They are not part of the generic Manual adapter. See the
 
 ### Optional checked-page preview
 
-`VersoCast.Manual.Preview.create` prepares a Lean decoder and stable React view.
-Compose them with the headless native helpers from `verso-cast/preview`:
+`VersoCast.Manual.Preview.create` prepares the RPC request, decoder and view
+once per VIR runtime. Pass the same bridge to the headless helpers from
+`verso-cast/preview` on each render.
 
 ```js
-const state = usePage(selection, bridge.decode);
+const state = usePage(selection, bridge.decode, bridge.request);
 return renderPage(bridge, state, { debug, cursor, highlightChanges });
 ```
+
+The Lean request factory composes the host and attempt signals, starts the RPC
+in a passive effect and guards both Promise continuations before entering Wasm.
+The native cleanup also runs on runtime disposal. Hosts with their own decoder
+can still call `usePage(selection, decode)` for native transport. Both paths
+use the same validation, timing and history logic.
+
+For editor hosts, create one `createPreviewDocument(uri)` per open document
+above the replaceable runtime. Connect each generation in a passive effect.
+
+```js
+const [page, setPage] = useState({ selection: null, epoch: 0 });
+useEffect(() => owner.connect(session, setPage), [owner, session]);
+```
+
+The returned cleanup detaches that session. Render the preview with
+`key={page.epoch}` so close and reopen discard the old history. Forward edits
+to `owner.change(version)`, progress to `owner.progress(version, busy)` or
+`owner.fail(version)`, and server events to `stop(reason)` and `restart()`.
+Use `close()` on document close. The host keeps listening through runtime
+replacement. In a layout effect after a successful matching render, call
+`owner.commit(page.selection, state.lastGood.version)` to advance the version
+floor and consume the edit timestamp. Call `owner.reject(page.selection)`
+on a request error to allow one retry on idle.
+
+`state.lastGood` carries the accepted `value`, `version`, advisory `hasErrors`,
+and the originating `selection` and `decode`. Use that selection's session and
+signal with the displayed snapshot. Require `matchesSelection` for live actions.
+A hidden Suspense subtree can receive its reply while its layout effects are
+disconnected. Selection invalidation still takes effect immediately.
 
 `bridge.locate(data, path)` returns `{found, range}`: the LSP range of the
 top-level block or heading at a render path in a decoded snapshot, for

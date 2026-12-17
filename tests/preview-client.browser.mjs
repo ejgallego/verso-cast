@@ -57,8 +57,9 @@ window.checkPreview = async () => {
   check(calls.length === 2 && calls[0].signal.aborted, "StrictMode cancels its first setup");
   await settle(() => calls[0].resolve(reply(selected, "stale")));
   check(!state.lastGood, "ignored reply after StrictMode cleanup");
-  await settle(() => calls[1].resolve(reply(selected)));
-  check(state.matchesSelection && state.lastGood.value === "good", "accepted current reply");
+  await settle(() => calls[1].resolve({ ...reply(selected), hasErrors: true }));
+  check(state.matchesSelection && state.lastGood.value === "good" && state.lastGood.hasErrors,
+    "diagnostics are advisory and travel with the accepted snapshot");
   check(!("reply" in state.lastGood), "last-good state does not retain the raw reply");
   check(state.lastUpdate?.ok && state.lastUpdate.bytes === 4 &&
     state.lastUpdate.phases.some(phase => phase.key === "decode" && phase.nanos >= 0),
@@ -93,10 +94,10 @@ window.checkPreview = async () => {
     await requested;
   } finally { globalThis.IS_REACT_ACT_ENVIRONMENT = true; }
   await settle(() => {});
-  check(obsoleteDecodes === 0 && !state.matchesSelection && state.lastGood.value === "good",
+  check(obsoleteDecodes === 0 && !state.matchesSelection && state.lastGood.value === "good" && state.lastGood.hasErrors,
     "decoder-only replacement rejects the old reply and does not mark old data current");
   await settle(() => calls.at(-1).resolve(reply(selected)));
-  check(state.matchesSelection, "replacement decoder accepts its own response");
+  check(state.matchesSelection && state.lastGood.hasErrors === false, "replacement decoder accepts its own response");
   check(decodedSignal === selected.signal && !decodedSignal.aborted && obsoleteRequest.signal.aborted,
     "replacing only the decoder cancels its request without aborting the selection");
   const old = selected;

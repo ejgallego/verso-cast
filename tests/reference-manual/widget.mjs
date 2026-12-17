@@ -1,7 +1,7 @@
 import React from "react";
 import { EditorContext, EnvPosContext, useClientNotificationEffect, useServerNotificationEffect,
   useEvent, useRpcSession } from "@leanprover/infoview";
-import { createPreviewDocument } from "./document.mjs";
+import { createPreviewDocument } from "../../js/preview.mjs";
 import VirShell from "__VIR_SHELL__";
 import { PreviewPanel } from "./panel.mjs";
 
@@ -13,15 +13,16 @@ function ReferencePage({ uri, ...bridge }) {
     React.createElement(PageAtUri, { key: uri, uri, ...bridge }));
 }
 
-function PageAtUri({ uri, position, decode, view, locate, debugPanel }) {
+function PageAtUri({ uri, position, request, decode, view, locate, debugPanel }) {
   const session = useRpcSession();
   const editor = React.useContext(EditorContext);
   const owner = React.useContext(DocumentOwner);
   const [page, setPage] = React.useState({ selection: null, epoch: 0 });
-  React.useLayoutEffect(() => owner.connect(session, setPage), [owner, session]);
+  // A Suspense hide disconnects layout effects while the request stays live.
+  React.useEffect(() => owner.connect(session, setPage), [owner, session]);
   const reveal = React.useCallback(range => { editor.revealLocation({ uri, range }).catch(() => {}); }, [editor, uri]);
   return React.createElement(PreviewPanel, { ...page, key: page.epoch, owner,
-    position, decode, view, locate, debugPanel, reveal });
+    position, request, decode, view, locate, debugPanel, reveal });
 }
 
 // VIR replaces its loaded component on each package generation. Observe the

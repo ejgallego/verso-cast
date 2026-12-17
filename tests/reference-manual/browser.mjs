@@ -51,8 +51,8 @@ const session = { call(method, params, options) {
   lastReply = result;
   lastRequestSignal = options.abortSignal;
   // Deliberately ignore abort for held replies: the native selection guard must work.
-  if (hold) return new Promise(resolve => pending.push({
-    signal: options.abortSignal, resolve: () => resolve(result),
+  if (hold) return new Promise((resolve, reject) => pending.push({
+    signal: options.abortSignal, resolve: () => resolve(result), reject,
   }));
   if (options.abortSignal.aborted) return Promise.reject(Error("aborted"));
   // Timed replies take at least the server time they report, as a real one does.
@@ -74,6 +74,14 @@ const runtime = await createVirRuntime({
     },
   }),
 });
+// Count attempts at the Wasm boundary, including a callback that enters
+// Lean and then discards a stale result without updating React.
+let entries = 0;
+const callClosure = runtime.callClosure;
+runtime.callClosure = function (...args) {
+  entries++;
+  return callClosure.apply(this, args);
+};
 const View = runtime.call("CastManualPreview.createComponent");
 const root = createRoot(document.getElementById("app"));
 let typedRuntime;
@@ -82,9 +90,10 @@ const lifecycle = [];
 // Observe committed state in a test-only layout effect, never a precommit
 // publication callback. Production request and presentation code are unchanged.
 const revealed = [];
-function TestHost({ selection, position, decode, view, locate, debugPanel, inspect }) {
+function TestHost({ selection, position, request, decode, view, locate, debugPanel, inspect }) {
+  if (typeof request !== "function") throw Error("Missing Lean request factory");
   bridgeHandles = { decode, view, locate };
-  const state = usePage(selection, decode);
+  const state = usePage(selection, decode, request);
   React.useLayoutEffect(() => {
     if (!state.matchesSelection) return;
     loadedValue = state.lastGood.value;
@@ -95,8 +104,12 @@ function TestHost({ selection, position, decode, view, locate, debugPanel, inspe
     reveal: range => revealed.push(range) });
 }
 let uri = "file:///Manual/Intro.lean";
-const render = () => root.render(React.createElement(View,
-  { pos: { uri, line: cursorLine, character: cursorCharacter }, pageHost: TestHost, selection }));
+let hidden = false;
+const waiting = new Promise(() => {});
+function Gate() { if (hidden) throw waiting; return null; }
+const render = () => root.render(React.createElement(React.Suspense, { fallback: "Waiting for page" },
+  React.createElement(View, { pos: { uri, line: cursorLine, character: cursorCharacter }, pageHost: TestHost, selection }),
+  React.createElement(Gate)));
 const replaceSelection = notifiedAt => {
   if (controller) { controller.abort(); lifecycle.push("invalidated"); }
   controller = new AbortController();
@@ -130,6 +143,7 @@ const editExample = text => {
   edit();
 };
 window.manualPreview = {
+  get entries() { return entries; },
   get loadedPage() { return loadedPage; },
   get referencePreserved() { return loadedPage?.snapshotRef === lastReply?.snapshotRef; },
   get sessionPreserved() { return loadedPage?.session === publicSession; },
@@ -210,6 +224,8 @@ window.manualPreview = {
   render: () => settle(render),
   malformed: value => settle(() => { malformed = value; edit(); }),
   hold(value) { hold = value; },
+  hide: value => settle(() => { hidden = value; render(); }),
+  reject: error => settle(() => pending.shift().reject(error)),
   async release() {
     const replies = pending; pending = [];
     await settle(() => { replies.forEach(reply => reply.resolve()); });

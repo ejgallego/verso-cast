@@ -4,8 +4,8 @@ module
 public import VersoCast.Manual
 public import VersoCast.Manual.Preview.Changes
 public import VersoCast.SourceMap
-public import Vir.Browser.Types
-public import Vir.Infoview.Client.Types
+public import Vir.Browser
+public import Vir.Infoview.Client
 public meta import VersoCast.Manual.Preview.Server
 
 public section
@@ -39,6 +39,38 @@ structure Config where
       let handlers ← Manual.createRenderers styles
       pure fun _ _ => handlers
 
+/-- Prepare the passive effect for one request. Its result is a native setup
+whose cleanup can abort the request even after the runtime retires. -/
+abbrev Request := Js.Function3 Infoview.RpcSession Browser.AbortSignal Js.Object
+  (Js.Function0 (Js.UndefinedOr (Js.Function0 Unit)))
+
+private def createRequest : RuntimeM Request := do
+  let method ← js#"VersoCast.Manual.Preview.Server.document"
+  let paramsKey ← js#"params"
+  let resolveKey ← js#"resolve"
+  let rejectKey ← js#"reject"
+  Js.Function.ofLean3 fun (session : Infoview.RpcSession) (owner : Browser.AbortSignal)
+      (handlers : Js.Object) => do
+    -- The native usePage hook supplies this private record.
+    let params ← Js.Object.get handlers paramsKey
+    let resolve : Js.Function1 Js.Object Unit := JsHandleView.unsafeCast (← Js.Object.get handlers resolveKey)
+    let reject : Js.Function1 Js.Any Unit := JsHandleView.unsafeCast (← Js.Object.get handlers rejectKey)
+    let start ← Js.Function.ofLeanVoid fun (attempt : Browser.AbortSignal) => Browser.DomM.toRuntime do
+      let signal ← Browser.AbortSignal.any (← js#[owner, attempt])
+      if ← Browser.AbortSignal.aborted signal then return
+      let options ← Infoview.ClientRequestOptions.empty
+      Infoview.ClientRequestOptions.setAbortSignal options signal
+      let pending : Js.Promise Js.Object ← Infoview.RpcSession.callWithOptions session method params options
+      -- Guard the direct Lean callbacks on both branches. VIR can then suppress
+      -- calls even in the gap between runtime failure and native disposal.
+      let succeed ← Js.Function.ofLeanVoid fun reply => Js.Function.callVoid resolve reply
+      let fail ← Js.Function.ofLeanVoid fun error => Js.Function.callVoid reject error
+      let _ ← Js.Promise.thenVoidWithRejection pending
+        (← Browser.AbortSignal.unlessAborted signal succeed)
+        (← Browser.AbortSignal.unlessAborted signal fail)
+      pure ()
+    Browser.AbortSignal.setup start
+
 /-- Native React composes these with the public usePage/renderPage helpers.
 decode reports malformed fields or document data; unexpected runtime failures propagate.
 view expects the props renderPage supplies: data; previous, an earlier snapshot
@@ -47,6 +79,7 @@ none); matchesSelection and debug, booleans that default to false; and
 cursorLine and cursorCharacter, an LSP position to follow (none unless both
 are non-negative safe integers). -/
 structure Bridge where
+  request : Request
   decode : Js.Function3 Infoview.RpcSession Browser.AbortSignal Js.Object Js.Object
   view : FunctionComponent (Props.WithData Snapshot)
   /-- `locate(data, path)`: where the top-level block or heading at a render path
@@ -89,8 +122,8 @@ private def natField? (raw : Js.Any) : RuntimeM (Option Nat) := do
 private def decodeError (error : String) : RuntimeM Js.Object :=
   js%{ "ok" := (← JsValue.ofBool false), "error" := (← error.toJs) }
 
-/-- Prepare the Lean decoder and renderer once per runtime. Request ownership and
-UI chrome stay in the native host, so cleanup does not need a healthy interpreter. -/
+/-- Prepare the request, decoder and renderer once per runtime. The host owns
+selection and UI state. Cleanup does not need a healthy interpreter. -/
 def create (config : Config := {}) : RuntimeM Bridge := do
   let styles ← Renderer.Styles.create
   let renderers ← config.createRenderers styles
@@ -181,6 +214,6 @@ def create (config : Config := {}) : RuntimeM Bridge := do
         js%{ "line" := (← JsValue.ofFloat point.line.toFloat), "character" := (← JsValue.ofFloat point.character.toFloat) }
       js%{ "found" := (← JsValue.ofBool true),
         "range" := (← js%{ "start" := (← position range.start), "end" := (← position range.end) }) }
-  return { decode, view, locate }
+  return { request := ← createRequest, decode, view, locate }
 
 end VersoCast.Manual.Preview

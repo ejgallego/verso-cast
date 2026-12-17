@@ -160,8 +160,8 @@ export function PanelView({ bridge, state, position, reveal, retry }) {
       highlightChanges: debug && highlightChanges }));
 }
 
-export function PreviewPanel({ owner, processing, selection, position, decode, view, locate, debugPanel, reveal }) {
-  const state = usePage(selection, decode);
+export function PreviewPanel({ owner, processing, selection, position, request, decode, view, locate, debugPanel, reveal }) {
+  const state = usePage(selection, decode, request);
   React.useLayoutEffect(() => {
     if (state.matchesSelection) owner.commit(selection, state.lastGood.version);
     else if (state.status.kind === "error") owner.reject(selection);
