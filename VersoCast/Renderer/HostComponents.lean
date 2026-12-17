@@ -50,15 +50,29 @@ boundary. -/
 structure HostComponents where
   private mk ::
   private boundary : FunctionComponent Props
-  private components : String → Option (FunctionComponent Props)
+  private components : String → Option ElementType
   private fallback : FunctionComponent (Props.WithData (Props → ReactM Node))
   private keys : HostKeys
 
-/-- Host components from JavaScript: `boundary` is `createBoundary(React).Boundary`
-from `verso-cast/boundary`, and `components` looks up the host's registry,
-whose entries `hostComponent?` checks. Create once, in the component factory. -/
-def HostComponents.create (boundary : FunctionComponent Props)
-    (components : String → Option (FunctionComponent Props)) : RuntimeM HostComponents := do
+/-- A host component: an own function-valued property of `registry`, or one of
+React's component objects (`memo`, `forwardRef`, `lazy`); `none` for anything
+else, including inherited properties such as `toString`. -/
+def hostElementType? [JsHandleView α] (registry : α) (name : Js.String) :
+    ReactM (Option ElementType) := do
+  unless ← Js.Object.hasOwn registry name do return none
+  let value ← Js.Object.get registry name
+  ElementType.fromComponent? value
+
+/-- Compatibility for callers of the original component registry. Preserve
+the native component object even for wrappers. Only pass it to React for
+mounting. New code can use `hostElementType?` or `HostComponents.fromRegistry`. -/
+def hostComponent? [JsHandleView α] (registry : α) (name : Js.String) :
+    RuntimeM (Option (FunctionComponent Props)) := do
+  let component ← Browser.DomM.toRuntime (ReactM.run (hostElementType? registry name))
+  return component.map JsHandleView.unsafeCast
+
+private def HostComponents.ofTypes (boundary : FunctionComponent Props)
+    (components : String → Option ElementType) : RuntimeM HostComponents := do
   let attributesKey ← js#"attributes"
   let fallback ← FunctionComponent.ofLean fun (props : Props.WithData (Props → ReactM Node)) => do
     let render : Props → ReactM Node ← LeanRef.fromJSL (← Props.WithData.data props)
@@ -74,6 +88,21 @@ def HostComponents.create (boundary : FunctionComponent Props)
     component := ← js#"component", json := ← js#"json"
     attributes := attributesKey, staticFallback := ← js#"staticFallback" }
   return { boundary, components, fallback, keys }
+
+/-- Mount components supplied through a Lean lookup function. -/
+def HostComponents.create (boundary : FunctionComponent Props)
+    (components : String → Option (FunctionComponent Props)) : RuntimeM HostComponents :=
+  ofTypes boundary fun name => (components name).map FunctionComponent.asElementType
+
+/-- Resolve the requested own properties of a JavaScript registry once in
+the component factory. Keep React wrappers as element types throughout. -/
+def HostComponents.fromRegistry [JsHandleView α] (boundary : FunctionComponent Props)
+    (registry : α) (names : Array String) : ReactM HostComponents := do
+  let mut found : Std.HashMap String ElementType := {}
+  for name in names do
+    if let some component ← hostElementType? registry (← name.toJs) then
+      found := found.insert name component
+  ofTypes boundary fun name => found[name]?
 
 /-- Whether the host has a component of this name. -/
 def HostComponents.has (host : HostComponents) (name : String) : Bool :=
@@ -107,30 +136,5 @@ def HostComponents.mount (host : HostComponents) (key identity : String) (mount 
     Js.Object.set props keys.staticFallback
       (← Node.functionComponent host.fallback data (← Js.Array.empty (α := Node)))
   some <$> Node.functionComponent host.boundary props (← Js.Array.ofArray children)
-
-/-- A host component: an own function-valued property of `registry`, or one of
-React's component objects (`memo`, `forwardRef`, `lazy`); `none` for anything
-else, including inherited properties such as `toString`. -/
-def hostComponent? [JsHandleView α] (registry : α) (name : Js.String) :
-    RuntimeM (Option (FunctionComponent Props)) := do
-  unless ← Js.Object.hasOwn registry name do return none
-  let value ← Js.Object.get registry name
-  match ← JsValue.toString (← Js.typeof value) with
-  | "function" => return some (JsHandleView.unsafeCast value)
-  | "object" =>
-    if Js.Nullable.isNull (Js.Nullable.ofJs value) then return none
-    let tag ← Js.Object.get value (← js#"$$typeof")
-    unless (← JsValue.toString (← Js.typeof tag)) == "symbol" do return none
-    -- Symbol.keyFor distinguishes React's global tags from local symbols
-    -- with the same description, and elements from component types.
-    let symbol ← Js.Object.get tag (← js#"constructor")
-    let keyFor : Js.Function1 Js.Any Js.Any :=
-      JsHandleView.unsafeCast (← Js.Object.get symbol (← js#"keyFor"))
-    let some key ← Js.cast? (target := Js.String) (← Js.Function.call keyFor tag) | return none
-    match ← JsValue.toString key with
-    | "react.memo" | "react.forward_ref" | "react.lazy" =>
-      return some (JsHandleView.unsafeCast value)
-    | _ => return none
-  | _ => return none
 
 end VersoCast.Renderer

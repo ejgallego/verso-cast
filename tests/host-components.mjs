@@ -20,6 +20,16 @@ const never = () => { throw Error("a client-only component ran on the server"); 
 const ssrRegistry = { "run-placement": never, "blueprint-graph": never, "blueprint-theorem": never, badge: never };
 const { runtime } = await openTestRuntime("+VersoCastTests.HostComponents:vir");
 try {
+  const wrappers = { fn: never, memo: React19.memo(never),
+    forward: React19.forwardRef(never), lazy: React19.lazy(never) };
+  const registry = Object.assign(Object.create({ inherited: never }), wrappers, {
+    element: React19.createElement("i"), local: { $$typeof: Symbol("react.memo") }, tag: "span",
+  });
+  for (const key of [...Object.keys(registry), "inherited", "missing"]) {
+    const { typed, legacy } = runtime.call("VersoCastTests.HostComponents.lookup", registry, key);
+    assert.equal(typed, wrappers[key] ?? null, key);
+    assert.equal(legacy, typed, key);
+  }
   const { Boundary } = createBoundary(React19);
   const View = runtime.call("VersoCastTests.HostComponents.create", Boundary, ssrRegistry);
   const html = renderToStaticMarkup(React19.createElement(View, { version: 1 }));
