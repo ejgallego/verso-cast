@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Lean FRO LLC. Released under Apache-2.0.
-import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createElement, useEffect, useInsertionEffect, useMemo, useRef, useState } from "react";
 import { acceptsVersion } from "./preview-document.mjs";
 export { createPreviewDocument } from "./preview-document.mjs";
 
@@ -128,9 +128,14 @@ export function usePage(selection, decode, request = nativeRequest) {
     } };
   }, [selection, decode, request]);
 
-  // Invalidate a superseded decoder at commit, before passive cleanup. Suspense
-  // disconnects layout effects on hide, but the passive request is still live.
-  useLayoutEffect(() => { committed.current = attempt?.token; }, [attempt]);
+  // Retire the token on replacement or removal before other layout effects
+  // can deliver a reply. Suspense disconnects layout effects on hide, but
+  // keeps insertion effects. Only touch the ref here: abort can notify hosts
+  // synchronously and must stay in passive cleanup.
+  useInsertionEffect(() => {
+    committed.current = attempt?.token;
+    return () => { committed.current = null; };
+  }, [attempt]);
   useEffect(() => attempt?.start(), [attempt]);
 
   const matchesRequest = !!attempt && state.attempt === attempt.token;
