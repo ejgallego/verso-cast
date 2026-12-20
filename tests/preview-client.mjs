@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { mock } from "node:test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 import { chromium } from "playwright";
-import { serveDemo } from "../tools/demo.mjs";
+import { serveDemo, stageProgram } from "../tools/demo.mjs";
 import { createPreviewDocument } from "verso-cast/preview";
 
 // A failed or detached request must leave the edit available for the next
@@ -58,8 +58,7 @@ import { createPreviewDocument } from "verso-cast/preview";
   disconnect();
 }
 
-const output = resolve("_out/preview-client");
-await mkdir(output, { recursive: true });
+const output = await stageProgram("VersoCastTests.PreviewClient", resolve("_out/preview-client"));
 await writeFile(resolve(output, "index.html"), '<div id="app"></div><script type="module" src="app.js"></script>');
 await build({ entryPoints: ["tests/preview-client.browser.mjs"], outfile: resolve(output, "app.js"),
   bundle: true, format: "esm", plugins: [{ name: "editor-peer", setup(builder) {
@@ -79,11 +78,10 @@ try {
   console.log(await page.evaluate(() => window.checkPreview()));
   console.log(await page.evaluate(() => window.checkEditorOwner()));
   // Test removal and reveal without development StrictMode's effect replay.
-  const bundle = await build({ entryPoints: ["tests/preview-lifetime.browser.mjs"],
-    bundle: true, write: false, format: "iife", globalName: "lifetime",
+  await build({ entryPoints: ["tests/preview-lifetime.browser.mjs"],
+    bundle: true, outfile: resolve(output, "lifetime.js"), format: "esm",
     define: { "process.env.NODE_ENV": '"production"' } });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  console.log(await page.evaluate(() => window.lifetime.checkLifetime()));
+  console.log(await page.evaluate(async () => (await import("./lifetime.js")).checkLifetime()));
   assert.deepEqual(errors, []);
 } finally {
   try { await browser?.close(); }

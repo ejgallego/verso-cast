@@ -2,9 +2,11 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { usePage } from "../js/preview.mjs";
+import { withPreviewRuntime } from "./browser/preview-fixture.mjs";
 import { checkEditorOwner } from "./reference-manual/widget.browser.mjs";
 
-window.checkEditorOwner = checkEditorOwner;
+window.checkEditorOwner = () => withPreviewRuntime(first =>
+  withPreviewRuntime(second => checkEditorOwner(first, second)));
 
 const check = (value, message) => { if (!value) throw Error(message); };
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;

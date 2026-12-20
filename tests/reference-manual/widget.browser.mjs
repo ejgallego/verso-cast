@@ -2,43 +2,46 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import Widget from "./widget.mjs";
 import { peer } from "./infoview-peer.mjs";
+import { previewReply } from "../browser/preview-fixture.mjs";
 
-export async function checkEditorOwner() {
+export async function checkEditorOwner(createPage, replacementPage) {
   const check = (value, message) => { if (!value) throw Error(message); };
   const act = action => React.act(async () => { await action(); });
   const uri = "file:///Page.lean";
   let version = 1;
   const calls = [], selectionSignals = [];
-  peer.session = { call(_method, params, options) {
+  peer.session = { call(method, params, options) {
+    check(method === "VersoCast.Manual.Preview.Server.document", "manual preview RPC");
     check(params.expectedVersion === undefined || params.expectedVersion === version, "selected version");
     let resolve;
     const promise = new Promise(accept => { resolve = accept; });
-    const reply = { uri, version, snapshotRef: {}, hasErrors: false, documentJson: `page ${version}`, sourceMapJson: "{}" };
-    calls.push({ signal: options.abortSignal, expected: params.expectedVersion,
-      resolve: (overrides = {}) => resolve({ ...reply, ...overrides }) });
+    const reply = previewReply(uri, version);
+    const call = { signal: options.abortSignal, expected: params.expectedVersion, read: false,
+      resolve: (version = reply.version) => resolve({ ...reply, version,
+        get documentJson() { call.read = true; return reply.documentJson; } }) };
+    calls.push(call);
     return promise;
   } };
-  let decode = (_session, signal, reply) => {
+  const onDecoded = signal => {
     check(signal instanceof AbortSignal && signal !== calls.at(-1).signal,
-      "widget gives the decoder a selection signal distinct from the composed RPC signal");
+      "the Lean snapshot holds the selection signal, distinct from the composed RPC signal");
     selectionSignals.push(signal);
-    return { ok: true, value: reply.documentJson };
   };
-  const view = ({ data }) => React.createElement("article", null, data);
+  let page = createPage(onDecoded);
   const root = createRoot(document.getElementById("app"));
   let generation = 1, hidden = false;
   const pending = new Promise(() => {});
   function Gate() { if (hidden) throw pending; return null; }
   const render = () => root.render(React.createElement(React.StrictMode, null,
     React.createElement(React.Suspense, { fallback: React.createElement("b", null, "waiting") },
-      React.createElement(Widget, { pos: { uri }, generation, decode, view }), React.createElement(Gate))));
+      React.createElement(Widget, { pos: { uri }, generation, page }), React.createElement(Gate))));
   const progress = (processing, version) =>
     peer.notify("$/lean/fileProgress", { textDocument: { uri, version }, processing });
   const current = () => document.querySelector("section").dataset.castPreviewCurrent === "true";
   try {
     await act(render);
     await act(() => calls.at(-1).resolve());
-    check(calls.length === 1 && current() && !selectionSignals[0].aborted, "initial checked page");
+    check(calls.length === 1 && calls[0].read && current() && !selectionSignals[0].aborted, "initial checked page");
     await act(() => { progress([{}]); progress([]); });
     check(calls.length === 2 && calls[0].signal.aborted && !current(),
       "batched busy/finished replaces a same-version selection exactly once");
@@ -60,7 +63,7 @@ export async function checkEditorOwner() {
     });
     check(late.signal.aborted && calls.length === 4, "edit and batched completion replace once");
     await act(() => late.resolve());
-    check(!current(), "late reply cannot revive an aborted selection");
+    check(!current() && !late.read, "late reply cannot revive an aborted selection");
     await act(() => calls.at(-1).resolve());
     check(current(), "edited page accepted");
     await act(() => peer.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [] }));
@@ -96,8 +99,8 @@ export async function checkEditorOwner() {
     await act(() => { peer.notify("stopped", undefined); peer.notify("restarted"); });
     const restarted = calls.at(-1);
     const before = selectionSignals.length;
-    await act(() => restarted.resolve({ version: 17, documentJson: "stale" }));
-    check(!current() && selectionSignals.length === before && restarted.expected === 18,
+    await act(() => restarted.resolve(17));
+    check(!current() && !restarted.read && selectionSignals.length === before && restarted.expected === 18,
       "restart retains the edit version and rejects v17 before decode");
     await act(() => { progress([{}], 17); progress([], 17); });
     check(calls.at(-1) === restarted && !restarted.signal.aborted, "stale progress after restart is inert");
@@ -123,7 +126,8 @@ export async function checkEditorOwner() {
     await act(() => progress([], version));
     check(closing.signal.aborted && calls.at(-1) !== closing, "v1 supersedes late v18 progress after close");
     await act(() => closing.resolve());
-    check(!current() && !document.querySelector("article"), "the old worker cannot publish into the reopened page");
+    check(!current() && !closing.read && !document.querySelector("article"),
+      "the old worker cannot publish into the reopened page");
     await act(() => calls.at(-1).resolve());
     check(current() && document.querySelector("article").textContent === "page 1", "reopen resets the version floor");
     const old = calls.at(-1);
@@ -154,7 +158,7 @@ export async function checkEditorOwner() {
     await act(() => calls.at(-1).resolve());
     check(current() && calls.at(-1).expected === version, "an edit alone reopens at a lower version");
     // A selected RPC session with no editor version learns its floor only on
-    // the first successful commit. Swapping the decoder keeps this selection.
+    // the first successful commit. Swapping the Lean page keeps this selection.
     version = 18;
     await act(() => {
       peer.notify("textDocument/didClose", { textDocument: { uri } });
@@ -163,13 +167,15 @@ export async function checkEditorOwner() {
     await act(() => calls.at(-1).resolve());
     const active = selectionSignals.at(-1);
     const seen = selectionSignals.length;
-    const original = decode;
-    decode = (...args) => original(...args);
+    page = replacementPage(onDecoded);
     await act(render);
-    await act(() => calls.at(-1).resolve({ version: 17, documentJson: "stale" }));
-    check(!active.aborted && !current() && selectionSignals.length === seen,
-      "decoder-only retry must check the committed floor before decoding v17");
-    decode = (...args) => original(...args);
+    check(!document.querySelector("article") && !active.aborted,
+      "replacing the Lean page drops runtime data but keeps the host selection");
+    const swapped = calls.at(-1);
+    await act(() => swapped.resolve(17));
+    check(!active.aborted && !current() && !swapped.read && selectionSignals.length === seen,
+      "a replacement page must check the committed floor before decoding v17");
+    page = replacementPage(onDecoded);
     await act(render);
     await act(() => calls.at(-1).resolve());
     check(current() && selectionSignals.at(-1) === active && selectionSignals.length === seen + 1,
@@ -206,11 +212,13 @@ export async function checkEditorOwner() {
     const previous = selectionSignals.at(-1);
     const decoded = selectionSignals.length;
     generation++;
+    page = createPage(onDecoded);
     await act(render);
     check(previous.aborted && !document.querySelector("article") && calls.at(-1).expected === 19,
       "replacement discards runtime data and keeps the open document version");
-    await act(() => calls.at(-1).resolve({ version: 18 }));
-    check(!current() && selectionSignals.length === decoded, "replacement rejects a stale reply before decode");
+    await act(() => calls.at(-1).resolve(18));
+    check(!current() && !calls.at(-1).read && selectionSignals.length === decoded,
+      "replacement rejects a stale reply before decode");
     await act(() => progress([], 19));
     await act(() => calls.at(-1).resolve());
     check(current(), "replacement recovers on matching progress");
@@ -229,11 +237,13 @@ export async function checkEditorOwner() {
     });
     check(calls.length === detached, "no requests without a runtime");
     generation = 3;
+    page = replacementPage(onDecoded);
     await act(render);
     check(calls.length > detached && calls.slice(detached).every(call => call.expected === 20) &&
       calls.filter(call => !call.signal.aborted).length === 1, "edit during loading survives");
     await act(() => inFlight.resolve());
-    check(!current() && selectionSignals.length === beforeGap, "a late reply cannot enter the detached runtime");
+    check(!current() && !inFlight.read && selectionSignals.length === beforeGap,
+      "a late reply cannot enter the detached runtime");
     await act(() => calls.at(-1).resolve());
     check(current(), "new runtime accepts the edit");
 
