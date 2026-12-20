@@ -314,6 +314,9 @@ edited block is the one outlined at the cursor and the only one highlighted, tha
 double-clicking a heading selects its source, and
 that the timing phases partition a total bounded by the observed delay. It needs VS
 Code, the Lean extension and Xvfb, and writes `_out/vscode-e2e/report.json`.
+The test selects the newest Lean extension under `~/.vscode/extensions`.
+To test a separate installation, pass `npm run test:vscode -- --extensions-dir DIR`
+where `DIR` contains the unpacked `leanprover.lean4-<version>` folder.
 
 Fixtures and the Lake patch live in [tests/reference-manual](../tests/reference-manual).
 Changes to captured renderer bodies must invalidate the widget package; its
