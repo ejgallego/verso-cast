@@ -11,16 +11,13 @@ import { createBrowserReactHostBindings } from "lean-vir/react-host-bindings";
 
 export const root = fileURLToPath(new URL("..", import.meta.url));
 
-/** The other React runtimes hosts use, React 18 (the VS Code Infoview) and
- * preact/compat (static sites), as esbuild aliases for "react". They live in
- * tests/host-runtimes: their peer ranges conflict with this package's React 19. */
+/** Bundle the React 19 host and the static site adapter separately. */
 export function hostRuntimeBuilds() {
   const modules = resolve(root, "tests/host-runtimes/node_modules");
-  if (!existsSync(resolve(modules, "preact")) || !existsSync(resolve(modules, "react")))
-    throw Error("React 18 and Preact are missing: run `npm run setup:host-runtimes`");
+  if (!existsSync(resolve(modules, "preact")))
+    throw Error("Preact is missing: run `npm run setup:host-runtimes`");
   return { nodePaths: [modules], aliases: {
     react19: {},
-    react18: { react: resolve(modules, "react"), "react-dom": resolve(modules, "react-dom") },
     preact: { react: "preact/compat", "react-dom": "preact/compat", "react/jsx-runtime": "preact/jsx-runtime" },
   } };
 }

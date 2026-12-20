@@ -3,7 +3,7 @@
 /** An error boundary for host components, with a cancellation signal for their work.
  *
  * `createBoundary(React, options)` takes the host's React, so one module serves
- * React 18 (the VS Code Infoview), React 19 and `preact/compat` (static sites).
+ * React 19 and `preact/compat` (static sites).
  * Create it once and pass `Boundary` to Cast's renderers.
  *
  * `<Boundary resetKey name inline attributes staticFallback component json>`,
@@ -66,14 +66,11 @@ function plain(value) {
 const unsubscribed = () => () => {};
 
 export function createBoundary(React, { fallback, onError } = {}) {
-  const { Component, cloneElement, createContext, createElement, isValidElement, useContext, useEffect,
+  const { Component, cloneElement, createContext, createElement, isValidElement, useContext,
     useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } = React;
   const SignalContext = createContext(null);
   const HydrationContext = createContext(null);
   const onServer = typeof document === "undefined";
-  // A layout effect runs before paint; servers run neither, and React 18 warns
-  // about layout effects there.
-  const useCommitEffect = onServer ? useEffect : useLayoutEffect;
   const showError = fallback ?? (({ name, inline, retry, attributes }) => createElement(inline ? "span" : "div",
     { ...attributes, role: "alert", "data-verso-kind": "host-error", "data-verso-host": name },
     `${name} failed to render. `,
@@ -101,7 +98,7 @@ export function createBoundary(React, { fallback, onError } = {}) {
         end() { this.hydrating = false; for (const listener of [...listeners]) listener(); },
       };
     });
-    useCommitEffect(() => store.end(), []);
+    useLayoutEffect(() => store.end(), []);
     return createElement(HydrationContext.Provider, { value: store }, children);
   }
 
