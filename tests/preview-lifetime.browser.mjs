@@ -27,9 +27,9 @@ export async function checkLifetime() {
     return React.createElement("p", null, state.status.kind);
   }
   function Gate({ hidden }) { if (hidden) throw waiting; return null; }
-  function Replacement() {
+  function Replacement({ priorStops }) {
     React.useLayoutEffect(() => {
-      check(stops === 0 && !div.querySelector("p"), "outgoing page removed before passive cleanup");
+      check(stops === priorStops && !div.querySelector("p"), "outgoing page removed before passive cleanup");
       resolve(reply);
     }, []);
     return null;
@@ -39,22 +39,26 @@ export async function checkLifetime() {
       React.createElement(Page), React.createElement(Gate, { hidden }))));
   }
   try {
-    show(false);
-    flushSync(() => root.render(React.createElement(Replacement)));
-    check(stops === 1 && !selection.signal.aborted, "only the request was retired");
-    check(decodes === 0, "removed page decoded a reply during the unmount commit");
+    for (const hidden of [false, true]) {
+      show(false);
+      if (hidden) show(true);
+      const priorStops = stops;
+      flushSync(() => root.render(React.createElement(Replacement, { priorStops })));
+      check(stops === priorStops + 1 && !selection.signal.aborted, "only the request was retired");
+      check(decodes === 0, "removed page decoded a reply during the unmount commit");
+    }
 
     show(false);
     show(true);
-    check(div.textContent.includes("waiting") && stops === 1, "hidden request remains live");
+    check(div.textContent.includes("waiting") && stops === 2, "hidden request remains live");
     flushSync(() => resolve(reply));
     show(false);
-    check(div.textContent === "ready" && starts === 2 && decodes === 1,
+    check(div.textContent === "ready" && starts === 3 && decodes === 1,
       "a hidden page must reveal its reply without restarting or decoding twice");
   } finally {
     root.unmount();
     div.remove();
   }
-  check(stops === 2, "unmount cleans up each request exactly once");
+  check(stops === 3, "unmount cleans up each request exactly once");
   return "React " + React.version + " production: removal and Suspense reveal PASS";
 }

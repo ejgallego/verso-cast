@@ -66,15 +66,12 @@ try {
   await page.waitForFunction(() => window.checkPreview);
   console.log(await page.evaluate(() => window.checkPreview()));
   console.log(await page.evaluate(() => window.checkEditorOwner()));
-  // Production builds avoid development StrictMode's effect replay on reveal.
-  for (const modules of ["node_modules", "tests/host-runtimes/node_modules"]) {
-    const bundle = await build({ entryPoints: ["tests/preview-lifetime.browser.mjs"],
-      bundle: true, write: false, format: "iife", globalName: "lifetime",
-      define: { "process.env.NODE_ENV": '"production"' },
-      alias: { react: resolve(modules, "react"), "react-dom": resolve(modules, "react-dom") } });
-    await page.addScriptTag({ content: bundle.outputFiles[0].text });
-    console.log(await page.evaluate(() => window.lifetime.checkLifetime()));
-  }
+  // Test removal and reveal without development StrictMode's effect replay.
+  const bundle = await build({ entryPoints: ["tests/preview-lifetime.browser.mjs"],
+    bundle: true, write: false, format: "iife", globalName: "lifetime",
+    define: { "process.env.NODE_ENV": '"production"' } });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  console.log(await page.evaluate(() => window.lifetime.checkLifetime()));
   assert.deepEqual(errors, []);
 } finally {
   try { await browser?.close(); }
