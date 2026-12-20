@@ -23,10 +23,9 @@ npm run test:reference-setup
 ```
 
 On Linux, `npx playwright install --with-deps chromium` also installs the system
-libraries needed by the browser tests. `setup:host-runtimes` installs React 18
-(the VS Code Infoview's) and `preact/compat` (static sites') in
-`tests/host-runtimes`, apart from the package's React 19: browser tests of
-host-facing components run on all three.
+libraries needed by the browser tests. `setup:host-runtimes` installs
+`preact/compat` in `tests/host-runtimes` for static site tests. Host-facing
+components run on both React 19 and Preact.
 
 ### Strings at the JavaScript boundary
 
@@ -105,8 +104,8 @@ Each named test below runs with `npm run <name>`.
 | `test:identity`, `test:navigation` | Retained state, focus addresses and change markers |
 | `test:widget`, `test:showcase` | Component state, callbacks, retained DOM and disposal |
 | `test:math`, `test:manual`, `test:blog`, `test:slides` | Math and genre adapters |
-| `test:snippet` | Embedding, token markup, exports, keyboard and pointer hovers, accessible descriptions and release after unmount on React 19, React 18 and `preact/compat` |
-| `test:host` | Host components and their boundary on React 19, React 18 and `preact/compat` (from `tests/host-runtimes`): SSR fallbacks, hydration, crash containment, retry, resets and signals |
+| `test:snippet` | Embedding, token markup, exports, keyboard and pointer hovers, accessible descriptions and release after unmount on React 19 and `preact/compat` |
+| `test:host` | Host components and their boundary on React 19 and `preact/compat` (from `tests/host-runtimes`): SSR fallbacks, hydration, crash containment, retry, resets and signals |
 | `test:debug` | Debug timing panel: last update, trend, auto range, fixed scales, markup and Chromium widths |
 | `test:reference-setup` | Reference-manual patching, edit-protection preflight and idempotent recovery |
 | `test:preview-server` | Actual Lean LSP/RPC references, version guards, same-version worker restart and error admission |
