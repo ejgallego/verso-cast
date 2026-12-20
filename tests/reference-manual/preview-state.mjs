@@ -13,7 +13,7 @@ export async function checkPageState(page, documentJson, settle) {
   let state, selection, controller, minimum = 18;
   const session = { call(_method, params, { abortSignal }) {
     check(!("expectedVersion" in params), "unknown version should be omitted");
-    return new Promise(resolve => calls.push({ resolve, abortSignal }));
+    return new Promise((resolve, reject) => calls.push({ resolve, reject, abortSignal }));
   } };
   const reply = version => ({ uri, version, documentJson, sourceMapJson: '{"entries":[]}',
     hasErrors: true, snapshotRef: {}, timing: [null, { nanos: -1 }] });
@@ -60,19 +60,54 @@ export async function checkPageState(page, documentJson, settle) {
     await deliver(reply(21));
     check(state.matchesSelection && state.lastGood.version === 21, "page recovers after invalid data");
 
+    // 105 days in nanoseconds exceeds Number.MAX_SAFE_INTEGER.
+    const now = performance.now.bind(performance);
+    Object.defineProperty(performance, "now", { configurable: true, value: () => now() + 105 * 86400000 });
+    try {
+      await replace();
+      await deliver({ ...reply(22), timing: [{ key: "encode", label: "Encode", nanos: 120 }] });
+      check(state.matchesSelection && state.lastGood.version === 22 &&
+        container.querySelector("[data-verso-debug-headline]").textContent.includes("server only") &&
+        container.querySelector('[data-verso-phase="encode"]').dataset.versoNanos === "120",
+        "unavailable browser time preserves the page and server phases");
+    } finally { delete performance.now; }
+
+    const lastGood = state.lastGood;
+    await replace();
+    await deliver({ ...reply(23), get timing() { throw Error("bad timing getter"); } });
+    check(state.status.kind === "error" && !state.matchesSelection && state.lastGood === lastGood,
+      "an exception processing a reply keeps the previous page disabled");
+    await replace();
+    await settle(() => calls.at(-1).reject({ get code() { throw Error("bad error getter"); } }));
+    check(state.status.kind === "error" && !state.matchesSelection && state.lastGood === lastGood,
+      "an exception processing an RPC rejection fails visibly too");
+    await replace();
+    let atAbort;
+    await deliver({ ...reply(23), get documentJson() {
+      controller.abort();
+      atAbort = window.manualPreview.entries;
+      throw Error("retired while decoding");
+    } });
+    check(atAbort === window.manualPreview.entries && state.lastGood === lastGood,
+      "a retired request's exception handler never enters Lean");
+    await replace();
+    await deliver(reply(23));
+    check(state.matchesSelection && state.lastGood.version === 23 && state.previousGood === lastGood,
+      "a valid page after an exception recovers with the correct history");
+
     // Deliver inside the next component's layout effect, after removal but
     // before passive cleanup. The old selection deliberately stays live.
     let answer, signal, delivered = false;
     session.call = (_method, _params, options) => {
       signal = options.abortSignal;
-      return { then(resolve) { answer = resolve; } };
+      return { then(resolve) { answer = resolve; return Promise.resolve(); } };
     };
     await replace();
     function Replacement() {
       React.useLayoutEffect(() => {
         if (delivered) return;
         check(!signal.aborted, "replacement layout precedes passive cleanup");
-        answer({ ...reply(22), get documentJson() { reads++; return documentJson; } });
+        answer({ ...reply(24), get documentJson() { reads++; return documentJson; } });
         delivered = true;
       }, []);
       return null;

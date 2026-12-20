@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mock } from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { build } from "esbuild";
@@ -38,6 +39,17 @@ import { createPreviewDocument } from "verso-cast/preview";
   owner.restart();
   assert.equal(current.expectedVersion, 19);
   assert.equal(current.notifiedAt, undefined);
+  const old = current;
+  const clock = mock.method(performance, "now", () => { throw Error("no clock"); });
+  try { owner.change(20); }
+  finally { clock.mock.restore(); }
+  assert.ok(old.signal.aborted, "a failed clock cannot prevent edit invalidation");
+  owner.restart();
+  const untimed = current;
+  assert.equal(untimed.expectedVersion, 20);
+  assert.equal(untimed.notifiedAt, undefined);
+  owner.progress(20, false);
+  assert.notEqual(current, untimed, "the pending edit still gets one retry after restart");
   const before = publications;
   current.signal.addEventListener("abort", () => owner.close());
   owner.restart();

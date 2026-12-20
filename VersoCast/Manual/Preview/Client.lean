@@ -92,10 +92,12 @@ def documentMethod : RuntimeM Js.String := js#"VersoCast.Manual.Preview.Server.d
 abbrev Setup := Js.Function0 (Js.UndefinedOr (Js.Function0 Unit))
 
 /-- A fresh signal per passive setup, including StrictMode replays. Native
-cleanup and both pre-entry guards remain usable after runtime retirement. -/
+cleanup and all pre-entry guards remain usable after runtime retirement.
+The compatibility hook already handles exceptions in its own callbacks. -/
 def prepareRequest (method : Js.String) (session : Infoview.RpcSession)
     (owner : Browser.AbortSignal) (params : Js.Any)
-    (resolve : Js.Object → RuntimeM Unit) (reject : Js.Any → RuntimeM Unit) : RuntimeM Setup := do
+    (resolve : Js.Object → RuntimeM Unit) (reject : Js.Any → RuntimeM Unit)
+    (onException? : Option (RuntimeM Unit) := none) : RuntimeM Setup := do
   let start ← Js.Function.ofLeanVoid fun (attempt : Browser.AbortSignal) => Browser.DomM.toRuntime do
     let signal ← Browser.AbortSignal.any (← js#[owner, attempt])
     if ← Browser.AbortSignal.aborted signal then return
@@ -104,10 +106,16 @@ def prepareRequest (method : Js.String) (session : Infoview.RpcSession)
     let pending : Js.Promise Js.Object ← Infoview.RpcSession.callWithOptions session method params options
     let succeed ← Js.Function.ofLeanVoid resolve
     let fail ← Js.Function.ofLeanVoid reject
-    let _ ← Js.Promise.thenVoidWithRejection pending
+    let handled ← Js.Promise.thenVoidWithRejection pending
       (← Browser.AbortSignal.unlessAborted signal succeed)
       (← Browser.AbortSignal.unlessAborted signal fail)
-    pure ()
+    -- A throw in either handler rejects the chained Promise. Never inspect
+    -- that exception here: even reading a foreign property can throw again.
+    if let some onException := onException? then
+      let recover ← Js.Function.ofLeanVoid fun (_ : Js.Any) => onException
+      let guarded ← Browser.AbortSignal.unlessAborted signal recover
+      -- The native void guard returns undefined, including after abort.
+      discard <| Js.Promise.catchValue handled (JsHandleView.unsafeCast guarded)
   Browser.AbortSignal.setup start
 
 end VersoCast.Manual.Preview

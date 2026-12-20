@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Lean FRO LLC. Released under Apache-2.0.
 import { createElement, useInsertionEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { acceptsVersion } from "./preview-document.mjs";
+import { acceptsVersion, browserNow } from "./preview-document.mjs";
 
 export function useCommit(committed, token) {
   // Retire the token on replacement or removal before other layout effects
@@ -13,8 +13,9 @@ export function useCommit(committed, token) {
   }, [token]);
 }
 
-// VIR has no performance clock binding. Supply integer nanoseconds to Lean.
-const clock = () => Math.round(performance.now() * 1e6);
+// Timing is optional. Lean checks the range of every nanosecond reading.
+const nanos = ms => Number.isFinite(ms) ? Math.round(ms * 1e6) : undefined;
+const clock = () => nanos(browserNow());
 
 function attemptFor(selection, committed) {
   if (!selection || selection.signal.aborted) return { selection: null };
@@ -27,8 +28,7 @@ function attemptFor(selection, committed) {
     start: (setup, failed) => () => {
       if (selection.signal.aborted) return;
       live = true;
-      const at = selection.notifiedAt;
-      attempt.notified = Number.isFinite(at) ? Math.round(at * 1e6) : undefined;
+      attempt.notified = nanos(selection.notifiedAt);
       attempt.requested = clock();
       let cleanup;
       try { cleanup = setup(); }

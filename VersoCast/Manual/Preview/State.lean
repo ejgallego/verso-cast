@@ -38,10 +38,10 @@ private def State.accept (old : State) (attempt : Js.Object) (page : Loaded)
     | none => none
   { attempt, latest := some page, previous, update := some update }
 
-private abbrev Clock := Js.Function0 (Js Float)
+private abbrev Clock := Js.Function0 (Js.UndefinedOr (Js Float))
 
-private def readClock (clock : Clock) : RuntimeM Nat := do
-  return (← JsValue.toFloat (← Js.Function.call0 clock)).toUInt64.toNat
+private def readClock (clock : Clock) : RuntimeM (Option Nat) := do
+  natField? (Js.erase (← Js.Function.call0 clock))
 
 private def serverPhases (reply : Js.Object) : RuntimeM (Array Debug.Phase) := do
   let raw ← Js.Object.get reply (← js#"timing")
@@ -102,10 +102,10 @@ private def prepare (decode : Decoder) (method : Js.String) (attempt : Js.Object
     publish none fun old => { old with attempt, error := some message, update := some update }
   let receive (reply : Js.Object) : RuntimeM Unit := do
     unless ← current do return
-    let received ← readClock clock
+    let received? ← readClock clock
     let result ← decode session signal reply fun file version => do
       return (← Js.strictEqual uri file) && (← eligible attempt version) && (← current)
-    let decoded ← readClock clock
+    let decoded? ← readClock clock
     unless ← current do return
     match result with
     | .error message => fail "invalid" s!"Invalid manual preview: {message}"
@@ -115,17 +115,19 @@ private def prepare (decode : Decoder) (method : Js.String) (attempt : Js.Object
       let page := snapshot.page
       let version := Js.erase (← JsValue.ofFloat page.version.toFloat)
       unless ← eligible attempt version do return
-      let some requested ← natField? (← Js.Object.get attempt (← js#"requested")) | return
       let timing : Timing := {
         version := page.version, bytes, server := ← serverPhases reply
-        notified? := ← natField? (← Js.Object.get attempt (← js#"notified")), requested, received, decoded }
+        notified? := ← natField? (← Js.Object.get attempt (← js#"notified"))
+        requested? := ← natField? (← Js.Object.get attempt (← js#"requested"))
+        received?, decoded? }
       let update ← LeanRef.toJSL (Update.success timing)
       let props ← js%{ "value" := (← LeanRef.toJSL snapshot), "selection" := selection,
         "version" := version, "hasErrors" := (← JsValue.ofBool page.hasErrors) }
       let loaded : Loaded := ⟨page.uri, page.version, props⟩
       publish (some version) fun old => old.accept attempt loaded update
   let setup ← prepareRequest method session signal (Js.erase params) receive
-    fun error => do if ← current then fail "failed" (← rejection error)
+    (fun error => do if ← current then fail "failed" (← rejection error))
+    (some (fail "failed" "Could not process the preview response."))
   let start : Js.Function2 Setup (Js.Function0 Unit) Setup :=
     JsHandleView.unsafeCast (← Js.Object.get attempt (← js#"start"))
   Js.Function.call2 start setup (← Js.Function.ofLean0Void (fail "failed" "Could not start the preview request"))
@@ -143,12 +145,12 @@ private def createTiming : RuntimeM (FunctionComponent Props) := do
       let done ← Js.UndefinedOr.undefined (α := Js.Function0 Unit)
       if (← missing raw) || (← Js.strictEqual raw (← Ref.get last)) then return done
       let clock : Clock := JsHandleView.unsafeCast (← Js.Object.get props (← js#"clock"))
-      let committed ← readClock clock
+      let committed? ← readClock clock
       let update : JSL Update := JsHandleView.unsafeCast raw
       Ref.set last (Js.Nullable.ofJs update)
       let previous : Debug.Report ← LeanRef.fromJSL report
       let next := match ← LeanRef.fromJSL update with
-        | .success timing => timing.record committed previous
+        | .success timing => timing.record committed? previous
         | .failure kind => recordFailure previous kind
       Js.Function.callVoid setReport (SetStateAction.ofValue (← LeanRef.toJSL next))
       return done

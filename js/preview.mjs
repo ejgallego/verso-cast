@@ -5,7 +5,7 @@ export { Preview, PreviewContent, PreviewTiming } from "./preview-host.mjs";
 // Temporary compatibility for Run. Remove everything below after migration.
 // See the retirement checklist in doc/RENDERING.md.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { acceptsVersion } from "./preview-document.mjs";
+import { acceptsVersion, browserNow } from "./preview-document.mjs";
 import { pageElement, useCommit } from "./preview-host.mjs";
 
 let nextUpdateId = 0;
@@ -76,7 +76,7 @@ export function usePage(selection, decode, request = nativeRequest) {
       publish(previous => ({ ...previous, lastUpdate, status: { kind: "error", message } }));
     };
     const receive = reply => {
-      const received = performance.now();
+      const received = browserNow();
       if (reply?.uri !== selection.uri || !acceptsVersion(selection, reply.version) ||
           typeof reply.documentJson !== "string" || typeof reply.sourceMapJson !== "string" ||
           typeof reply.hasErrors !== "boolean" ||
@@ -86,12 +86,13 @@ export function usePage(selection, decode, request = nativeRequest) {
       }
       const { hasErrors, version } = reply;
       const result = decode(selection.session, selection.signal, reply);
-      const decoded = performance.now();
+      const decoded = browserNow();
       // Decoding may call foreign code; invalidation/reentry must still win.
       if (!current() || !acceptsVersion(selection, version)) return;
       if (!result.ok) { failed(`Invalid manual preview: ${result.error}`, "invalid"); return; }
-      const phases = [...serverTiming(reply),
-        { key: "decode", label: "Decode", nanos: Math.round(Math.max(0, decoded - received) * 1e6) }];
+      const phases = serverTiming(reply);
+      if (Number.isFinite(decoded - received))
+        phases.push({ key: "decode", label: "Decode", nanos: Math.round(Math.max(0, decoded - received) * 1e6) });
       const lastUpdate = { id: ++nextUpdateId, ok: true, version,
         bytes: utf8Bytes(reply.documentJson), phases, times: { notified, requested, received, decoded } };
       const lastGood = { selection, decode, value: result.value, version, hasErrors };
@@ -123,7 +124,7 @@ export function usePage(selection, decode, request = nativeRequest) {
       if (selection.signal.aborted) return;
       live = true;
       notified = Number.isFinite(selection.notifiedAt) ? selection.notifiedAt : undefined;
-      requested = performance.now();
+      requested = browserNow();
       let cleanup;
       try { cleanup = setup(); }
       catch {

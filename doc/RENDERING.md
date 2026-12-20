@@ -261,7 +261,10 @@ Mount `PreviewTiming` once in the header, even when hidden. Its layout effect
 records one measurement per displayed update, from the edit notification
 (or request) through commit. The browser supplies clock readings. Lean builds
 a typed `Debug.Report` with up to 30 samples and renders `Debug.Panel` directly.
-Hiding debug preserves history. Omitting the component skips the report.
+If the browser clock is unavailable, out of order or beyond JavaScript's
+safe integer range in nanoseconds, the page still loads and the report uses
+only server phases. Hiding debug preserves history. Replacing the runtime
+resets it. Omitting the component skips the report.
 
 `state.status.kind` is `idle`, `loading`, `ready` or `error`. `state.lastGood`
 carries the accepted `value`, `version`, advisory `hasErrors` and originating
@@ -297,7 +300,9 @@ passive cleanup alone could permit decoding after removal. Abort stays in
 passive cleanup. A new `page` component type remounts the entire page state,
 so a replacement runtime cannot receive the old runtime's snapshot. Unmount
 before disposing the runtime. Non-blank RPC `invalidParams` messages reach
-the panel. Other request failures use a generic message.
+the panel. Other request failures use a generic message. If processing a
+reply or rejection throws, the panel reports an error and keeps the last
+successful page disabled until a fresh request succeeds.
 
 `Config.createRenderers` runs once with cached styles and returns a function
 from the displayed `PageInfo` and `matchesSelection : Bool` to extension handlers. Create stable extension
