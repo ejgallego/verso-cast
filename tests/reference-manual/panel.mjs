@@ -1,5 +1,5 @@
 import React from "react";
-import { renderPage, usePage } from "../../js/preview.mjs";
+import { PreviewContent, PreviewTiming } from "../../js/preview.mjs";
 
 // Demo chrome, not part of the headless acquisition API.
 // Controls wrap in a narrow infoview; the status keeps its own one-line row so
@@ -10,61 +10,6 @@ const headerStyle = { display: "grid", gap: ".25em", position: "sticky",
 const controlsStyle = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: ".25em 1em" };
 const statusStyle = { margin: 0, minWidth: 0, height: "1.4em", lineHeight: "1.4em",
   whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
-
-function kilobytes(bytes) {
-  const tenths = Math.floor((bytes + 50) / 100);
-  return `${Math.floor(tenths / 10)}.${tenths % 10} kB`;
-}
-
-const nanos = ms => Math.round(ms * 1e6);
-
-/** Partition one update from its start (the edit notification, else the request)
- * to the commit that showed it, as consecutive phases. The total is measured on
- * its own; an inconsistent sample falls back to the server phases, with a warning. */
-export function measure(update, committed, first) {
-  const { notified, requested, received, decoded } = update.times ?? {};
-  const server = update.phases.filter(phase => phase.key !== "decode");
-  const serverNanos = server.reduce((sum, phase) => sum + phase.nanos, 0);
-  const start = notified ?? requested;
-  const label = `${notified !== undefined ? "Last edit" : first ? "Initial preview" : "Refresh"} · v${update.version}`;
-  const ordered = [start, requested, received, decoded, committed].every(Number.isFinite) &&
-    start <= requested && requested <= received && received <= decoded && decoded <= committed;
-  if (!ordered || serverNanos > nanos(received - requested))
-    return { measurement: { label, span: "server only", phases: server,
-      about: "Only the phases measured by the server are included. Browser timings were inconsistent." },
-      warning: "Browser readings were inconsistent with the server's; showing the server phases." };
-  const phases = [
-    ...(notified !== undefined ? [{ key: "lean", label: "Lean", nanos: nanos(requested - notified) }] : []),
-    ...server,
-    { key: "transport", label: "Transfer", nanos: nanos(received - requested) - serverNanos },
-    { key: "decode", label: "Decode", nanos: nanos(decoded - received) },
-    { key: "render", label: "Render", nanos: nanos(committed - decoded) }];
-  return {
-    measurement: { label, span: notified !== undefined ? "edit → commit" : "request → commit",
-      phases, total: nanos(committed - start),
-      about: notified !== undefined
-        ? "From the edit notification to the React commit that shows the page. Lean runs until Lean reports the file processed and the page is requested: elaboration, the kernel check and progress reporting. Keystroke-to-notification and paint are not measured."
-        : "From the request to the React commit that shows the page. Earlier elaboration is not measured; the request waits for nothing that Lean already finished." } };
-}
-
-// Updates shown in the trend strip.
-const trendLength = 30;
-
-// The timing outlives the page render: recording it must not re-render the document.
-function createTimingStore() {
-  let value = { measurement: null, details: [], notes: [], history: [] };
-  const listeners = new Set();
-  return {
-    get: () => value,
-    set(next) { value = next; for (const listener of listeners) listener(); },
-    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-  };
-}
-
-function TimingPanel({ store, debugPanel }) {
-  const report = React.useSyncExternalStore(store.subscribe, store.get);
-  return debugPanel ? React.createElement(debugPanel, { reportJson: JSON.stringify(report) }) : null;
-}
 
 const toggle = (label, checked, set, title) => React.createElement("label", { style: { whiteSpace: "nowrap" }, title },
   React.createElement("input", { type: "checkbox", checked, onChange: event => set(event.target.checked) }), ` ${label}`);
@@ -121,24 +66,6 @@ export function PanelView({ bridge, state, position, reveal, retry }) {
     section.current.style.setProperty("--cast-shell-height", `${header.current?.offsetHeight ?? 0}px`);
     node.scrollIntoView({ block: "nearest" });
   });
-  const [store] = React.useState(createTimingStore);
-  const recorded = React.useRef({ lastId: null, completed: 0 });
-  // Runs after the commit that shows this update's page: the measurement's end.
-  React.useEffect(() => {
-    const update = state.lastUpdate;
-    if (!update || update.id === recorded.current.lastId) return;
-    recorded.current.lastId = update.id;
-    const previous = store.get();
-    if (!update.ok) {
-      store.set({ ...previous, details: [...previous.details.filter(([key]) => key !== "last update"),
-        ["last update", update.kind || "failed"]] });
-      return;
-    }
-    const { measurement, warning } = measure(update, performance.now(), recorded.current.completed++ === 0);
-    const total = measurement.total ?? measurement.phases.reduce((sum, phase) => sum + phase.nanos, 0);
-    store.set({ measurement, details: [["payload", kilobytes(update.bytes)]], notes: warning ? [warning] : [],
-      history: [...previous.history, { label: measurement.label, total }].slice(-trendLength) });
-  }, [state.lastUpdate, store]);
   const message = retry ? "Lean could not finish checking this file." :
     state.status.kind === "loading" ? "Loading page…" :
     state.status.kind === "error" ? state.status.message :
@@ -154,18 +81,7 @@ export function PanelView({ bridge, state, position, reveal, retry }) {
         toggle("Follow cursor", followCursor, setFollowCursor),
         debug && toggle("Highlight changes", highlightChanges, setHighlightChanges)),
       React.createElement("p", { role: "status", title: message, style: statusStyle }, message),
-      debug && React.createElement("div", { "data-cast-debug": true },
-        React.createElement(TimingPanel, { store, debugPanel: bridge.debugPanel }))),
-    renderPage(bridge, state, { debug, cursor: followCursor ? cursor : null,
+      React.createElement(PreviewTiming, { state, visible: debug })),
+    React.createElement(PreviewContent, { state, debug, cursor: followCursor ? cursor : null,
       highlightChanges: debug && highlightChanges }));
-}
-
-export function PreviewPanel({ owner, processing, selection, position, decode, view, locate, debugPanel, reveal }) {
-  const state = usePage(selection, decode);
-  React.useLayoutEffect(() => {
-    if (state.matchesSelection) owner.commit(selection, state.lastGood.version);
-    else if (state.status.kind === "error") owner.reject(selection);
-  }, [owner, selection, state.matchesSelection, state.lastGood, state.status.kind]);
-  return React.createElement(PanelView, { retry: processing === "failed" ? owner.refresh : undefined,
-    bridge: { view, locate, debugPanel }, state, position, reveal });
 }

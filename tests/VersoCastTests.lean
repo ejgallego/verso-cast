@@ -19,6 +19,7 @@ public import VersoCastTests.Navigation
 public import VersoCastTests.Changes
 import VersoCastTests.SourceMap
 import VersoCastTests.PreviewChanges
+import VersoCastTests.PreviewTiming
 import VersoCastTests.Style
 import VersoCastTests.Markdown
 meta import VersoCast.Renderer

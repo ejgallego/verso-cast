@@ -13,6 +13,7 @@ public import VersoCast.SourceMap
 public import VersoCast.Debug.Types
 public import VersoCast.Renderer.Style.Sheet
 public import VersoCast.Manual.Preview.Changes
+public import VersoCast.Manual.Preview.Timing
 public import VersoCast.Manual.Codec
 public meta import VersoCast.SourceMap.Concrete
 public meta import VersoCast.Manual.Preview.Server

@@ -1,34 +1,14 @@
 /- Copyright (c) 2026 Lean FRO LLC. Released under Apache 2.0 license.
 Author: Emilio J. Gallego Arias -/
 module
-public import VersoCast.Manual
+public import VersoCast.Manual.Preview.State
 public import VersoCast.Manual.Preview.Changes
-public import VersoCast.SourceMap
-public import Vir.Browser.Types
-public import Vir.Infoview.Client.Types
 public meta import VersoCast.Manual.Preview.Server
 
 public section
 namespace VersoCast.Manual.Preview
 open Lean.Vir Lean.Vir.React
 open scoped Lean.Vir.Js
-
-/-- Immutable provenance of a rendered page, not permission to execute it.
-Keep snapshotRef on the ordinary RPC path and use only its captured session.
-The signal belongs to the originating selection, not the preview request. -/
-structure PageInfo where
-  session : Infoview.RpcSession
-  signal : Browser.AbortSignal
-  uri : String
-  version : Nat
-  snapshotRef : Js.Any
-  hasErrors : Bool
-
-/-- Opaque to JavaScript; the native request hook retains this through a LeanRef. -/
-structure Snapshot where
-  document : Verso.Doc.Part Verso.Genre.Manual
-  sourceMap : SourceMap
-  page : PageInfo
 
 /-- Stable extension factories run once. The returned function receives the
 displayed page and a derived matchesSelection flag, never a mutable freshness
@@ -39,14 +19,34 @@ structure Config where
       let handlers ← Manual.createRenderers styles
       pure fun _ _ => handlers
 
-/-- Native React composes these with the public usePage/renderPage helpers.
+/-- Prepare the passive effect for one request. Its result is a native setup
+whose cleanup can abort the request even after the runtime retires. -/
+abbrev Request := Js.Function3 Infoview.RpcSession Browser.AbortSignal Js.Object Setup
+
+private def createRequest : RuntimeM Request := do
+  let method ← documentMethod
+  let paramsKey ← js#"params"
+  let resolveKey ← js#"resolve"
+  let rejectKey ← js#"reject"
+  Js.Function.ofLean3 fun (session : Infoview.RpcSession) (owner : Browser.AbortSignal)
+      (handlers : Js.Object) => do
+    -- Compatibility for the native usePage hook.
+    let params ← Js.Object.get handlers paramsKey
+    let resolve : Js.Function1 Js.Object Unit := JsHandleView.unsafeCast (← Js.Object.get handlers resolveKey)
+    let reject : Js.Function1 Js.Any Unit := JsHandleView.unsafeCast (← Js.Object.get handlers rejectKey)
+    prepareRequest method session owner params (Js.Function.callVoid resolve) (Js.Function.callVoid reject)
+
+/-- Pass `page` to the preview host. The request and decoder adapters
+remain available during migration from the native usePage hook.
 decode reports malformed fields or document data; unexpected runtime failures propagate.
-view expects the props renderPage supplies: data; previous, an earlier snapshot
-of the same runtime to mark changes against (omitted, null or data itself for
-none); matchesSelection and debug, booleans that default to false; and
-cursorLine and cursorCharacter, an LSP position to follow (none unless both
-are non-negative safe integers). -/
+PreviewContent supplies data and an optional previous snapshot of this
+runtime for change marking. matchesSelection and debug default to false.
+The view follows cursorLine and cursorCharacter only when both coordinates
+are non-negative safe integers. -/
 structure Bridge where
+  /-- Stable component for the lifetime of this generation. -/
+  page : FunctionComponent Props
+  request : Request
   decode : Js.Function3 Infoview.RpcSession Browser.AbortSignal Js.Object Js.Object
   view : FunctionComponent (Props.WithData Snapshot)
   /-- `locate(data, path)`: where the top-level block or heading at a render path
@@ -69,37 +69,20 @@ private def changedPaths (previous current : Snapshot) : Array String :=
       previous.document current.document {}
   else #[]
 
-/-- An omitted or null JavaScript value, tested through VIR's checked wrappers. -/
-private def missing (value : Js.Any) : RuntimeM Bool := do
-  if Js.Nullable.isNull (Js.Nullable.ofJs value) then return true
-  Js.UndefinedOr.isUndefined (Js.UndefinedOr.ofJs value)
-
-/-- `renderPage` supplies `previous` as another decoded snapshot of this runtime,
+/-- `PreviewContent` supplies `previous` as another decoded snapshot of this runtime,
 like `data`; JavaScript props are untyped, so this restates their type. -/
 private def asSnapshotRef (value : Js.Any) : JSL Snapshot :=
   JsHandleView.unsafeCast value
 
-private def natField? (raw : Js.Any) : RuntimeM (Option Nat) := do
-  let some number ← Js.cast? (target := Js Float) raw | return none
-  let value ← JsValue.toFloat number
-  if !(← Js.Number.isInteger value) || value < 0 || value > 9007199254740991 then
-    return none
-  return some value.toUInt64.toNat
-
 private def decodeError (error : String) : RuntimeM Js.Object :=
   js%{ "ok" := (← JsValue.ofBool false), "error" := (← error.toJs) }
 
-/-- Prepare the Lean decoder and renderer once per runtime. Request ownership and
-UI chrome stay in the native host, so cleanup does not need a healthy interpreter. -/
+/-- Prepare the request, decoder and renderer once per runtime. The host owns
+selection and UI state. Cleanup does not need a healthy interpreter. -/
 def create (config : Config := {}) : RuntimeM Bridge := do
   let styles ← Renderer.Styles.create
   let renderers ← config.createRenderers styles
-  let documentJsonKey ← js#"documentJson"
-  let sourceMapJsonKey ← js#"sourceMapJson"
-  let uriKey ← js#"uri"
-  let versionKey ← js#"version"
-  let hasErrorsKey ← js#"hasErrors"
-  let snapshotRefKey ← js#"snapshotRef"
+  let decodeSnapshot ← createDecoder
   let matchesSelectionKey ← js#"matchesSelection"
   let debugKey ← js#"debug"
   let cursorLineKey ← js#"cursorLine"
@@ -107,32 +90,10 @@ def create (config : Config := {}) : RuntimeM Bridge := do
   let previousKey ← js#"previous"
   let decode ← Js.Function.ofLean3 fun (session : Infoview.RpcSession)
       (signal : Browser.AbortSignal) (reply : Js.Object) => do
-    let get (key : Js.String) := Js.Object.get reply key
-    let stringField? (key : Js.String) := do Js.cast? (target := Js.String) (← get key)
-    let some encoded ← stringField? documentJsonKey |
-      decodeError "Expected documentJson to be a string"
-    let some encodedMap ← stringField? sourceMapJsonKey |
-      decodeError "Expected sourceMapJson to be a string"
-    let some uri ← stringField? uriKey |
-      decodeError "Expected uri to be a string"
-    let some version ← natField? (← get versionKey) |
-      decodeError "Expected version to be a non-negative safe integer"
-    let some hasErrors ← Js.cast? (target := Js Bool) (← get hasErrorsKey) |
-      decodeError "Expected hasErrors to be a boolean"
-    let encoded ← JsValue.toString encoded
-    let encodedMap ← JsValue.toString encodedMap
-    let decoded := do
-      let document ← Lean.Json.parse encoded >>= Lean.fromJson?
-      let sourceMap ← Lean.Json.parse encodedMap >>= Lean.fromJson?
-      return (document, sourceMap)
-    match decoded with
+    match ← decodeSnapshot session signal reply (fun _ _ => pure true) with
     | .error error => decodeError error
-    | .ok (document, sourceMap) =>
-      let page : PageInfo := {
-        session, signal, version, uri := ← JsValue.toString uri
-        snapshotRef := ← get snapshotRefKey
-        hasErrors := ← JsValue.toBool hasErrors }
-      let value ← LeanRef.toJSL ({ document, sourceMap, page } : Snapshot)
+    | .ok (snapshot, _) =>
+      let value ← LeanRef.toJSL snapshot
       js%{ "ok" := (← JsValue.ofBool true), "value" := value }
   let view ← FunctionComponent.ofLean fun props => do
     let data ← Props.WithData.data props
@@ -181,6 +142,6 @@ def create (config : Config := {}) : RuntimeM Bridge := do
         js%{ "line" := (← JsValue.ofFloat point.line.toFloat), "character" := (← JsValue.ofFloat point.character.toFloat) }
       js%{ "found" := (← JsValue.ofBool true),
         "range" := (← js%{ "start" := (← position range.start), "end" := (← position range.end) }) }
-  return { decode, view, locate }
+  return { page := ← createPage decodeSnapshot view, request := ← createRequest, decode, view, locate }
 
 end VersoCast.Manual.Preview

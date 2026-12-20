@@ -3,10 +3,18 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import katex from "katex";
 import { createMathComponent } from "verso-cast/katex";
-import { usePage, renderPage } from "verso-cast/preview";
+import { Preview, PreviewContent, PreviewTiming, createPreviewDocument, usePage, renderPage } from "verso-cast/preview";
 import * as React from "react";
 import { createBoundary } from "verso-cast/boundary";
 
+const owner = createPreviewDocument("file:///Page.lean");
+let selected;
+const disconnect = owner.connect({}, ({ selection }) => { selected = selection; });
+assert.equal(selected.uri, "file:///Page.lean");
+disconnect();
+assert.ok(selected.signal.aborted);
+for (const component of [Preview, PreviewContent, PreviewTiming])
+  assert.equal(typeof component, "function");
 assert.equal(typeof usePage, "function");
 assert.equal(renderPage({}, { lastGood: null }), null);
 

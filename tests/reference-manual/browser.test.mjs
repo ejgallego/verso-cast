@@ -72,6 +72,10 @@ const html = (await readFile(resolve(root, "examples/browser/index.html"), "utf8
 await writeFile(resolve(output, "index.html"), html);
 await build({ absWorkingDir: root, entryPoints: ["tests/reference-manual/browser.mjs"],
   outfile: resolve(output, "app.js"), bundle: true, format: "esm", target: "es2022" });
+// The public entry still exports the old hook. A Lean consumer must tree-shake
+// its state machine and transport. esbuild can retain the shared React import.
+assert.doesNotMatch(await readFile(resolve(output, "app.js"), "utf8"),
+  /function (usePage|nativeRequest)\(/, "bundled legacy preview code");
 // Sanity check that these really are different elaborated documents.
 assert.notEqual(await readFile(resolve(output, "intro.json"), "utf8"),
   await readFile(resolve(output, "empty.json"), "utf8"));
@@ -380,8 +384,11 @@ try {
   assert.equal(await page.evaluate(() => window.manualPreview.abortedCount), 1,
     "switching pages aborts the held request, whose reply deliberately ignores abort");
   assert.equal(await page.locator('#app [data-verso-extension="Verso.Genre.Manual.InlineLean.Inline.name"]').count(), 0);
+  const beforeLateReply = await page.evaluate(() => window.manualPreview.entries);
   assert.equal(await page.evaluate(() => window.manualPreview.release()), 1,
     "the stale reply is delivered and its React work drained before checking the page");
+  assert.equal(await page.evaluate(() => window.manualPreview.entries), beforeLateReply,
+    "an aborted success never enters Wasm");
   assert.equal(await page.evaluate(() => window.manualPreview.pendingCount), 0);
   await heading("The Empty Type").waitFor();
   await page.screenshot({ path: resolve(output, "empty.png"), fullPage: true });
@@ -484,6 +491,34 @@ try {
   await page.locator('[data-cast-preview-current="true"]').waitFor();
   assert.equal(await page.evaluate(() => window.manualPreview.signalPreserved), true,
     "the refreshed page retains the new selection's signal");
+  const hidden = await page.evaluate(async () => {
+    const preview = window.manualPreview;
+    preview.hold(true);
+    await preview.edit();
+    const calls = preview.calls;
+    await preview.hide(true);
+    const fallback = document.getElementById("app").textContent.includes("Waiting for page");
+    await preview.release();
+    await preview.hide(false);
+    return { fallback, refetched: preview.calls !== calls, accepted: preview.referencePreserved };
+  });
+  assert.deepEqual(hidden, { fallback: true, refetched: false, accepted: true });
+  const rejected = await page.evaluate(async () => {
+    const preview = window.manualPreview;
+    await preview.edit();
+    await preview.edit();
+    const before = preview.entries;
+    await preview.reject({ code: -32602, message: "obsolete request" });
+    const after = preview.entries;
+    await preview.reject({ code: -32602, message: "active request" });
+    preview.hold(false);
+    return { obsolete: after - before, active: preview.entries > after };
+  });
+  assert.deepEqual(rejected, { obsolete: 0, active: true }, "only the live rejection enters Wasm");
+  await page.getByText("active request", { exact: true }).waitFor();
+  await page.evaluate(() => window.manualPreview.edit());
+  await page.locator('[data-cast-preview-current="true"]').waitFor();
+  console.log(await page.evaluate(() => window.manualPreview.checkPageState()));
   // The generated Lean-side decoder constructs Part from the parsed JS value.
   // Keep it separate from the retained widget's controlled RPC lifecycle gate.
   for (const [index, sample] of pages.entries()) {

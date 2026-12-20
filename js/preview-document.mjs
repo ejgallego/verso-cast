@@ -1,7 +1,19 @@
 // Copyright (c) 2026 Lean FRO LLC. Released under Apache-2.0.
 
+// An edit must invalidate the old selection even when it cannot be timed.
+export function browserNow() {
+  try { return performance.now(); }
+  catch { return undefined; }
+}
+
+export function acceptsVersion(selection, version) {
+  return Number.isSafeInteger(version) && version >= 0 &&
+    (selection.expectedVersion === undefined || version === selection.expectedVersion) &&
+    (selection.minVersion === undefined || version >= selection.minVersion);
+}
+
 /** One open document in one host. The host forwards events for this URI and
- * supplies a stable session in a layout effect. An RPC session can restart
+ * connects a stable session for the lifetime of each generation. An RPC session can restart
  * without starting a new document epoch. Closing ends the current epoch.
  * Only a connected generation holds an RPC session and a React setter. */
 export function createPreviewDocument(uri) {
@@ -26,7 +38,7 @@ export function createPreviewDocument(uri) {
       const open = facts;
       const { signal } = controller;
       selection = Object.freeze({ uri, session: connection.session, expectedVersion, signal,
-        get notifiedAt() { return signal.aborted ? undefined : open.editedAt; },
+        get notifiedAt() { return signal.aborted ? undefined : open.edit?.at; },
         get minVersion() { return open.minVersion; } });
     }
     connection?.publish({ selection, epoch, processing });
@@ -64,7 +76,7 @@ export function createPreviewDocument(uri) {
     connect(session, publish) {
       const token = { session, publish };
       connection = token;
-      replace(facts.editedAt !== undefined && processing === "idle" ? "pending" : "none");
+      replace(facts.edit && processing === "idle" ? "pending" : "none");
       return () => {
         if (connection !== token) return;
         connection = undefined;
@@ -79,12 +91,12 @@ export function createPreviewDocument(uri) {
       facts = { reopening: true };
       replace();
     },
-    change(version, at = performance.now()) {
+    change(version, at = browserNow()) {
       if (!Number.isSafeInteger(version) || version < 0 ||
           (!facts.reopening && facts.minVersion !== undefined && version < facts.minVersion)) return;
       closed = false;
       expectedVersion = version;
-      facts = { minVersion: version, editedAt: at };
+      facts = { minVersion: version, edit: { at } };
       processing = "busy";
       replace();
     },
@@ -96,13 +108,13 @@ export function createPreviewDocument(uri) {
       if (!reason && !stopped) return;
       stopped = !!reason;
       processing = "idle";
-      if (stopped) facts.editedAt = undefined;
+      if (stopped) facts.edit = undefined;
       replace();
     },
     restart() {
       stopped = false;
       processing = "idle";
-      replace(facts.editedAt !== undefined ? "pending" : "none");
+      replace(facts.edit ? "pending" : "none");
     },
     refresh() {
       if (processing !== "failed") return;
@@ -112,10 +124,11 @@ export function createPreviewDocument(uri) {
 
     // Only the commit that displayed this page consumes the pending edit.
     commit(source, version) {
-      if (!source || source !== selection || source.signal.aborted) return;
+      if (!source || source !== selection || source.signal.aborted ||
+          !acceptsVersion(source, version)) return;
       facts.reopening = false;
       facts.minVersion = version;
-      facts.editedAt = undefined;
+      facts.edit = undefined;
       retry = "none";
     },
     reject(source) {

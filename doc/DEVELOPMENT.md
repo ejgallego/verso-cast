@@ -219,7 +219,7 @@ After an upgrade changes the Manual revision or dependency pins, move the old
 `.local/reference-manual` directory to a new name to preserve your edits, then
 rerun setup from the Cast root. The helper won't replace the old copy for you.
 
-For an editor preview:
+Use the Lean VS Code extension 0.0.246 or newer for the React 19 editor preview.
 
 ```sh
 node tools/setup-reference-manual.mjs --build
@@ -335,8 +335,13 @@ responsibility:
 - `Manual/Preview.lean` and `Manual/Preview/Server.lean` are the opt-in checked-page
   Lean bridge and server API. The core renderer and ordinary Manual adapter do
   not import them. `Manual/Codec.lean` is independent of preview acquisition.
-- `js/preview.mjs` owns native React requests and cancellation, not document
-  decoding or rendering. `js/katex.mjs` is the optional native math component.
+- `Manual/Preview/Client.lean` prepares guarded RPCs and decodes snapshots.
+  `State.lean` owns page state, and `Timing.lean` builds typed reports.
+  `js/preview-document.mjs` tracks the open file across runtime changes.
+  `js/preview-host.mjs` connects React commits and the browser clock. The
+  [compatibility API](RENDERING.md#retiring-the-javascript-preview-api)
+  in `js/preview.mjs` is scheduled for removal after Run migrates.
+- `js/katex.mjs` is the optional native math component.
   `js/boundary.mjs` is the error boundary that host components mount in.
 - `tests/reference-manual/widget.mjs` maps Infoview events to selected pages;
   `panel.mjs` supplies demo-only chrome. Other test `.mjs` files drive Node or
