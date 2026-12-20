@@ -5,7 +5,8 @@ import { createBrowserHostBindings } from "lean-vir/host-bindings";
 import { createBrowserReactHostBindings } from "lean-vir/react-host-bindings";
 import { openReactRuntime } from "../../tools/browser-runtime.mjs";
 import { pages } from "./pages.mjs";
-import { usePage } from "../../js/preview.mjs";
+import { Preview } from "../../js/preview.mjs";
+import { checkPageState } from "./preview-state.mjs";
 import { PanelView } from "./panel.mjs";
 
 // Controlled RPC transport only: real Wasm, Lean decoder, Cast, React and DOM.
@@ -90,17 +91,20 @@ const lifecycle = [];
 // Observe committed state in a test-only layout effect, never a precommit
 // publication callback. Production request and presentation code are unchanged.
 const revealed = [];
-function TestHost({ selection, position, request, decode, view, locate, debugPanel, inspect }) {
-  if (typeof request !== "function") throw Error("Missing Lean request factory");
-  bridgeHandles = { decode, view, locate };
-  const state = usePage(selection, decode, request);
+function TestHost({ selection, position, page, decode, view, locate, inspect }) {
+  if (typeof page !== "function") throw Error("Missing Lean preview component");
+  bridgeHandles = { page, decode, view, locate };
+  return React.createElement(Preview, { selection, page, panel: TestPanel,
+    bridge: { view, locate }, position, inspect });
+}
+function TestPanel({ state, bridge, position, inspect }) {
   React.useLayoutEffect(() => {
     if (!state.matchesSelection) return;
     loadedValue = state.lastGood.value;
     loadedPage = inspect(state.lastGood.value);
     lifecycle.push("committed");
   }, [state.lastGood, state.matchesSelection, inspect]);
-  return React.createElement(PanelView, { bridge: { view, locate, debugPanel }, state, position,
+  return React.createElement(PanelView, { bridge, state, position,
     reveal: range => revealed.push(range) });
 }
 let uri = "file:///Manual/Intro.lean";
@@ -164,9 +168,10 @@ window.manualPreview = {
   },
   get calls() { return calls; },
   get revealed() { return [...revealed]; },
+  checkPageState: () => checkPageState(bridgeHandles.page, documents[1], settle),
   async checkBridgeGuards() {
     const { decode, view, locate } = bridgeHandles;
-    // Call the Lean bridge directly: usePage rejects these replies before decoding.
+    // Call the Lean bridge directly: the preview can reject these replies before decoding.
     const decodeBad = [
       ["documentJson", 42], ["sourceMapJson", null], ["uri", undefined],
       ["hasErrors", "false"], ["version", 1.5], ["version", -1],

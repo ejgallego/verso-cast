@@ -1,9 +1,9 @@
 import React from "react";
 import { EditorContext, EnvPosContext, useClientNotificationEffect, useServerNotificationEffect,
   useEvent, useRpcSession } from "@leanprover/infoview";
-import { createPreviewDocument } from "../../js/preview.mjs";
+import { createPreviewDocument, Preview } from "../../js/preview.mjs";
 import VirShell from "__VIR_SHELL__";
-import { PreviewPanel } from "./panel.mjs";
+import { PanelView } from "./panel.mjs";
 
 const DocumentOwner = React.createContext(null);
 
@@ -13,7 +13,7 @@ function ReferencePage({ uri, ...bridge }) {
     React.createElement(PageAtUri, { key: uri, uri, ...bridge }));
 }
 
-function PageAtUri({ uri, position, request, decode, view, locate, debugPanel }) {
+function PageAtUri({ uri, position, page: Page, ...bridge }) {
   const session = useRpcSession();
   const editor = React.useContext(EditorContext);
   const owner = React.useContext(DocumentOwner);
@@ -21,8 +21,8 @@ function PageAtUri({ uri, position, request, decode, view, locate, debugPanel })
   // A Suspense hide disconnects layout effects while the request stays live.
   React.useEffect(() => owner.connect(session, setPage), [owner, session]);
   const reveal = React.useCallback(range => { editor.revealLocation({ uri, range }).catch(() => {}); }, [editor, uri]);
-  return React.createElement(PreviewPanel, { ...page, key: page.epoch, owner,
-    position, request, decode, view, locate, debugPanel, reveal });
+  return React.createElement(Preview, { key: page.epoch, page: Page, owner, selection: page.selection,
+    panel: PanelView, bridge, position, reveal, retry: page.processing === "failed" ? owner.refresh : undefined });
 }
 
 // VIR replaces its loaded component on each package generation. Observe the

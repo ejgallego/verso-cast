@@ -13,6 +13,9 @@ public meta import Vir.Infoview.Widget
 meta import all CastManualPreview.Extensions
 meta import all VersoCast.Manual
 meta import all VersoCast.Manual.Preview
+meta import all VersoCast.Manual.Preview.Client
+meta import all VersoCast.Manual.Preview.State
+meta import all VersoCast.Manual.Preview.Timing
 meta import all VersoCast.Highlighting
 meta import all VersoCast.Renderer
 meta import all VersoCast.Renderer.Style
@@ -119,7 +122,6 @@ private def previewInfo (value : JSL VersoCast.Manual.Preview.Snapshot) : Runtim
 @[vir_export]
 def View : RuntimeM (FunctionComponent Infoview.PanelWidgetProps) := do
   let bridge ← previewFactory
-  let debugPanel ← VersoCast.Debug.PanelFromJson
   let inspect ← Js.Function.ofLean previewInfo
   let pageHostKey ← js#"pageHost"
   let selectionKey ← js#"selection"
@@ -129,9 +131,9 @@ def View : RuntimeM (FunctionComponent Infoview.PanelWidgetProps) := do
     -- This extra prop is a native component supplied by our Widget.Module.
     let some host ← VersoCast.Renderer.hostElementType? props pageHostKey |
       jsx%{<p role="alert">{ProofWidgets.Html.text "The preview widget lacks its page component."}</p>}
-    let input ← js%{ "uri" := uri, "position" := pos, "request" := bridge.request,
+    let input ← js%{ "uri" := uri, "position" := pos, "page" := bridge.page,
       "decode" := bridge.decode, "view" := bridge.view, "locate" := bridge.locate,
-      "debugPanel" := debugPanel, "inspect" := inspect,
+      "inspect" := inspect,
       "selection" := (← Js.Object.get props selectionKey) }
     Node.createElement host input (← Js.Array.empty)
 

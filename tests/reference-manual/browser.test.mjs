@@ -72,6 +72,10 @@ const html = (await readFile(resolve(root, "examples/browser/index.html"), "utf8
 await writeFile(resolve(output, "index.html"), html);
 await build({ absWorkingDir: root, entryPoints: ["tests/reference-manual/browser.mjs"],
   outfile: resolve(output, "app.js"), bundle: true, format: "esm", target: "es2022" });
+// The public entry still exports the old hook. A Lean consumer must tree-shake
+// its state machine and transport. esbuild can retain the shared React import.
+assert.doesNotMatch(await readFile(resolve(output, "app.js"), "utf8"),
+  /function (usePage|nativeRequest)\(/, "bundled legacy preview code");
 // Sanity check that these really are different elaborated documents.
 assert.notEqual(await readFile(resolve(output, "intro.json"), "utf8"),
   await readFile(resolve(output, "empty.json"), "utf8"));
@@ -514,6 +518,7 @@ try {
   await page.getByText("active request", { exact: true }).waitFor();
   await page.evaluate(() => window.manualPreview.edit());
   await page.locator('[data-cast-preview-current="true"]').waitFor();
+  console.log(await page.evaluate(() => window.manualPreview.checkPageState()));
   // The generated Lean-side decoder constructs Part from the parsed JS value.
   // Keep it separate from the retained widget's controlled RPC lifecycle gate.
   for (const [index, sample] of pages.entries()) {
