@@ -1,7 +1,12 @@
 // Copyright (c) 2026 Lean FRO LLC. Released under Apache-2.0.
-import { createElement, useEffect, useInsertionEffect, useMemo, useRef, useState } from "react";
-import { acceptsVersion } from "./preview-document.mjs";
 export { createPreviewDocument } from "./preview-document.mjs";
+export { Preview, PreviewContent, PreviewTiming } from "./preview-host.mjs";
+
+// Temporary compatibility for Run. Remove everything below after migration.
+// See the retirement checklist in doc/RENDERING.md.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { acceptsVersion } from "./preview-document.mjs";
+import { pageElement, useCommit } from "./preview-host.mjs";
 
 let nextUpdateId = 0;
 
@@ -34,7 +39,8 @@ function nativeRequest(session, signal, { params, resolve, reject }) {
   };
 }
 
-/** The host owns selection.signal: abort it before replacing a selection or
+/** @deprecated Use Preview with bridge.page. Retire after Run migrates (doc/RENDERING.md).
+ * The host owns selection.signal: abort it before replacing a selection or
  * stopping its execution owners. Selection is immutable and cursor-independent.
  * expectedVersion is exact when known. A host may supply a live minVersion
  * to reject older replies across retries when the exact version is unknown.
@@ -128,14 +134,7 @@ export function usePage(selection, decode, request = nativeRequest) {
     } };
   }, [selection, decode, request]);
 
-  // Retire the token on replacement or removal before other layout effects
-  // can deliver a reply. Suspense disconnects layout effects on hide, but
-  // keeps insertion effects. Only touch the ref here: abort can notify hosts
-  // synchronously and must stay in passive cleanup.
-  useInsertionEffect(() => {
-    committed.current = attempt?.token;
-    return () => { committed.current = null; };
-  }, [attempt]);
+  useCommit(committed, attempt?.token);
   useEffect(() => attempt?.start(), [attempt]);
 
   const matchesRequest = !!attempt && state.attempt === attempt.token;
@@ -150,17 +149,7 @@ export function usePage(selection, decode, request = nativeRequest) {
     status, matchesSelection };
 }
 
-/** Opaque Lean data is forwarded unchanged; native React owns its reachability.
- * cursor, an LSP {line, character} in the displayed page's version, outlines the
- * block or heading there. highlightChanges marks the blocks that changed from
- * state.previousGood. */
-export function renderPage(bridge, state, { debug = false, cursor = null, highlightChanges = false } = {}) {
-  if (!state.lastGood) return null;
-  const data = state.lastGood.value;
-  // The view treats a missing `previous` or cursor as none.
-  return createElement(bridge.view, {
-    data, previous: highlightChanges ? state.previousGood?.value : undefined,
-    matchesSelection: state.matchesSelection, debug,
-    cursorLine: cursor?.line, cursorCharacter: cursor?.character,
-  });
+/** @deprecated Mount PreviewContent with the Lean page state. */
+export function renderPage(bridge, state, options) {
+  return pageElement(bridge.view, state, options);
 }

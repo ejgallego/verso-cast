@@ -14,6 +14,7 @@
     "js/boundary.mjs",
     "js/katex.mjs",
     "js/preview-document.mjs",
+    "js/preview-host.mjs",
     "js/preview.mjs",
     "ORIGIN.md"
   ],
