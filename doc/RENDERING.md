@@ -218,44 +218,56 @@ They are not part of the generic Manual adapter. See the
 
 ### Optional checked-page preview
 
-`VersoCast.Manual.Preview.create` prepares the RPC request, decoder and view
-once per VIR runtime. Pass the same bridge to the headless helpers from
-`verso-cast/preview` on each render.
+Create a stable `bridge ← VersoCast.Manual.Preview.create` once per VIR
+runtime. Pass `bridge.page` to the host as `page`. The Lean component owns the
+request, decoder, page history and timing. The host supplies its toolbar,
+editor connection and any execution controls.
 
 ```js
-const state = usePage(selection, bridge.decode, bridge.request);
-return renderPage(bridge, state, { debug, cursor, highlightChanges });
+import { useEffect, useState } from "react";
+import { Preview, PreviewContent, PreviewTiming } from "verso-cast/preview";
+
+function Panel({ state, debug, cursor, highlightChanges }) {
+  return <>
+    <PreviewTiming state={state} visible={debug} />
+    <PreviewContent state={state} debug={debug} cursor={cursor}
+      highlightChanges={highlightChanges} />
+  </>;
+}
+
+function Connected({ owner, page, session, ...options }) {
+  const [document, publish] = useState({ selection: null, epoch: 0 });
+  useEffect(() => owner.connect(session, publish), [owner, session]);
+  return <Preview key={document.epoch} owner={owner} selection={document.selection}
+    page={page} panel={Panel} {...options} />;
+}
 ```
 
-The Lean request factory composes the host and attempt signals, starts the RPC
-in a passive effect and guards both Promise continuations before entering Wasm.
-The native cleanup also runs on runtime disposal. Hosts with their own decoder
-can still call `usePage(selection, decode)` for native transport. Both paths
-use the same validation, timing and history logic.
+Create one `owner = createPreviewDocument(uri)` per open document **above**
+the replaceable widget so it hears edits even when no runtime is mounted.
+Forward edits to `owner.change(version)`, progress to `owner.progress(version, busy)`
+or `owner.fail(version)`, and server events to `owner.stop(reason)` and
+`owner.restart()`. Use `owner.refresh()` for an explicit retry after fatal
+progress. Call `owner.close()` on close. A new open of the same URI gets a
+fresh epoch and can start with a lower version. See the
+[reference widget](../tests/reference-manual/widget.mjs).
 
-For editor hosts, create one `createPreviewDocument(uri)` per open document
-above the replaceable runtime. Connect each generation in a passive effect.
+Connect the generation's session in a passive effect. The returned cleanup
+detaches it. `Preview` calls `owner.commit` in a layout effect for the matching
+displayed page, advancing the minimum version and consuming the pending edit
+once. A request error calls `owner.reject` to allow one retry on idle.
 
-```js
-const [page, setPage] = useState({ selection: null, epoch: 0 });
-useEffect(() => owner.connect(session, setPage), [owner, session]);
-```
+Mount `PreviewTiming` once in the header, even when hidden. Its layout effect
+records one measurement per displayed update, from the edit notification
+(or request) through commit. The browser supplies clock readings. Lean builds
+a typed `Debug.Report` with up to 30 samples and renders `Debug.Panel` directly.
+Hiding debug preserves history. Omitting the component skips the report.
 
-The returned cleanup detaches that session. Render the preview with
-`key={page.epoch}` so close and reopen discard the old history. Forward edits
-to `owner.change(version)`, progress to `owner.progress(version, busy)` or
-`owner.fail(version)`, and server events to `stop(reason)` and `restart()`.
-Use `close()` on document close. The host keeps listening through runtime
-replacement. In a layout effect after a successful matching render, call
-`owner.commit(page.selection, state.lastGood.version)` to advance the version
-floor and consume the edit timestamp. Call `owner.reject(page.selection)`
-on a request error to allow one retry on idle.
-
-`state.lastGood` carries the accepted `value`, `version`, advisory `hasErrors`,
-and the originating `selection` and `decode`. Use that selection's session and
-signal with the displayed snapshot. Require `matchesSelection` for live actions.
-A hidden Suspense subtree can receive its reply while its layout effects are
-disconnected. Selection invalidation still takes effect immediately.
+`state.status.kind` is `idle`, `loading`, `ready` or `error`. `state.lastGood`
+carries the accepted `value`, `version`, advisory `hasErrors` and originating
+`selection`. Use its session and signal with the displayed snapshot. Require
+`state.matchesSelection` for live actions. A hidden Suspense subtree can receive
+a reply while its layout effects are disconnected.
 
 `bridge.locate(data, path)` returns `{found, range}`: the LSP range of the
 top-level block or heading at a render path in a decoded snapshot, for
@@ -268,27 +280,24 @@ older page's ranges address an older version.
 map, without a request. While `matchesSelection` is false the editor's cursor
 addresses a newer version: keep passing the last one until the page catches up.
 `highlightChanges` marks the blocks that changed from `state.previousGood`, the
-last page of an earlier version of the same file. The hook retains that page,
-one more decoded page, and the view compares the pair once.
+last earlier version of the same file. Lean compares each pair once. A
+same-version refresh preserves that comparison.
 
-The native host owns an immutable selection `{session, uri, signal,
-expectedVersion?}`. Use a cursor-independent RPC session whose environment
-contains the imported server module. Abort the selection's signal **before**
-replacing it or publishing `null`, and stop its execution owners at that same
-boundary. A replacement session gets a new selection; cursor-only renders keep
-the same object. The hook owns a separate request controller and aborts it on
-unmount, including when decoding/rendering fails. Cleanup never calls Wasm.
-Replacing the decoder also starts a new request; an old decoder's pending reply
-cannot become current. A bridge and its opaque snapshots belong to their owning
-runtime: unmount the preview before disposing that runtime. Replacing the
-bridge, for example with one from a restarted runtime, hides the old runtime's
-pages: `lastGood` and `previousGood` are `null` until the new decoder accepts a
-page, so a view never receives another runtime's snapshot.
-Toolbar, status presentation and editor event mapping belong to the host;
-the reference-manual demo illustrates them without making them library policy.
-The hook preserves non-blank `invalidParams` messages from the preview RPC
-(for example, when a file has no Verso document) and uses a generic message
-for other request failures.
+Each immutable selection carries `{session, uri, signal, expectedVersion?}`.
+Use a cursor-independent RPC session whose environment contains the server
+module. The owner aborts the selection synchronously on replacement. Stop
+execution owners at the same boundary. When the exact version is unknown,
+the live `minVersion` still applies before decoding and publishing.
+
+Lean uses a separate abortable passive effect for each request. Native guards
+on both Promise branches prevent entry into a retired runtime. A small React
+insertion effect maintains the committed attempt identity. This is a tested
+React 19 assumption. A layout cleanup would lose replies while hidden and a
+passive cleanup alone could permit decoding after removal. Abort stays in
+passive cleanup. A new `page` component type remounts the entire page state,
+so a replacement runtime cannot receive the old runtime's snapshot. Unmount
+before disposing the runtime. Non-blank RPC `invalidParams` messages reach
+the panel. Other request failures use a generic message.
 
 `Config.createRenderers` runs once with cached styles and returns a function
 from the displayed `PageInfo` and `matchesSelection : Bool` to extension handlers. Create stable extension
@@ -297,8 +306,7 @@ the returned callbacks. `PageInfo.snapshotRef` is the exact native RPC reference
 send it only through its captured `PageInfo.session`, not a newer cursor session.
 Never stringify, clone or reconstruct that reference, and never use a version
 as a React key. `PageInfo.signal` is the exact native `AbortSignal` from the
-selection passed to `decode(session, signal, reply)`, not the preview request's
-composed signal. It is not part of the RPC reply.
+original selection. The composed signal belongs only to the request.
 `matchesSelection` becomes false while last-good content is retained; pass it
 to interactive children to disable stale controls without changing their keys.
 It is a local display flag, not a server freshness lease.
@@ -311,7 +319,28 @@ and disclosure state remain visible during loading or failure, but that does
 not grant it current execution authority. Cursor-only renders with unchanged
 inputs do not request the document again.
 
-The optional server API is `VersoCast.Manual.Preview.Server`:
+#### Retiring the JavaScript preview API
+
+`usePage(selection, decode[, request])` and `renderPage` are deprecated.
+Existing hosts may keep using them during the Verso Run migration. New hosts
+should use the components above. The reference manual checks that its bundle
+excludes the deprecated hook and its native transport.
+
+Cast owns removal in the first follow-up after Run switches its default branch
+and pin to the Lean page. Track these steps with the migration.
+
+- [ ] Verify Run uses `bridge.page`, `PreviewContent` and `PreviewTiming` and
+  passes placement, cancellation, restart, replay and live editor checks.
+- [ ] Check downstream imports. Delete the compatibility block in
+  `js/preview.mjs`, including the native transport and duplicate history.
+  Remove the old request and decoder adapters once their callers are gone.
+- [ ] Move remaining native decoder fixture tests to the compiled page. Keep
+  removal, hidden reply, stale version, error and worker regressions. Remove
+  deprecated package exports and their consumer assertions together.
+
+#### Server API
+
+The optional server module is `VersoCast.Manual.Preview.Server`.
 
 - `withPage` captures one final snapshot's metadata, environment, options
   and evaluated `Part Manual`. It waits for checking and diagnostic reporting;
