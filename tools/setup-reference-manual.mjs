@@ -123,10 +123,6 @@ async function setup() {
   const refreshHint = `The existing copy was left untouched. Move ${destination} aside to preserve your edits, then rerun setup.`;
   if (run(destination, "git", ["rev-parse", "HEAD"], true).trim() !== manualRevision)
     throw Error(`The reference manual revision changed. ${refreshHint}`);
-  if (await readFile(resolve(destination, "lean-toolchain"), "utf8") !==
-      await readFile(resolve(root, "lean-toolchain"), "utf8"))
-    throw Error("Reference manual and Cast toolchains differ");
-
   const marker = resolve(destination, ".cast-preview.json");
   let state;
   if (await exists(marker)) {
@@ -167,6 +163,11 @@ async function setup() {
       lakefile: hash(await readFile(resolve(destination, "lakefile.lean"))), sources: {} };
     await writeFile(resolve(destination, ".git/info/exclude"), "\n/.cast-preview.json\n/.cast-preview/\n/cast-preview/\n/.vir/\n/.beam/\n");
   }
+  // The initial fixture patch also aligns the Manual with Cast’s Lean patch release.
+  if (await readFile(resolve(destination, "lean-toolchain"), "utf8") !==
+      await readFile(resolve(root, "lean-toolchain"), "utf8"))
+    throw Error("Reference manual and Cast toolchains differ");
+
   state.dependencies = dependencies;
   state = await refreshPreview(destination, state, helpers);
   run(root, "lake", ["exe", "cast-assets"]);

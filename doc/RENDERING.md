@@ -19,9 +19,8 @@ shared stylesheet, `Renderer.Style.sheet`, gives them their look. The document
 renders it as a React `<style>` element with `href`/`precedence`: React 19
 moves it into the page head and keeps one copy per page, and React SSR emits it
 once ahead of the markup. Its id follows the sheet's content, so documents
-from Cast builds with different sheets each keep their own. Under React 18,
-such as the Lean infoview, it stays inside the document, where it is not
-displayed. `Renderer.Style.Sheet` has no imports, so a static HTML emitter can
+from Cast builds with different sheets each keep their own.
+`Renderer.Style.Sheet` has no imports, so a static HTML emitter can
 ship the same text.
 
 When the host already supplies the sheet, set `includeStylesheet := false`
@@ -524,8 +523,7 @@ let highlighter ← Highlighting.Highlighter.create {
     its tokens.
   - Server rendering emits no open hover.
   - An unmounted highlighter holds nothing alive. `test:snippet` checks this,
-    and the rest of its hover behaviour, on React 19, React 18 and
-    `preact/compat`.
+    and the rest of its hover behaviour, on React 19 and `preact/compat`.
 - **Theming.** Set `--verso-hover-bg`, `--verso-hover-text`,
   `--verso-hover-border` and `--verso-token-hover` on any ancestor. In VS Code
   they fall back to the editor's hover-widget colours.
@@ -665,7 +663,7 @@ placement, a Blueprint graph. Cast mounts each one inside the host's error
 boundary, so a component that throws replaces only itself.
 
 In JavaScript, create the boundary once per React runtime, with the host's
-React: React 18 (the VS Code Infoview), React 19, or `preact/compat`.
+React 19 instance or `preact/compat`.
 
 ```js
 import { createBoundary } from "verso-cast/boundary";
@@ -677,10 +675,7 @@ In Lean, create the host components once, in the component factory, and map
 extensions to mounts:
 
 ```lean
-let found ← names.filterMapM fun name => do
-  return (← Renderer.hostComponent? registry (← JsValue.ofString name)).map (name, ·)
-let host ← Renderer.HostComponents.create boundary fun name =>
-  (found.find? (·.1 == name)).map (·.2)
+let host ← Renderer.HostComponents.fromRegistry boundary registry names
 let renderers : Renderers g := {
   host? := some host
   hostBlock? := fun
@@ -690,12 +685,13 @@ let renderers : Renderers g := {
     | _ => none }
 ```
 
-- **Lookup.** `Renderer.hostComponent? registry name` returns an own property
+- **Lookup.** `Renderer.hostElementType? registry name` returns an own property
   of the registry that is a component: a function, or one of React's component
   objects (`memo`, `forwardRef`, `lazy`). Anything else, including inherited
   properties such as `toString`, is `none`. A name the host lacks leaves the
   extension to `renderBlock?` / `renderInline?` and then to the visible
-  fallback.
+  fallback. Existing callers of `hostComponent?` and `HostComponents.create`
+  can keep their original signatures.
 - **Props.** A mount's props are JSON, so no Lean closure or runtime handle
   reaches the component, and server and client renders receive the same
   values. The boundary parses them once per text, so arrays and objects keep

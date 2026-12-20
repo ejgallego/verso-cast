@@ -32,3 +32,9 @@ diff --git a/lakefile.lean b/lakefile.lean
  @[default_target]
  lean_exe "generate-tutorials" where
    root := `TutorialMain
+diff --git a/lean-toolchain b/lean-toolchain
+--- a/lean-toolchain
++++ b/lean-toolchain
+@@ -1 +1 @@
+-leanprover/lean4:v4.37.0
++leanprover/lean4:v4.37.1

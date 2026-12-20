@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import * as React19 from "react";
@@ -18,11 +17,24 @@ const requireRuntime = createRequire(resolve(root, "tests/host-runtimes/package.
 // Server rendering through the Lean renderer: client-only components never run.
 const never = () => { throw Error("a client-only component ran on the server"); };
 const ssrRegistry = { "run-placement": never, "blueprint-graph": never, "blueprint-theorem": never, badge: never };
+let documentHtml;
 const { runtime } = await openTestRuntime("+VersoCastTests.HostComponents:vir");
 try {
+  const wrappers = { fn: never, memo: React19.memo(never),
+    forward: React19.forwardRef(never), lazy: React19.lazy(never) };
+  const registry = Object.assign(Object.create({ inherited: never }), wrappers, {
+    element: React19.createElement("i"), local: { $$typeof: Symbol("react.memo") }, tag: "span",
+  });
+  for (const key of [...Object.keys(registry), "inherited", "missing"]) {
+    const { typed, legacy } = runtime.call("VersoCastTests.HostComponents.lookup", registry, key);
+    assert.equal(typed, wrappers[key] ?? null, key);
+    assert.equal(legacy, typed, key);
+  }
   const { Boundary } = createBoundary(React19);
   const View = runtime.call("VersoCastTests.HostComponents.create", Boundary, ssrRegistry);
-  const html = renderToStaticMarkup(React19.createElement(View, { version: 1 }));
+  const document = React19.createElement(View, { version: 1 });
+  documentHtml = renderToString(document);
+  const html = renderToStaticMarkup(document);
   assert.match(html, /<figure class="vir-verso-block" data-verso-block="[^"]+" data-verso-kind="host-component" data-verso-extension="blueprint-graph" data-static="graph">Graph of 3 nodes<\/figure>/,
     "a mount's static fallback stands in on the server, with the block's attributes");
   assert.doesNotMatch(html, /data-run|data-badge|data-theorem|role="alert"/, "client-only components render nothing");
@@ -36,11 +48,9 @@ try {
 const throwing = () => { throw Error("must not run"); };
 // Static markup for the exact-output checks; hydration needs React's
 // Suspense markers, so the selective tree renders to a hydratable string.
-const react18Server = requireRuntime("react-dom/server");
 const preactServer = requireRuntime("preact-render-to-string").renderToString;
 const serverRenderers = {
   react19: [React19, renderToStaticMarkup, renderToString],
-  react18: [requireRuntime("react"), react18Server.renderToStaticMarkup, react18Server.renderToString],
   preact: [requireRuntime("preact/compat"), preactServer, preactServer],
 };
 const hydration = {}, selective = {};
@@ -62,7 +72,7 @@ for (const [label, [React, render, hydratable]] of Object.entries(serverRenderer
   assert.equal(hydration[label], '<i data-fallback="yes" data-verso-block="b1">static</i>',
     `${label}: the static fallback carries the mount's attributes`);
 }
-console.log("Host components SSR: static fallbacks with attributes, client-only components, checked lookup and fallbacks on React 19, React 18 and preact/compat PASS");
+console.log("Host components SSR: static fallbacks with attributes, client-only components, checked lookup and fallbacks on React 19 and preact/compat PASS");
 
 const directory = resolve(root, "_out/host-components");
 await stageProgram("VersoCastTests.HostComponents", directory);
@@ -75,9 +85,6 @@ for (const [name, alias] of Object.entries(builds)) {
 <div id="app"></div><script type="module" src="${name}.js"></script></html>`);
 }
 
-const fixture = resolve(directory, "document-18.html");
-execFileSync(process.execPath, ["tests/host-runtimes/host-ssr.mjs", fixture], { cwd: root, stdio: "inherit" });
-const document18 = await readFile(fixture, "utf8");
 const { server, url } = await serveDemo(directory);
 let browser;
 try {
@@ -92,12 +99,7 @@ async function check(name) {
   const page = await browser.newPage();
   page.setDefaultTimeout(15_000);
   const errors = [];
-  // React 18's development build also re-dispatches errors a boundary
-  // caught as global error events; the assertions below show containment.
-  const expected = /unknown node bad|component failed|reporter failed|graph loader failed/;
-  page.on("pageerror", error => {
-    if (!(name === "react18" && expected.test(error.message))) errors.push(error.message);
-  });
+  page.on("pageerror", error => errors.push(error.message));
   // React reports caught errors on the console, and the boundary a failing reporter.
   page.on("console", message => {
     if (message.type() === "error" && !/unknown node bad|component failed|reporter failed|graph loader failed|BlueprintGraph|Fails|Lazy|error boundary/i
@@ -219,8 +221,8 @@ async function check(name) {
   }
   assert.equal(await page.locator("#cyclic [role=alert]").count(), 0, `${label}: cyclic attributes compare`);
 
-  if (name === "react18") {
-    await page.evaluate(html => window.castHost.hydrateDocument(html), document18);
+  if (name === "react19") {
+    await page.evaluate(html => window.castHost.hydrateDocument(html), documentHtml);
     const graph = page.locator("#whole figure[data-graph]");
     await graph.waitFor();
     assert.ok(await page.evaluate(() => window.castHost.preserved()), "hydration preserves the article");
