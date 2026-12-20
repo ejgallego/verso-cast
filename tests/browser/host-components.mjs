@@ -1,4 +1,4 @@
-// Bundled once per runtime: React 19, React 18 (the VS Code Infoview) and
+// Bundled once per runtime: React 19 (including the VS Code Infoview) and
 // preact/compat (static sites), by aliasing "react". The Lean renderer's
 // bindings import "react" too, so the whole page runs on the selected runtime.
 import * as React from "react";

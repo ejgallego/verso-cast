@@ -395,14 +395,13 @@ private partial def renderPart (styles : Styles) (renderers : Renderers g) (fing
   return ← jsx%{<section @props={props}>{heading}{Js.Array.ofArray content}{Js.Array.ofArray subParts}</section>}
 
 /-- The shared document stylesheet. React 19 hoists it into the document head
-and keeps one copy per page; older hosts keep it in place, where it is not displayed. -/
+and keeps one copy per page; other hosts may keep it in place, where it is not displayed. -/
 private def stylesheet (styles : Styles) (options : Options g) : ReactM Node := do
   unless options.includeStylesheet do return Node.ofJs (← Js.Nullable.null (α := Node))
   let props ← Js.Object.empty
   Js.Object.set props styles.strings.keys.href styles.sheetId
   Js.Object.set props styles.strings.keys.precedence styles.sheetId
-  -- React 18 escapes text children during SSR, but the HTML parser reads
-  -- style contents as raw text. Only the fixed library sheet goes here.
+  -- The HTML parser reads style contents as raw text. Only the fixed library sheet goes here.
   Js.Object.set props (← js#"dangerouslySetInnerHTML") (← js%{ "__html" := styles.sheet })
   Node.createElement (← ElementType.tag styles.strings.values.styleTag) props (← Js.Array.empty)
 

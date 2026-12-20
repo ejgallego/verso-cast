@@ -165,8 +165,7 @@ try {
   await browser.close();
 }
 
-// Chromium, live, on each runtime hosts use: React 19, React 18 (the VS Code
-// Infoview) and preact/compat (static sites), from tests/host-runtimes. Hovers
+// Chromium on React 19 and preact/compat (static sites). Hovers
 // open on a resting pointer, at their token, outside the scrolling pre and
 // inside the viewport; other code closes them; clicks reach the hook once.
 const { nodePaths, aliases: builds } = hostRuntimeBuilds();
@@ -397,11 +396,7 @@ async function checkHovers(name) {
   page.setDefaultTimeout(15_000);
   const errors = [];
   let testingFailure = false;
-  // React 18 development builds re-dispatch caught errors on window.
-  page.on("pageerror", error => {
-    if (!(testingFailure && name === "react18" && error.message.includes("host hover failed")))
-      errors.push(error.message);
-  });
+  page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => {
     if (message.type() === "error" && !(testingFailure && /host hover failed|<HostHover>/.test(message.text())))
       errors.push(message.text());

@@ -19,9 +19,8 @@ shared stylesheet, `Renderer.Style.sheet`, gives them their look. The document
 renders it as a React `<style>` element with `href`/`precedence`: React 19
 moves it into the page head and keeps one copy per page, and React SSR emits it
 once ahead of the markup. Its id follows the sheet's content, so documents
-from Cast builds with different sheets each keep their own. Under React 18,
-such as the Lean infoview, it stays inside the document, where it is not
-displayed. `Renderer.Style.Sheet` has no imports, so a static HTML emitter can
+from Cast builds with different sheets each keep their own.
+`Renderer.Style.Sheet` has no imports, so a static HTML emitter can
 ship the same text.
 
 When the host already supplies the sheet, set `includeStylesheet := false`
@@ -555,8 +554,7 @@ let highlighter ← Highlighting.Highlighter.create {
     its tokens.
   - Server rendering emits no open hover.
   - An unmounted highlighter holds nothing alive. `test:snippet` checks this,
-    and the rest of its hover behaviour, on React 19, React 18 and
-    `preact/compat`.
+    and the rest of its hover behaviour, on React 19 and `preact/compat`.
 - **Theming.** Set `--verso-hover-bg`, `--verso-hover-text`,
   `--verso-hover-border` and `--verso-token-hover` on any ancestor. In VS Code
   they fall back to the editor's hover-widget colours.
@@ -696,7 +694,7 @@ placement, a Blueprint graph. Cast mounts each one inside the host's error
 boundary, so a component that throws replaces only itself.
 
 In JavaScript, create the boundary once per React runtime, with the host's
-React: React 18 (the VS Code Infoview), React 19, or `preact/compat`.
+React 19 instance or `preact/compat`.
 
 ```js
 import { createBoundary } from "verso-cast/boundary";

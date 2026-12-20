@@ -1,5 +1,5 @@
 // Mounts VersoCastTests.SnippetCapabilities.HoverView for snippet-capabilities.mjs.
-// Bundled once per runtime (React 19, React 18, preact/compat) by aliasing "react".
+// Bundled once per runtime (React 19, preact/compat) by aliasing "react".
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { createBoundary } from "verso-cast/boundary";
