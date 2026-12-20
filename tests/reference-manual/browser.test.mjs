@@ -72,10 +72,6 @@ const html = (await readFile(resolve(root, "examples/browser/index.html"), "utf8
 await writeFile(resolve(output, "index.html"), html);
 await build({ absWorkingDir: root, entryPoints: ["tests/reference-manual/browser.mjs"],
   outfile: resolve(output, "app.js"), bundle: true, format: "esm", target: "es2022" });
-// The public entry still exports the old hook. A Lean consumer must tree-shake
-// its state machine and transport. esbuild can retain the shared React import.
-assert.doesNotMatch(await readFile(resolve(output, "app.js"), "utf8"),
-  /function (usePage|nativeRequest)\(/, "bundled legacy preview code");
 // Sanity check that these really are different elaborated documents.
 assert.notEqual(await readFile(resolve(output, "intro.json"), "utf8"),
   await readFile(resolve(output, "empty.json"), "utf8"));
@@ -285,10 +281,6 @@ try {
   });
   assert.equal((await revealed()).length, count, "non-Element dblclick targets are ignored without throwing");
   const guards = await page.evaluate(() => window.manualPreview.checkBridgeGuards());
-  for (const { field, reply } of guards.decodeBad) {
-    assert.equal(reply.ok, false, `bridge.decode rejects malformed ${field} without throwing`);
-    assert.ok(reply.error?.includes(field), `bridge.decode names the invalid field: ${field}`);
-  }
   assert.deepEqual(guards.locateBad, [{ found: false }, { found: false }, { found: false }, { found: false }],
     "bridge.locate tolerates missing data or non-string paths");
   assert.equal(guards.omittedHeading, "Introduction", "bridge.view tolerates omitted optional props");

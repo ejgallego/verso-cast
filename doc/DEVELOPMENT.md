@@ -109,7 +109,7 @@ Each named test below runs with `npm run <name>`.
 | `test:debug` | Debug timing panel: last update, trend, auto range, fixed scales, markup and Chromium widths |
 | `test:reference-setup` | Reference-manual patching, edit-protection preflight and idempotent recovery |
 | `test:preview-server` | Actual Lean LSP/RPC references, version guards, same-version worker restart and error admission |
-| `test:preview-client` | Compiled Lean preview in React 19 StrictMode and production, runtime replacement, stale replies, batched editor progress, Suspense and unmount. Separate checks cover the deprecated JavaScript hook. |
+| `test:preview-client` | Compiled Lean preview in React 19 StrictMode and production, malformed and stale replies, RPC failures, batched editor progress, Suspense, runtime replacement and disposal |
 | `test:reference-manual` | Six real Manual pages and a hover tour, generated-codec rendering parity, consumer extensions and widget lifecycle |
 | `test:json-safe` | Generated native writer, matched public SDK, typed Manual observations on both Wasm profiles |
 
@@ -338,9 +338,8 @@ responsibility:
 - `Manual/Preview/Client.lean` prepares guarded RPCs and decodes snapshots.
   `State.lean` owns page state, and `Timing.lean` builds typed reports.
   `js/preview-document.mjs` tracks the open file across runtime changes.
-  `js/preview-host.mjs` connects React commits and the browser clock. The
-  [compatibility API](RENDERING.md#retiring-the-javascript-preview-api)
-  in `js/preview.mjs` is scheduled for removal after Run migrates.
+  `js/preview.mjs` connects the [Lean page](RENDERING.md#optional-checked-page-preview)
+  to React commits and the browser clock.
 - `js/katex.mjs` is the optional native math component.
   `js/boundary.mjs` is the error boundary that host components mount in.
 - `tests/reference-manual/widget.mjs` maps Infoview events to selected pages;

@@ -225,7 +225,7 @@ editor connection and any execution controls.
 
 ```js
 import { useEffect, useState } from "react";
-import { Preview, PreviewContent, PreviewTiming } from "verso-cast/preview";
+import { createPreviewDocument, Preview, PreviewContent, PreviewTiming } from "verso-cast/preview";
 
 function Panel({ state, debug, cursor, highlightChanges }) {
   return <>
@@ -324,26 +324,14 @@ and disclosure state remain visible during loading or failure, but that does
 not grant it current execution authority. Cursor-only renders with unchanged
 inputs do not request the document again.
 
-#### Retiring the JavaScript preview API
+#### Migrating a JavaScript preview host
 
-`usePage(selection, decode[, request])` and `renderPage` are deprecated.
-Existing hosts may keep using them during the Verso Run migration. New hosts
-should use the components above. The reference manual checks that its bundle
-excludes the deprecated hook and its native transport.
-
-Cast owns removal in the first follow-up after Run switches its default branch
-and pin to the Lean page. Track these steps with the migration.
-
-- [ ] Verify Run uses `bridge.page`, `PreviewContent` and `PreviewTiming` and
-  passes placement, cancellation, restart, replay and live editor checks.
-- [ ] Check downstream imports. Delete the compatibility block in
-  `js/preview.mjs`, including the native transport and duplicate history.
-  Remove the old request and decoder adapters once their callers are gone.
-- [x] Run the editor and production React lifecycle tests against the compiled
-  Lean page, including removal, hidden replies, stale versions and worker restarts.
-- [ ] Port remaining error and decoder cases from `tests/preview-client.browser.mjs`
-  before deleting the legacy hook tests. Remove deprecated package exports
-  and their consumer assertions together.
+Rebuild the Lean widget and JavaScript host together. Hosts that used
+`usePage` should pass `bridge.page` to `Preview` and read the committed
+state in their panel. Remove the `bridge.request` and `bridge.decode` props.
+Replace `renderPage` with `PreviewContent` and pass the panel's `state`
+to `PreviewTiming` to display measurements. Keep editor subscriptions in the
+host. If the host runs workers, stop them when the selection signal aborts.
 
 #### Server API
 

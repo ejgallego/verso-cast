@@ -2,7 +2,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { Preview } from "../js/preview.mjs";
+import { Preview } from "verso-cast/preview";
 import { previewReply, withPreviewRuntime } from "./browser/preview-fixture.mjs";
 
 const check = (condition, message) => { if (!condition) throw Error(message); };

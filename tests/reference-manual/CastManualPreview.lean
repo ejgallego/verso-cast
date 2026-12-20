@@ -110,8 +110,7 @@ partial def RpcJson.toJson : RpcJson → Lean.Json
       let handlers ← Extensions.create styles
       pure fun _ _ => handlers }
 
--- Test-only observation after React commit: verify provenance inside the actual
--- Lean snapshot, not merely the envelope retained by the native request hook.
+-- Inspect provenance in the Lean snapshot after React commits the page.
 private def previewInfo (value : JSL VersoCast.Manual.Preview.Snapshot) : RuntimeM Js.Object := do
   let snapshot : VersoCast.Manual.Preview.Snapshot ← LeanRef.fromJSL value
   let page := snapshot.page
@@ -132,7 +131,7 @@ def View : RuntimeM (FunctionComponent Infoview.PanelWidgetProps) := do
     let some host ← VersoCast.Renderer.hostElementType? props pageHostKey |
       jsx%{<p role="alert">{ProofWidgets.Html.text "The preview widget lacks its page component."}</p>}
     let input ← js%{ "uri" := uri, "position" := pos, "page" := bridge.page,
-      "decode" := bridge.decode, "view" := bridge.view, "locate" := bridge.locate,
+      "view" := bridge.view, "locate" := bridge.locate,
       "inspect" := inspect,
       "selection" := (← Js.Object.get props selectionKey) }
     Node.createElement host input (← Js.Array.empty)

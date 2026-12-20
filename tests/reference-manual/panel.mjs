@@ -1,5 +1,5 @@
 import React from "react";
-import { PreviewContent, PreviewTiming } from "../../js/preview.mjs";
+import { PreviewContent, PreviewTiming } from "verso-cast/preview";
 
 // Demo chrome, not part of the headless acquisition API.
 // Controls wrap in a narrow infoview; the status keeps its own one-line row so

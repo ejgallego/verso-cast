@@ -5,7 +5,7 @@ import { createBrowserHostBindings } from "lean-vir/host-bindings";
 import { createBrowserReactHostBindings } from "lean-vir/react-host-bindings";
 import { openReactRuntime } from "../../tools/browser-runtime.mjs";
 import { pages } from "./pages.mjs";
-import { Preview } from "../../js/preview.mjs";
+import { Preview } from "verso-cast/preview";
 import { checkPageState } from "./preview-state.mjs";
 import { PanelView } from "./panel.mjs";
 
@@ -91,9 +91,9 @@ const lifecycle = [];
 // Observe committed state in a test-only layout effect, never a precommit
 // publication callback. Production request and presentation code are unchanged.
 const revealed = [];
-function TestHost({ selection, position, page, decode, view, locate, inspect }) {
+function TestHost({ selection, position, page, view, locate, inspect }) {
   if (typeof page !== "function") throw Error("Missing Lean preview component");
-  bridgeHandles = { page, decode, view, locate };
+  bridgeHandles = { page, view, locate };
   return React.createElement(Preview, { selection, page, panel: TestPanel,
     bridge: { view, locate }, position, inspect });
 }
@@ -170,16 +170,7 @@ window.manualPreview = {
   get revealed() { return [...revealed]; },
   checkPageState: () => checkPageState(bridgeHandles.page, documents[1], settle),
   async checkBridgeGuards() {
-    const { decode, view, locate } = bridgeHandles;
-    // Call the Lean bridge directly: the preview can reject these replies before decoding.
-    const decodeBad = [
-      ["documentJson", 42], ["sourceMapJson", null], ["uri", undefined],
-      ["hasErrors", "false"], ["version", 1.5], ["version", -1],
-      ["version", Number.MAX_SAFE_INTEGER + 1], ["version", NaN], ["version", "1"],
-    ].map(([field, value]) => ({
-      field,
-      reply: decode(selection.session, selection.signal, { ...lastReply, [field]: value }),
-    }));
+    const { view, locate } = bridgeHandles;
     const locateBad = [
       locate(null, "part-root-block-0"),
       locate(undefined, "part-root-block-0"),
@@ -202,7 +193,7 @@ window.manualPreview = {
           focused: !!host.querySelector(".vir-verso-block-focused"),
         });
       }
-      return { decodeBad, locateBad, omittedHeading, invalidCursors };
+      return { locateBad, omittedHeading, invalidCursors };
     } finally {
       await settle(() => scratch.unmount());
     }
