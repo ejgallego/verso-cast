@@ -17,17 +17,15 @@ jobs:
     env:
       LAKE_ARTIFACT_CACHE: 'false'
     steps:
-      - &checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           # Git consumers fetch from this checkout; a shallow source rejects that fetch.
           fetch-depth: 0
-      - &setup-node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
           package-manager-cache: false
-      - uses: &lean-action leanprover/lean-action@f061402b660e0c34644504b324e830f2991d4865 # v1
+      - uses: leanprover/lean-action@f061402b660e0c34644504b324e830f2991d4865 # v1
         with:
           auto-config: false
           build: true
@@ -57,6 +55,8 @@ jobs:
           npm test
           npm run test:preview-server
           npm run test:preview-client
+      - name: Check generated codec against the pinned VIR SDK
+        run: npm run test:json-safe
       - name: Check optional Slides package and public consumer
         run: |
           cd packages/slides
@@ -69,36 +69,3 @@ jobs:
       - name: Check pinned reference manual preview
         # The manual copy shares Cast dependencies; keep this after other builds.
         run: npm run test:reference-manual
-
-  # The SDK on a Lean release tag can predate the VIR pin. Keep this
-  # independent of the public runtime download tested by fresh-checkout.
-  codec:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      LAKE_ARTIFACT_CACHE: 'false'
-    steps:
-      - *checkout
-      - *setup-node
-      - uses: *lean-action
-        with:
-          auto-config: false
-          build: true
-          build-args: cast-codec-input
-          test: false
-          use-github-cache: false
-          use-mathlib-cache: false
-      - name: Build the SDK from the locked VIR checkout
-        working-directory: .lake/packages/lean_vir
-        run: |
-          npm ci
-          npm run fetch:lean
-          npm run install:wasi
-          # The SDK needs Wasm and JS, but no Infoview example packages.
-          VIR_SKIP_PACKAGES=1 npm run build:sdk-artifact
-      - name: Verify the SDK and exercise both Wasm profiles
-        run: |
-          export VIR_SDK_ARCHIVE="$PWD/.lake/packages/lean_vir/build/artifacts/lean-vir-sdk.tar.gz"
-          VIR_SDK_EXPECT_COMMIT=$(jq -er '.packages[] | select(.name == "lean_vir") | .rev' lake-manifest.json)
-          export VIR_SDK_EXPECT_COMMIT
-          npm run test:json-safe

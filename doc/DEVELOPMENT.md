@@ -111,7 +111,7 @@ Each named test below runs with `npm run <name>`.
 | `test:preview-server` | Actual Lean LSP/RPC references, version guards, same-version worker restart and error admission |
 | `test:preview-client` | Native React StrictMode, decoder replacement, stale replies, batched editor progress and cleanup |
 | `test:reference-manual` | Six real Manual pages and a hover tour, generated-codec rendering parity, consumer extensions and widget lifecycle |
-| `test:json-safe` | Generated native writer, matching SDK, typed Manual observations on both Wasm profiles |
+| `test:json-safe` | Generated native writer, matched public SDK, typed Manual observations on both Wasm profiles |
 
 Browser tests use real React and Chromium. They check components, not VS Code
 itself, and are correctness tests rather than performance benchmarks.
@@ -172,14 +172,9 @@ it. Restart the Lean server or reopen the file after refreshing runtime assets.
 
 ## Generated document codec acceptance
 
-The generated codec test uses `@lean_vir:virSdk` and checks the SDK revision
-against `lake-manifest.json`. By default Lake downloads the Lean release's SDK.
-If it predates the locked VIR revision, use the
-[SDK overrides](#testing-an-unreleased-vir-revision) or reproduce the
-`codec` job in [CI](../.github/workflows/ci.yml). That job builds both Wasm
-profiles from the locked VIR checkout using its own Lean and WASI setup
-scripts. The separate `fresh-checkout` job still requires the public runtime
-for that revision.
+The generated codec test fetches the published VIR SDK through `@lean_vir:virSdk`
+and checks its Git revision against `lake-manifest.json`. For an unreleased
+pin, use the [SDK overrides](#testing-an-unreleased-vir-revision).
 
 ```sh
 npm run test:json-safe
@@ -214,7 +209,9 @@ the core renderer or the ordinary Manual adapter.
 
 The setup helper creates a pinned copy under `.local/reference-manual`, adds
 the test widget to document pages and shares Cast's checked dependency revisions.
-Its source pin is defined in [the helper](../tools/setup-reference-manual.mjs).
+The [helper](../tools/setup-reference-manual.mjs) pins the Manual’s Lean 4.37.0
+sources and patches the fresh copy to Lean 4.37.1. The Manual’s v4.37.1 tag
+already uses Lean 4.38.0-rc1 and a different Verso revision.
 It preserves page edits and preflights configuration and helper edits before
 applying a managed refresh. First setup needs network access.
 
