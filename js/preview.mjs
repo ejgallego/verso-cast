@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Lean FRO LLC. Released under Apache-2.0.
 import { createElement, useInsertionEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { acceptsVersion, browserNow } from "./preview-document.mjs";
+import { browserNow } from "./preview-document.mjs";
 
 export { createPreviewDocument } from "./preview-document.mjs";
 
@@ -14,7 +14,6 @@ function attemptFor(selection, committed) {
   const attempt = {
     selection,
     current: () => live && committed.current === attempt && !selection.signal.aborted,
-    eligible: version => !selection.signal.aborted && acceptsVersion(selection, version),
     // Only the native setup and its cleanup may outlive the interpreter.
     start: (setup, failed) => () => {
       if (selection.signal.aborted) return;
@@ -30,12 +29,12 @@ function attemptFor(selection, committed) {
   return attempt;
 }
 
-function Display({ host, state }) {
+function Display({ host, state, retryOnIdle }) {
   const { owner, selection, panel, ...props } = host;
   useLayoutEffect(() => {
     if (state.matchesSelection) owner?.commit(selection, state.lastGood.version);
-    else if (state.status.kind === "error") owner?.reject(selection);
-  }, [owner, selection, state.matchesSelection, state.lastGood, state.status.kind]);
+    else if (retryOnIdle) owner?.retryOnIdle(selection);
+  }, [owner, selection, state.matchesSelection, state.lastGood, retryOnIdle]);
   return createElement(panel, { ...props, state });
 }
 

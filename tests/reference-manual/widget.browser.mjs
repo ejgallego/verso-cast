@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import Widget from "./widget.mjs";
-import { peer } from "./infoview-peer.mjs";
+import { EditorContext, peer } from "./infoview-peer.mjs";
 import { previewReply } from "../browser/preview-fixture.mjs";
 
 export async function checkEditorOwner(createPage, replacementPage) {
@@ -29,12 +29,14 @@ export async function checkEditorOwner(createPage, replacementPage) {
   };
   let page = createPage(onDecoded);
   const root = createRoot(document.getElementById("app"));
-  let generation = 1, hidden = false;
+  let generation = 1, hidden = false, host = 1;
+  let editor = { events: { serverStopped: "stopped", serverRestarted: "restarted" } };
   const pending = new Promise(() => {});
   function Gate() { if (hidden) throw pending; return null; }
   const render = () => root.render(React.createElement(React.StrictMode, null,
     React.createElement(React.Suspense, { fallback: React.createElement("b", null, "waiting") },
-      React.createElement(Widget, { pos: { uri }, generation, page }), React.createElement(Gate))));
+      React.createElement(EditorContext.Provider, { value: editor },
+        React.createElement(Widget, { key: host, pos: { uri }, generation, page })), React.createElement(Gate))));
   const progress = (processing, version) =>
     peer.notify("$/lean/fileProgress", { textDocument: { uri, version }, processing });
   const current = () => document.querySelector("section").dataset.castPreviewCurrent === "true";
@@ -232,7 +234,9 @@ export async function checkEditorOwner(createPage, replacementPage) {
     check(inFlight.signal.aborted && !document.querySelector("section"), "loading detaches the old runtime");
     await act(() => {
       version++;
-      peer.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{}] });
+      Object.defineProperty(performance, "now", { configurable: true, value: () => { throw Error("no clock"); } });
+      try { peer.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{}] }); }
+      finally { delete performance.now; }
       progress([], version);
     });
     check(calls.length === detached, "no requests without a runtime");
@@ -244,8 +248,19 @@ export async function checkEditorOwner(createPage, replacementPage) {
     await act(() => inFlight.resolve());
     check(!current() && !inFlight.read && selectionSignals.length === beforeGap,
       "a late reply cannot enter the detached runtime");
+    const resumed = calls.at(-1);
+    await act(() => progress([], version + 1));
+    check(calls.at(-1) === resumed && !resumed.signal.aborted, "unrelated idle preserves the pending edit");
+    await act(() => progress([], version));
+    const retrying = calls.at(-1);
+    check(resumed.signal.aborted && retrying !== resumed, "resuming an untimed edit allows an in-flight retry");
+    await act(() => retrying.resolve(version - 1));
+    await act(() => { progress([], version); progress([], version); });
+    check(!retrying.read && !current() && calls.at(-1) === retrying,
+      "a failed retry cannot loop on idle notifications");
+    await act(() => { progress([{}], version); progress([], version); });
     await act(() => calls.at(-1).resolve());
-    check(current(), "new runtime accepts the edit");
+    check(current(), "new progress after a failed retry recovers the edit");
 
     await act(() => { progress([{}], version); progress([], version); });
     const held = calls.at(-1), beforeHide = calls.length, beforeDecode = selectionSignals.length;
@@ -263,6 +278,41 @@ export async function checkEditorOwner(createPage, replacementPage) {
       await act(() => calls.at(-1).resolve());
     }
     check(current(), "the editor recovers on reveal");
+
+    // A new editor can supply different event sources for the same file.
+    const oldEditor = calls.at(-1);
+    editor = { events: { serverStopped: "new-stop", serverRestarted: "new-restart" } };
+    await act(render);
+    await act(() => peer.notify("restarted"));
+    check(calls.at(-1) === oldEditor && current(), "the old editor has unsubscribed");
+    await act(() => peer.notify("new-restart"));
+    check(oldEditor.signal.aborted && calls.at(-1).expected === version && peer.subscriptions === 5,
+      "the new editor refreshes exactly one connected page");
+    await act(() => calls.at(-1).resolve());
+
+    // A full host remount reacquires the file without the previous version.
+    host++;
+    version = 1;
+    await act(render);
+    check(!current() && calls.at(-1).expected === undefined, "a fresh host starts at an unknown version");
+    await act(() => calls.at(-1).resolve());
+    check(current(), "a remounted host can accept a lower first version");
+    generation = null;
+    await act(render);
+    version = 18;
+    await act(() => {
+      peer.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{}] });
+      progress([], version);
+    });
+    generation = 4;
+    page = createPage(onDecoded);
+    await act(render);
+    const gap = calls.at(-1);
+    await act(() => gap.resolve(17));
+    check(!gap.read && !current() && gap.expected === 18, "v18 during loading prevents decoding v17");
+    await act(() => progress([], 18));
+    await act(() => calls.at(-1).resolve());
+    check(current() && gap.signal.aborted, "the replacement accepts v18 after matching idle");
   } finally { await act(() => root.unmount()); }
   check(peer.subscriptions === 0 && calls.at(-1).signal.aborted, "native owner unsubscribes and aborts on unmount");
   check(selectionSignals.at(-1).aborted, "unmount also aborts the selection observed by the decoder");

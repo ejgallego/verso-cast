@@ -33,18 +33,18 @@ function OpenDocument({ uri, children }) {
   useClientNotificationEffect("textDocument/didChange", event => {
     if (event.textDocument.uri === uri && event.contentChanges.length)
       owner.change(event.textDocument.version);
-  }, [uri, owner]);
+  }, [editor, uri, owner]);
   useClientNotificationEffect("textDocument/didClose", event => {
     if (event.textDocument.uri === uri) owner.close();
-  }, [uri, owner]);
+  }, [editor, uri, owner]);
   useServerNotificationEffect("$/lean/fileProgress", event => {
     if (event.textDocument.uri !== uri) return;
     // LeanFileProgressKind.fatalError may be the final notification.
     if (event.processing.some(range => range.kind === 2)) owner.fail(event.textDocument.version);
     else owner.progress(event.textDocument.version, event.processing.length > 0);
-  }, [uri, owner]);
-  useEvent(editor.events.serverStopped, owner.stop, [owner]);
-  useEvent(editor.events.serverRestarted, owner.restart, [owner]);
+  }, [editor, uri, owner]);
+  useEvent(editor.events.serverStopped, owner.stop, [editor, owner]);
+  useEvent(editor.events.serverRestarted, owner.restart, [editor, owner]);
   return React.createElement(DocumentOwner.Provider, { value: owner }, children);
 }
 

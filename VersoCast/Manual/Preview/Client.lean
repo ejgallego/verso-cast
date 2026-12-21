@@ -40,10 +40,10 @@ def natField? (raw : Js.Any) : RuntimeM (Option Nat) := do
     return none
   return some value.toUInt64.toNat
 
-/-- Check the URI and version against the live request before reading either
-document string. -/
+/-- Pass the already checked version to the request policy before reading
+either document string. A foreign getter must only be read once. -/
 abbrev Decoder := Infoview.RpcSession → Browser.AbortSignal → Js.Object →
-  (Js.String → Js.Any → RuntimeM Bool) → RuntimeM (Except String (Snapshot × Nat))
+  (Js.String → Nat → RuntimeM Bool) → RuntimeM (Except String (Snapshot × Nat))
 
 def createDecoder : RuntimeM Decoder := do
   let documentJsonKey ← js#"documentJson"
@@ -61,7 +61,7 @@ def createDecoder : RuntimeM Decoder := do
     let rawVersion ← get versionKey
     let some version ← natField? rawVersion |
       return .error "Expected version to be a non-negative safe integer"
-    unless ← accept uri rawVersion do
+    unless ← accept uri version do
       return .error "Preview reply does not match the requested page/version"
     let some encoded ← stringField? documentJsonKey |
       return .error "Expected documentJson to be a string"

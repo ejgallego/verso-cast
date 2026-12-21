@@ -6,133 +6,113 @@ export function browserNow() {
   catch { return undefined; }
 }
 
-export function acceptsVersion(selection, version) {
-  return Number.isSafeInteger(version) && version >= 0 &&
-    (selection.expectedVersion === undefined || version === selection.expectedVersion) &&
-    (selection.minVersion === undefined || version >= selection.minVersion);
+const versioned = value => Number.isSafeInteger(value) && value >= 0;
+const older = (version, minimum) => minimum !== undefined && version < minimum;
+const matches = (version, { minVersion, expectedVersion }) =>
+  !older(version, minVersion) && (expectedVersion === undefined || version === expectedVersion);
+const clean = { processing: "idle", closed: false, stopped: false, reopening: false,
+  expectedVersion: undefined, minVersion: undefined, pendingEdit: false, notifiedAt: undefined };
+
+// A retained selection continues to read its own last snapshot after
+// replacement, including on same-URI reopen. Never capture the owner here.
+function createSelection(uri, session, document, cause) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const selection = Object.freeze({ uri, session, signal, cause, expectedVersion: document.expectedVersion,
+    get document() { return document; },
+    get minVersion() { return document.minVersion; },
+    get notifiedAt() { return signal.aborted ? undefined : document.notifiedAt; } });
+  return { controller, selection, awaitIdle: false, update(next) { document = next; } };
 }
 
-/** One open document in one host. The host forwards events for this URI and
- * connects a stable session for the lifetime of each generation. An RPC session can restart
- * without starting a new document epoch. Closing ends the current epoch.
- * Only a connected generation holds an RPC session and a React setter. */
+/** Observe one file above the replaceable VIR shell. Only frozen editor facts
+ * survive disconnection. The page can ask for one more idle notification. */
 export function createPreviewDocument(uri) {
-  let connection, controller, selection = null;
-  let closed = false, stopped = false, processing = "idle", retry = "none";
-  let generation = 0;
-  let epoch = 0, expectedVersion;
-  let facts = {};
+  let document = Object.freeze({ ...clean, epoch: 0, revision: 0 });
+  let connection, active;
 
-  function replace(retryOnIdle = "none") {
-    const turn = ++generation;
-    const old = controller;
-    controller = undefined;
-    selection = null;
-    retry = retryOnIdle;
-    old?.abort();
-    if (generation !== turn) return; // A synchronous abort listener replaced us.
-    if (connection && !closed && !stopped && processing === "idle") {
-      controller = new AbortController();
-      // Replacing a decoder retains this selection. Its lower bound can
-      // advance on commit, but cannot follow a later open of the same URI.
-      const open = facts;
-      const { signal } = controller;
-      selection = Object.freeze({ uri, session: connection.session, expectedVersion, signal,
-        get notifiedAt() { return signal.aborted ? undefined : open.edit?.at; },
-        get minVersion() { return open.minVersion; } });
-    }
-    connection?.publish({ selection, epoch, processing });
+  function replace(changes, cause = "progress") {
+    // Even a batched busy → idle pair must retire the previous selection.
+    const next = Object.freeze({ ...document, ...changes, revision: document.revision + 1 });
+    document = next;
+    const old = active;
+    active = undefined;
+    old?.controller.abort();
+    if (document !== next || !connection) return; // Synchronous abort listeners can reenter.
+    const { epoch, processing } = next;
+    if (!next.closed && !next.stopped && processing === "idle")
+      active = createSelection(uri, connection.session, next, cause);
+    connection.publish({ selection: active?.selection ?? null, epoch, processing });
   }
 
-  function progress(version, next) {
-    // vscode-lean4 has no didOpen subscription. Lean announces a new worker
-    // with busy progress. A late idle alone must not reopen a closed page.
-    if (closed && next !== "busy") return;
-    closed = false;
-    // A closing worker can still report progress. Until an edit or commit
-    // confirms the new document, a new worker can start at a lower version.
-    // Keep each guess separate so a retired selection retains its own floor.
-    if (facts.reopening && version != null && facts.minVersion !== undefined && version !== facts.minVersion) {
-      if (next !== "busy") return;
-      facts = { reopening: true };
-    }
-    if (version != null && facts.minVersion !== undefined && version < facts.minVersion) return;
-    const newer = expectedVersion === undefined && Number.isSafeInteger(version) &&
-      version >= 0 && (facts.minVersion === undefined || version > facts.minVersion);
-    if (newer) facts.minVersion = version;
-    if (stopped) return;
-    if (!newer && processing === next) {
-      // A matching idle may race a restarted request. Allow one retry,
-      // without turning repeated rejections and idle events into a loop.
-      if (next === "idle" && retry === "pending") replace("used");
+  function progress(version, processing) {
+    // There is no didOpen subscription. Only busy progress or an edit can
+    // reopen a closed file. A closing worker can still report its old version.
+    const { closed, reopening, minVersion, expectedVersion } = document;
+    if (closed && processing !== "busy") return;
+    const known = versioned(version);
+    if (version != null && !known) return;
+    const newWorker = reopening && known && minVersion !== undefined && version !== minVersion;
+    if (newWorker && processing !== "busy") return;
+    if (!newWorker && known && older(version, minVersion)) return;
+    // A newer worker can invalidate a request, but only matching progress
+    // can finish a known edit or use its one idle retry.
+    if (known && processing === "idle" && !matches(version, document)) return;
+    const advance = known && expectedVersion === undefined &&
+      (newWorker || minVersion === undefined || version > minVersion);
+    if (!advance && document.processing === processing) {
+      if (active?.awaitIdle) replace({}, "retry");
       return;
     }
-    if (!newer && processing === "failed" && next === "idle") return;
-    processing = next;
-    replace();
+    if (!advance && document.processing === "failed" && processing === "idle") return;
+    replace({ closed: false, processing, minVersion: advance ? version : minVersion });
   }
 
   return {
     connect(session, publish) {
       const token = { session, publish };
       connection = token;
-      replace(facts.edit && processing === "idle" ? "pending" : "none");
+      replace({}, "resume");
       return () => {
         if (connection !== token) return;
         connection = undefined;
-        replace();
+        replace({});
       };
     },
     close() {
-      epoch++;
-      closed = true;
-      processing = "idle";
-      expectedVersion = undefined;
-      facts = { reopening: true };
-      replace();
+      replace({ ...clean, stopped: document.stopped, epoch: document.epoch + 1, closed: true, reopening: true });
     },
     change(version, at = browserNow()) {
-      if (!Number.isSafeInteger(version) || version < 0 ||
-          (!facts.reopening && facts.minVersion !== undefined && version < facts.minVersion)) return;
-      closed = false;
-      expectedVersion = version;
-      facts = { minVersion: version, edit: { at } };
-      processing = "busy";
-      replace();
+      if (!versioned(version) || (!document.reopening && older(version, document.minVersion))) return;
+      replace({ closed: false, reopening: false, processing: "busy",
+        expectedVersion: version, minVersion: version, pendingEdit: true,
+        notifiedAt: Number.isFinite(at) ? at : undefined });
     },
     progress(version, busy) { progress(version, busy ? "busy" : "idle"); },
     fail(version) { progress(version, "failed"); },
     stop(reason) {
-      // Restart File clears a worker stop without restarting the server.
-      // Repeated "running" events also accompany ordinary cursor movement.
-      if (!reason && !stopped) return;
-      stopped = !!reason;
-      processing = "idle";
-      if (stopped) facts.edit = undefined;
-      replace();
+      // Restart File clears a worker stop. Other "running" events are cursor noise.
+      if (!reason && !document.stopped) return;
+      replace({ stopped: !!reason, processing: "idle",
+        ...(reason && { pendingEdit: false, notifiedAt: undefined }) });
     },
-    restart() {
-      stopped = false;
-      processing = "idle";
-      replace(facts.edit ? "pending" : "none");
-    },
+    restart() { replace({ stopped: false, processing: "idle" }, "resume"); },
     refresh() {
-      if (processing !== "failed") return;
-      processing = "idle";
-      replace();
+      if (document.processing === "failed") replace({ processing: "idle" });
     },
-
-    // Only the commit that displayed this page consumes the pending edit.
+    retryOnIdle(source) {
+      if (active && source === active.selection) active.awaitIdle = true;
+    },
     commit(source, version) {
-      if (!source || source !== selection || source.signal.aborted ||
-          !acceptsVersion(source, version)) return;
-      facts.reopening = false;
-      facts.minVersion = version;
-      facts.edit = undefined;
-      retry = "none";
-    },
-    reject(source) {
-      if (source && source === selection && retry !== "used") retry = "pending";
+      // A layout effect may belong to a retired request, even for the same
+      // file and version. Identity checks both the epoch and request revision.
+      if (!active || source !== active.selection || source.signal.aborted ||
+          !versioned(version) || !matches(version, document)) return;
+      active.awaitIdle = false;
+      if (version === document.minVersion && !document.pendingEdit && !document.reopening) return;
+      document = Object.freeze({ ...document, minVersion: version,
+        reopening: false, pendingEdit: false, notifiedAt: undefined });
+      active.update(document);
     },
   };
 }
