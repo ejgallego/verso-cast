@@ -219,9 +219,48 @@ They are not part of the generic Manual adapter. See the
 ### Optional checked-page preview
 
 Create a stable `bridge ← VersoCast.Manual.Preview.create` once per VIR
-runtime. Pass `bridge.page` to the host as `page`. The Lean component owns the
-request, decoder, page history and timing. The host supplies its toolbar,
-editor connection and any execution controls.
+runtime. The Lean component owns the request, decoder, page history and timing.
+
+#### Infoview widget
+
+Use the same entry point as the [reference widget](../tests/reference-manual/widget.mjs).
+Create the component once at module scope so cursor movement preserves its state.
+
+```js
+import { createInfoviewWidget } from "verso-cast/infoview";
+import VirShell from "__VIR_SHELL__";
+
+export default createInfoviewWidget(VirShell);
+```
+
+The [reference build](../tools/setup-reference-manual.mjs) keeps `react`,
+`@leanprover/infoview` and `__VIR_SHELL__` external. Its
+[Lean widget module](../tests/reference-manual/CastManualPreview.lean)
+resolves the shell placeholder to the registered VIR widget by hash. Cast
+passes the original widget props and a stable `pageHost` component to that
+shell. In your Lean entry point, render `pageHost` with `page := bridge.page`.
+Pass `locate := bridge.locate` to enable double-click navigation to source.
+The host gets the file and cursor directly from the editor's `pos` prop.
+
+Cast observes edits, close, file progress and server events above the shell.
+It anchors each generation's RPC session at the start of the file. Cursor
+movement updates the panel without requesting another page. The default
+panel includes Debug, cursor following, change highlighting and retry after
+fatal progress. Page errors are advisory. Each executable block still needs
+its own server admission check.
+
+For custom controls use `createInfoviewWidget(VirShell, Panel)`. The panel
+receives `state`, `position`, `processing`, `reveal(range)` and a `retry`
+callback when processing has failed. Other props from the Lean page host,
+including `locate`, are available under `bridge`. To keep the default controls
+with custom wording, render `PreviewPanel` from `verso-cast/preview` with
+these props and optional `retryLabel` and `pageErrorTitle` strings.
+
+#### Other hosts
+
+Applications that already own editor subscriptions can use
+`verso-cast/preview` independently of Infoview. Pass `bridge.page` as
+`page` and supply a panel or reuse `PreviewPanel`.
 
 ```js
 import { useEffect, useState } from "react";
@@ -252,7 +291,7 @@ or `owner.fail(version)`, and server events to `owner.stop(reason)` and
 `owner.restart()`. Use `owner.refresh()` for an explicit retry after fatal
 progress. Call `owner.close()` on close. A new open of the same URI gets a
 fresh epoch and can start with a lower version. See the
-[reference widget](../tests/reference-manual/widget.mjs).
+[Infoview adapter](../js/infoview.mjs).
 
 Connect the generation's session in a passive effect. Its cleanup detaches
 the session and aborts the selection. The host keeps a frozen snapshot of
@@ -348,12 +387,15 @@ inputs do not request the document again.
 
 #### Migrating a JavaScript preview host
 
-Rebuild the Lean widget and JavaScript host together. Hosts that used
+Rebuild the Lean widget and JavaScript host together. In the Infoview,
+wrap the registered shell with `createInfoviewWidget` and remove the
+local subscriptions, session anchor and timing store. Pass custom
+renderers and execution controls through the widget props. Other hosts that used
 `usePage` should pass `bridge.page` to `Preview` and read the committed
 state in their panel. Remove the `bridge.request` and `bridge.decode` props.
 Replace `renderPage` with `PreviewContent` and pass the panel's `state`
-to `PreviewTiming` to display measurements. Keep editor subscriptions in the
-host. If the host runs workers, stop them when the selection signal aborts.
+to `PreviewTiming` to display measurements. If the host runs workers,
+stop them when the selection signal aborts.
 
 #### Server API
 

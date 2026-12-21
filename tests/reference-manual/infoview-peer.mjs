@@ -36,5 +36,5 @@ export const useEvent = useNotification;
 // The real shell keys its installed component by generation. During loading
 // or after a runtime failure the shell can render without a page host.
 export default function Shell({ pageHost, pos, generation, ...bridge }) {
-  return generation == null ? null : React.createElement(pageHost, { key: generation, uri: pos.uri, ...bridge });
+  return generation == null ? null : React.createElement(pageHost, { key: generation, ...bridge });
 }

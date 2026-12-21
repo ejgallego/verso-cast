@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import katex from "katex";
 import { createMathComponent } from "verso-cast/katex";
-import { Preview, PreviewContent, PreviewTiming, createPreviewDocument } from "verso-cast/preview";
+import { Preview, PreviewContent, PreviewPanel, PreviewTiming, createPreviewDocument } from "verso-cast/preview";
 import * as React from "react";
 import { createBoundary } from "verso-cast/boundary";
 
@@ -13,7 +13,7 @@ const disconnect = owner.connect({}, ({ selection }) => { selected = selection; 
 assert.equal(selected.uri, "file:///Page.lean");
 disconnect();
 assert.ok(selected.signal.aborted);
-for (const component of [Preview, PreviewContent, PreviewTiming])
+for (const component of [Preview, PreviewContent, PreviewPanel, PreviewTiming])
   assert.equal(typeof component, "function");
 assert.equal(renderToStaticMarkup(createElement(PreviewContent, { state: { lastGood: null } })), "");
 

@@ -7,18 +7,25 @@
   "license": "Apache-2.0",
   "exports": {
     "./boundary": "./js/boundary.mjs",
+    "./infoview": "./js/infoview.mjs",
     "./katex": "./js/katex.mjs",
     "./preview": "./js/preview.mjs"
   },
   "files": [
     "js/boundary.mjs",
+    "js/infoview.mjs",
     "js/katex.mjs",
     "js/preview-document.mjs",
+    "js/preview-panel.mjs",
     "js/preview.mjs",
     "ORIGIN.md"
   ],
   "peerDependencies": {
+    "@leanprover/infoview": "^0.13.0",
     "react": "^19.2.7"
+  },
+  "peerDependenciesMeta": {
+    "@leanprover/infoview": { "optional": true }
   },
   "scripts": {
     "test:preview-client": "node tests/preview-client.mjs",

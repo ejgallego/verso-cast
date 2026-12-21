@@ -1,12 +1,9 @@
 // Copyright (c) 2026 Lean FRO LLC. Released under Apache-2.0.
 import { createElement, useInsertionEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { browserNow } from "./preview-document.mjs";
+import { clock, nanos } from "./preview-document.mjs";
 
 export { createPreviewDocument } from "./preview-document.mjs";
-
-// Timing is optional. Lean checks the range of every nanosecond reading.
-const nanos = ms => Number.isFinite(ms) ? Math.round(ms * 1e6) : undefined;
-const clock = () => nanos(browserNow());
+export { PreviewPanel, PreviewContent, PreviewTiming } from "./preview-panel.mjs";
 
 function attemptFor(selection, committed) {
   if (!selection || selection.signal.aborted) return { selection: null };
@@ -52,24 +49,4 @@ export function Preview({ page: Page, ...host }) {
     return () => { if (committed.current === attempt) committed.current = null; };
   }, [attempt]);
   return createElement(Page, { host, attempt, clock, display: Display });
-}
-
-/** Mount in the header even when hidden, so each committed update is timed. */
-export function PreviewTiming({ state, visible }) {
-  return state.timing ? createElement(state.timing, { clock, visible: !!visible, update: state.update }) : null;
-}
-
-/** Opaque Lean data is forwarded unchanged; native React owns its reachability.
- * cursor, an LSP {line, character} in the displayed page's version, outlines the
- * block or heading there. highlightChanges marks the blocks that changed from
- * state.previousGood. */
-export function PreviewContent({ state, debug = false, cursor = null, highlightChanges = false }) {
-  if (!state.lastGood) return null;
-  const data = state.lastGood.value;
-  // The view treats a missing `previous` or cursor as none.
-  return createElement(state.view, {
-    data, previous: highlightChanges ? state.previousGood?.value : undefined,
-    matchesSelection: state.matchesSelection, debug,
-    cursorLine: cursor?.line, cursorCharacter: cursor?.character,
-  });
 }
