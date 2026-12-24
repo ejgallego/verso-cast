@@ -761,9 +761,12 @@ let renderers : Renderers g := {
   can keep their original signatures.
 - **Props.** A mount's props are JSON, so no Lean closure or runtime handle
   reaches the component, and server and client renders receive the same
-  values. The boundary parses them once per text, so arrays and objects keep
-  their identity across renders that do not change them, such as cursor moves:
-  effects that list them do not re-run. Cast adds `attributes`: props for the
+  values. Keeping the same `HostComponents` across renders lets Cast reuse
+  encoded props and reset keys on cursor moves. Each registry caches up to
+  16 entries of at most 8 KiB of serialized JSON each. Cast skips caching
+  larger mounts and those with reserved or duplicate keys. The boundary
+  parses props once per text, so arrays and objects keep their identity
+  across unchanged renders. Separately, Cast builds `attributes` for the
   component's root, with the block's source address, focus and change markers
   (`data-verso-block`, `data-verso-focus`, ...), and any callbacks a host's
   renderer adds. Spread them to keep navigation and highlights. They keep

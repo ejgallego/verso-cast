@@ -29,7 +29,7 @@ export function query(target, { cwd = root } = {}) {
   })));
 }
 
-export async function openTestRuntime(target = "+VersoCastTests:vir", { cwd = root } = {}) {
+export async function openTestRuntime(target = "+VersoCastTests:vir", { cwd = root, configureBindings } = {}) {
   execFileSync("lake", ["exe", "cast-assets"], { cwd: root, stdio: "inherit" });
   const identity = JSON.parse(await readFile(resolve(root, ".vir/runtime.json"), "utf8"));
   const wasmBytes = await readFile(resolve(root, ".vir/runtime.wasm"));
@@ -39,9 +39,11 @@ export async function openTestRuntime(target = "+VersoCastTests:vir", { cwd = ro
     irPackageSet: pathToFileURL(query(target, { cwd })).href,
     fetchBytes: url => readFile(fileURLToPath(url)),
     // VIR owns this fresh provider and its cleanup, not a copied host adapter.
-    defaultHostBindings: () => createBrowserHostBindings({
-      reactHostBindings: createBrowserReactHostBindings,
-    }),
+    defaultHostBindings: () => {
+      const bindings = createBrowserHostBindings({ reactHostBindings: createBrowserReactHostBindings });
+      configureBindings?.(bindings);
+      return bindings;
+    },
   });
   return { runtime, identity };
 }

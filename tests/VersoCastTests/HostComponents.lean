@@ -89,4 +89,23 @@ change. -/
     Renderer.render styles document { focus := if focus.isEmpty then none else some focus }
       (renderers := renderers)
 
+/-- Exercise a manual mount with fresh attributes and nested JSON, independently
+of block identity generation. The test boundary observes the mount protocol. -/
+@[vir_export] def probe (boundary : FunctionComponent Props) : ReactM (FunctionComponent Props) := do
+  let host ← Renderer.HostComponents.create boundary fun _ => some boundary
+  FunctionComponent.ofLean fun (attrs : Props) => do
+    let field := fun (key : String) => do
+      JsValue.toString (← Js.String.fromAny (← Js.Object.get attrs (← key.toJs)))
+    let identity ← field "identity"
+    let reset ← field "reset"
+    let extra ← field "extra"
+    let payload := Lean.Json.mkObj [("text", .str (← field "text"))]
+    let mut props := #[("payload", payload)]
+    if !extra.isEmpty then props := props.push (extra, .str "extra")
+    let mount : Renderer.HostMount := {
+      name := ← field "name", props
+      resetKey? := if reset.isEmpty then none else some reset }
+    let some node ← host.mount "probe" identity mount attrs | return ← Node.text (← js#"missing")
+    return node
+
 end VersoCastTests.HostComponents

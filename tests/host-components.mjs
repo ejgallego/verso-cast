@@ -18,8 +18,52 @@ const requireRuntime = createRequire(resolve(root, "tests/host-runtimes/package.
 const never = () => { throw Error("a client-only component ran on the server"); };
 const ssrRegistry = { "run-placement": never, "blueprint-graph": never, "blueprint-theorem": never, badge: never };
 let documentHtml;
-const { runtime } = await openTestRuntime("+VersoCastTests.HostComponents:vir");
+const strings = [];
+const { runtime } = await openTestRuntime("+VersoCastTests.HostComponents:vir", {
+  configureBindings(bindings) {
+    const convert = bindings["js.string"];
+    bindings["js.string"] = text => { strings.push(text); return convert(text); };
+  },
+});
 try {
+  // Count actual Lean → JS conversions, independent of React's parse memo.
+  let seen;
+  const observe = props => { seen = props; return null; };
+  const Probe = runtime.call("VersoCastTests.HostComponents.probe", observe);
+  function mount(overrides = {}, View = Probe) {
+    const callback = () => {};
+    strings.length = 0;
+    renderToStaticMarkup(React19.createElement(View, {
+      identity: "id", name: "widget", text: "α", reset: "", extra: "", callback, ...overrides,
+    }));
+    assert.equal(seen.attributes.callback, callback, "each render forwards the current callback");
+    assert.equal(strings.includes(seen.json), strings.includes(seen.resetKey));
+    return { ...seen, converted: strings.includes(seen.json) };
+  }
+  const first = mount();
+  assert.equal(first.converted, true);
+  assert.deepEqual(JSON.parse(first.json), { payload: { text: "α" } });
+  assert.equal(mount().converted, false, "unchanged props and reset key stay in the registry");
+  assert.equal(mount({}, runtime.call("VersoCastTests.HostComponents.probe", observe)).converted, true,
+    "a different registry starts empty");
+  assert.notEqual(mount({ text: "β" }).resetKey, first.resetKey);
+  const fixed = mount({ reset: "fixed" });
+  const updated = mount({ reset: "fixed", text: "β" });
+  assert.equal(updated.resetKey, fixed.resetKey, "an explicit key controls resets only");
+  assert.deepEqual(JSON.parse(updated.json), { payload: { text: "β" } });
+  assert.deepEqual(JSON.parse(mount({ reset: "other", text: "β" }).resetKey), ["id", "widget", "other"]);
+  assert.deepEqual(JSON.parse(mount({ name: "new", reset: "other", text: "β" }).resetKey), ["id", "new", "other"]);
+  for (let i = 0; i < 40; i++)
+    assert.equal(JSON.parse(mount({ identity: String(i) }).resetKey)[0], String(i), "slot collisions preserve identity");
+  for (const extra of ["key", "ref", "attributes", "children", "__proto__", "payload"]) {
+    const value = mount({ extra });
+    assert.deepEqual(JSON.parse(value.json), extra === "payload" ? { payload: "extra" } : { payload: { text: "α" } });
+    assert.equal(mount({ extra }).converted, true, "discarded fields never enter the cache");
+  }
+  const large = { text: "α".repeat(4096) };
+  mount(large);
+  assert.equal(mount(large).converted, true, "the cache limit counts UTF-8 bytes");
+
   const wrappers = { fn: never, memo: React19.memo(never),
     forward: React19.forwardRef(never), lazy: React19.lazy(never) };
   const registry = Object.assign(Object.create({ inherited: never }), wrappers, {
