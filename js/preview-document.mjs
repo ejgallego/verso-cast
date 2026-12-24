@@ -38,7 +38,7 @@ export function createPreviewDocument(uri) {
     const old = active;
     active = undefined;
     old?.controller.abort();
-    if (document !== next || !connection) return; // Synchronous abort listeners can reenter.
+    if (document.revision !== next.revision || !connection) return; // Abort listeners can reenter.
     const { epoch, processing } = next;
     if (!next.closed && !next.stopped && processing === "idle")
       active = createSelection(uri, connection.session, next, cause);
@@ -60,6 +60,13 @@ export function createPreviewDocument(uri) {
     if (known && processing === "idle" && !matches(version, document)) return;
     const advance = known && expectedVersion === undefined &&
       (newWorker || minVersion === undefined || version > minVersion);
+    // Only a restart can resume requests. Keep new version evidence without
+    // changing the stopped panel or superseding its pending publication.
+    if (document.stopped) {
+      if (advance || closed)
+        document = Object.freeze({ ...document, closed: false, minVersion: advance ? version : minVersion });
+      return;
+    }
     if (!advance && document.processing === processing) {
       if (active?.awaitIdle) replace({}, "retry");
       return;

@@ -7,6 +7,26 @@ import { chromium } from "playwright";
 import { serveDemo, stageProgram } from "../tools/demo.mjs";
 import { createPreviewDocument } from "verso-cast/preview";
 
+// A late worker notification can provide version evidence while stopped.
+// It must never offer Retry or suppress a reentrant shutdown publication.
+{
+  const owner = createPreviewDocument("file:///Stopped.lean");
+  const updates = [];
+  const detach = owner.connect({}, update => updates.push(update));
+  updates[0].selection.signal.addEventListener("abort", () => owner.fail(17));
+  owner.stop({ reason: "shutdown" });
+  owner.progress(18, true);
+  owner.fail(18);
+  owner.progress(18, false);
+  owner.refresh();
+  assert.equal(updates.length, 2);
+  assert.equal(updates[1].processing, "idle");
+  assert.equal(updates[1].selection, null);
+  owner.restart();
+  assert.equal(updates[2].selection.minVersion, 18);
+  detach();
+}
+
 // A failed or detached request must leave the edit available for the next
 // generation. A successful commit attributes it once, even on a decoder retry.
 {
