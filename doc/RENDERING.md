@@ -827,8 +827,8 @@ native React children. Spread the attributes to preserve navigation, change
 markers and cursor focus. Use `hostInline?` for phrasing content.
 
 The input travels through a runtime-local VIR reference. The boundary gets
-the React element as its child and skips the registry, JSON encoder and
-parser. Visible text, React keys and boundary metadata still cross into JS.
+the React element as its child and skips registry lookup. Visible text,
+React keys and boundary metadata still cross into JS.
 Use the same runtime for the factory and its mounts. Create fresh factories
 for server rendering, hydration or a replacement runtime.
 
@@ -840,19 +840,49 @@ initial hydration render. The live child mounts after hydration.
 
 ### External components
 
-To mix Lean components with external ones, use one host created with
-`fromRegistry`. Only external mounts need registry entries.
+Use `HostComponents.fromRegistry` to mix Lean components with registered
+JavaScript components. Supply native props in a `.registry` target. The
+renderer prepares them only when the named component exists. Keep this
+step pure and safe on the server. It runs while building the document,
+before the error boundary. Use hooks inside the component or its owner.
+
+For a block with an ID and source text, choose the source as the reset key
+if changing it should cancel the running computation.
 
 ```lean
 let host ← Renderer.HostComponents.fromRegistry boundary registry names
-let renderers : Renderers g := {
+let renderers : Renderer.Renderers g := {
   host? := some host
   hostBlock? := fun
-    | .graph nodes => some { name := "blueprint-graph",
-        props := #[("nodes", .arr (nodes.map .str))],
-        staticFallback? := some (graphPlaceholder nodes) }
+    | .placement id source => some {
+        name := "run-placement"
+        resetKey := source
+        target := .registry (do
+          js%{ "id" := (← id.toJs), "source" := (← source.toJs) })
+        children := true }
     | _ => none }
 ```
+
+#### Migrating from JSON props
+
+Rebuild the Lean program and bundle the JavaScript boundary from the same
+Cast revision. Older programs send `json` and will show the error fallback
+on a new boundary. The document RPC and static-site data formats are unchanged.
+
+* Replace the Lean `props` array with `target := .registry …`. Use
+  `.registry Js.Object.empty` for a component with no props. Replace
+  `resetKey? := some key` with `resetKey := key`. If you previously relied on
+  automatic resets when props changed, choose a revision that tracks the
+  work to cancel. Use `""` for a fixed key. `HostMount.ofLean` is unchanged.
+* Direct JavaScript users pass `componentProps` as an object alongside
+  `component`, for example `<Boundary component={Graph} componentProps={{ nodes }} resetKey={revision} />`.
+* Reuse nested objects, arrays and callbacks when their inputs are unchanged.
+  A fresh array on every cursor move can trigger graph layout again. Prepare
+  it in the owning component with `Hooks.useMemo` keyed by the graph data
+  revision, or reuse the array from the current snapshot. Keep native values
+  in their own runtime. Prepare fresh values for SSR and hydration.
+
+#### Mount behavior
 
 - **Lookup.** `Renderer.hostElementType? registry name` returns an own property
   of the registry that is a component: a function, or one of React's component
@@ -861,22 +891,12 @@ let renderers : Renderers g := {
   extension to `renderBlock?` / `renderInline?` and then to the visible
   fallback. Existing callers of `hostComponent?` and `HostComponents.create`
   can keep their original signatures.
-- **Props.** A registry mount's props are JSON, so no Lean closure or runtime handle
-  reaches the component, and server and client renders receive the same
-  values. Keeping the same `HostComponents` across renders lets Cast reuse
-  encoded props and reset keys on cursor moves. Each registry caches up to
-  16 entries of at most 8 KiB of serialized JSON each. Cast skips caching
-  larger mounts and those with reserved or duplicate keys. The boundary
-  parses props once per text, so arrays and objects keep their identity
-  across unchanged renders. Separately, Cast builds `attributes` for the
-  component's root, with the block's source address, focus and change markers
-  (`data-verso-block`, `data-verso-focus`, ...), and any callbacks a host's
-  renderer adds. Spread them to keep navigation and highlights. They keep
-  their identity while their contents are the same, so a `memo` component
-  skips renders that change nothing, such as a cursor move elsewhere; one
-  with `children` re-renders with the document. `key`, `ref`,
-  `children` and `__proto__` are dropped. Inline mounts get empty
-  `attributes` and must render phrasing content.
+- **Props.** The component receives native values, including callbacks.
+  Cast reserves `key`, `ref`, `children`, `__proto__` and `attributes`.
+  Spread the supplied `attributes` onto the component's root to preserve
+  navigation, focus and change markers. These attributes retain their
+  identity while their contents stay the same. Inline mounts receive empty
+  attributes and must render phrasing content.
 - **Children.** With `children := true`, the extension's rendered children
   reach the component as `children`, for a component that wraps Verso content.
 - **Errors.** A component that throws while rendering or in a lifecycle method
@@ -888,11 +908,10 @@ let renderers : Renderers g := {
   `onError(error, { name, resetKey, componentStack })` reports it; an
   exception in `onError` is logged, not raised. Errors in event handlers and
   in asynchronous work are not render errors: handle them in the component.
-- **Resets.** The boundary resets, clearing an error, when the block's
-  identity, the component's name, or its props change; set `resetKey?` to
-  choose what resets it instead of the props. Moving the cursor, or changing
-  another block, does not reset it. A reset keeps the component mounted, with
-  its state.
+- **Resets.** Changing the identity, name, target kind or explicit
+  `resetKey` clears a failure and replaces the signal. Fresh props at a
+  fixed key still reach a healthy component. A reset alone preserves its
+  React state. A failed component waits for a reset or Retry.
 - **Signal.** `useBoundarySignal()` returns an `AbortSignal` that aborts,
   synchronously at commit, when the boundary unmounts, when its component
   fails, and when it resets. A reset gives a new signal: list it in the effect
@@ -927,8 +946,8 @@ Loading a component's code (dynamic `import`, asset URLs, CSP) and the services
 a component needs stay with the host: register the loaded component, and close
 over services when creating it, or provide them through the host's own React
 context around the rendered document. Per-page values, such as a Verso Run
-page and whether it matches the editor, belong in that context, not in a
-mount's props: props reset the boundary, and the page changes with every edit.
+page and whether it matches the editor, belong in that context. An edit can
+update all placements without changing their individual reset keys.
 
 ```js
 const RunPageContext = React.createContext(null);

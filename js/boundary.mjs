@@ -6,11 +6,10 @@
  * React 19 and `preact/compat` (static sites).
  * Create it once and pass `Boundary` to Cast's renderers.
  *
- * `<Boundary resetKey name inline attributes staticFallback component json>`,
- * or with `children` in place of `component` and `json`:
- * - **Component.** `component` renders with the props `json` parses to, parsed
- *   once per text, so arrays and objects keep their identity between renders,
- *   and with `attributes`, the props for its root element.
+ * `<Boundary resetKey name inline attributes staticFallback component componentProps>`,
+ * or with `children` in place of `component` and `componentProps`:
+ * - **Component.** Supply native componentProps and keep nested values stable
+ *   when inputs are unchanged. The host supplies children and attributes.
  * - **Errors.** A child that throws while rendering, or in a lifecycle method,
  *   shows the fallback in its place. A mount may supply an `errorFallback`
  *   element, such as a token's built-in hover, in place of the retry UI.
@@ -67,7 +66,7 @@ const unsubscribed = () => () => {};
 
 export function createBoundary(React, { fallback, onError } = {}) {
   const { Component, cloneElement, createContext, createElement, isValidElement, useContext,
-    useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } = React;
+    useLayoutEffect, useRef, useState, useSyncExternalStore } = React;
   const SignalContext = createContext(null);
   const HydrationContext = createContext(null);
   const onServer = typeof document === "undefined";
@@ -76,14 +75,19 @@ export function createBoundary(React, { fallback, onError } = {}) {
     `${name} failed to render. `,
     createElement("button", { type: "button", onClick: retry, "aria-label": `Retry ${name}` }, "Retry")));
 
-  function Mounted({ component, json, attributes, children }) {
-    const props = useMemo(() => JSON.parse(json), [json]);
+  function Mounted({ component, componentProps, attributes, children }) {
+    const kept = useRef(attributes);
+    if (!componentProps || typeof componentProps !== "object" || Array.isArray(componentProps))
+      throw new TypeError("Expected native componentProps. Rebuild the Lean program and JS boundary together.");
+    // Copy only component-owned fields. The input can be shared or frozen.
+    const { key: _key, ref: _ref, attributes: _attrs, children: _children,
+      __proto__: _proto, ...props } = componentProps;
     // Cast builds `attributes` afresh on every render. Keep the previous object
     // while its contents are the same, so `memo` components skip renders that
     // change nothing; a changed callback is a new value and comes through.
-    const kept = useRef(attributes);
     if (!sameAttributes(kept.current, attributes)) kept.current = attributes;
-    return createElement(component, { ...props, attributes: kept.current }, children);
+    props.attributes = kept.current;
+    return createElement(component, props, children);
   }
 
   /** Marks its children as hydrating until its own first commit, for
@@ -156,7 +160,7 @@ export function createBoundary(React, { fallback, onError } = {}) {
     }
 
     render() {
-      const { name = "component", inline = false, attributes, staticFallback, component, json,
+      const { name = "component", inline = false, attributes, staticFallback, component, componentProps,
         children } = this.props;
       const failure = this.state.error;
       if (failure) {
@@ -165,7 +169,9 @@ export function createBoundary(React, { fallback, onError } = {}) {
           { error: null, controller: new AbortController() } : null);
         return showError({ error: failure.value, name, inline, retry, attributes: { ...attributes } });
       }
-      const live = () => component ? createElement(Mounted, { component, json, attributes }, children) : children;
+      const live = () => component
+        ? createElement(Mounted, { component, componentProps, attributes }, children)
+        : children;
       const placeholder = () => {
         const node = typeof staticFallback === "function" ? staticFallback() : staticFallback;
         if (!attributes || !isValidElement(node)) return node ?? null;

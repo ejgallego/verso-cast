@@ -34,19 +34,24 @@ registry object with the checked `Renderer.hostElementType?`. -/
 private def names : Array String :=
   #["run-placement", "blueprint-graph", "blueprint-theorem", "badge", "absent", "toString"]
 
-private def mountOf (note : Nat → Renderer.HostMount) : Block → Option Renderer.HostMount
+private def mountOf (note : Nat → Renderer.HostMount)
+    (graph : Js.Array Js.String) (revision : String) : Block → Option Renderer.HostMount
   | .placement id source => some {
       name := "run-placement"
-      props := #[("id", .str id), ("source", .str source)] }
+      resetKey := source
+      target := .registry (do js%{ "id" := (← id.toJs), "source" := (← source.toJs) }) }
   | .graph nodes => some {
       name := "blueprint-graph"
-      props := #[("nodes", .arr (nodes.map .str))]
+      resetKey := revision
+      target := .registry (js%{ "nodes" := graph })
       staticFallback? := some fun attributes => do
         let caption ← Node.text (← JsValue.ofString s!"Graph of {nodes.size} nodes")
         Js.Object.set attributes (← JsValue.ofString "data-static") (← JsValue.ofString "graph")
         jsx%{<figure @props={attributes}>{pure caption}</figure>} }
-  | .widget name => some { name }
-  | .theorem label => some { name := "blueprint-theorem", props := #[("label", .str label)], children := true }
+  | .widget name => some { name, resetKey := "", target := .registry Js.Object.empty }
+  | .theorem label => some {
+      name := "blueprint-theorem", resetKey := label, children := true
+      target := .registry (do js%{ "label" := (← label.toJs) }) }
   | .note version => some (note version)
 
 -- A function cannot make the round trip through JSON. Keep it and the
@@ -85,11 +90,13 @@ change. -/
       </aside>}
   let badge ← Renderer.HostMount.ofLean "lean-badge" (fun (s : String) => s)
     fun label _ _ => jsx%{<em>{label.toJs}</em>}
-  let renderers : Renderer.Renderers genre := {
+  let renderers (graph : Js.Array Js.String) (revision : String) : Renderer.Renderers genre := {
     host? := some host
-    hostBlock? := mountOf fun version => note { version, caption := fun v => s!"Note {v}" }
+    hostBlock? := mountOf (fun version => note { version, caption := fun v => s!"Note {v}" }) graph revision
     hostInline? := fun
-      | .badge label => some { name := "badge", props := #[("label", .str label)] }
+      | .badge label => some {
+          name := "badge", resetKey := label
+          target := .registry (do js%{ "label" := (← label.toJs) }) }
       | .localBadge label => some (badge label)
     blockName := fun
       | .placement .. => "placement" | .graph .. => "graph" | .widget name => name | .theorem .. => "theorem"
@@ -105,7 +112,12 @@ change. -/
       | some value => JsValue.toString value
       | none => pure ""
     let source := if version ≥ 3 then "#eval 2" else "#eval 1"
-    let nodes := if version == 2 then #["a", "bad"] else #["a", "b", "c"]
+    -- The fixture has one graph with two revisions. Its owner prepares
+    -- the stable native array without adding handles to the document.
+    let (revision, nodes) := if version == 2 then ("bad", #["a", "bad"])
+      else ("good", #["a", "b", "c"])
+    let makeNodes ← Js.Function.ofLean0 do Js.Array.ofArray (← nodes.mapM String.toJs)
+    let native ← Hooks.useMemo makeNodes (← js#[Js.erase (← revision.toJs)])
     let document : Verso.Doc.Part genre := .mk #[] "" none #[
       .para #[.text "Before ", .other (.badge "new") #[], .text " after."],
       .other (.placement "p1" source) #[],
@@ -116,25 +128,23 @@ change. -/
       .other (.note version) #[.para #[.text "Inside ", .other (.localBadge "Lean") #[]]],
       .para #[.text "The end."]] #[]
     Renderer.render styles document { focus := if focus.isEmpty then none else some focus }
-      (renderers := renderers)
+      (renderers := renderers native revision)
 
-/-- Exercise a manual mount with fresh attributes and nested JSON, independently
-of block identity generation. The test boundary observes the mount protocol. -/
+/-- Preserve native values and explicit reset keys across renders. -/
 @[vir_export] def probe (boundary : FunctionComponent Props) : ReactM (FunctionComponent Props) := do
-  let host ← Renderer.HostComponents.create boundary fun _ => some boundary
+  let host ← Renderer.HostComponents.create boundary fun name =>
+    if name == "absent" then none else some boundary
+  let direct ← Renderer.HostMount.ofLean "widget" (fun (key : String) => key)
+    fun _ _ _ => do Node.text (← js#"direct")
   FunctionComponent.ofLean fun (attrs : Props) => do
     let field := fun (key : String) => do
       JsValue.toString (← Js.String.fromAny (← Js.Object.get attrs (← key.toJs)))
-    let identity ← field "identity"
-    let reset ← field "reset"
-    let extra ← field "extra"
-    let payload := Lean.Json.mkObj [("text", .str (← field "text"))]
-    let mut props := #[("payload", payload)]
-    if !extra.isEmpty then props := props.push (extra, .str "extra")
-    let mount : Renderer.HostMount := {
-      name := ← field "name", props
-      resetKey? := if reset.isEmpty then none else some reset }
-    let some node ← host.mount "probe" identity mount attrs | return ← Node.text (← js#"missing")
+    let name ← field "name"
+    let resetKey ← field "reset"
+    let mount : Renderer.HostMount := if name == "direct" then direct resetKey else {
+      name, resetKey
+      target := .registry (do js%{ "payload" := (← Js.Object.get attrs (← "payload".toJs)) }) }
+    let some node ← host.mount "probe" (← field "identity") mount attrs | return ← Node.text (← js#"missing")
     return node
 
 end VersoCastTests.HostComponents
