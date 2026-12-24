@@ -44,11 +44,42 @@ import { createPreviewDocument } from "verso-cast/preview";
   owner.progress(19, false);
   assert.equal(current.minVersion, 19);
   assert.equal(current.expectedVersion, undefined);
-  owner.change(20);
+  owner.change(20, 5);
   owner.progress(21, true);
   owner.progress(21, false);
   assert.ok(!current.document.pendingEdit && current.notifiedAt === undefined,
     "a skipped edit cannot inherit timing from the superseded edit");
+  owner.change(22, 6);
+  owner.fail(23);
+  owner.progress(23, false);
+  assert.equal(current, null, "idle cannot clear a newer worker failure");
+  owner.refresh();
+  assert.equal(current.minVersion, 23);
+  assert.equal(current.expectedVersion, undefined);
+  assert.equal(current.notifiedAt, undefined);
+  detach();
+}
+
+// A stopped server may report the only evidence that the file changed.
+for (const fatal of [false, true]) {
+  const owner = createPreviewDocument("file:///StoppedEdit.lean");
+  const updates = [];
+  const detach = owner.connect({}, update => updates.push(update));
+  owner.change(18, 5);
+  owner.progress(18, false);
+  owner.commit(updates.at(-1).selection, 18);
+  owner.stop({ reason: "shutdown" });
+  const count = updates.length;
+  if (fatal) owner.fail(19);
+  else owner.progress(19, true);
+  owner.refresh();
+  assert.equal(updates.length, count, "the stopped panel must stay quiet");
+  owner.restart();
+  owner.progress(19, false);
+  const { selection } = updates.at(-1);
+  assert.equal(selection.minVersion, 19);
+  assert.equal(selection.expectedVersion, undefined);
+  assert.equal(selection.notifiedAt, undefined);
   detach();
 }
 

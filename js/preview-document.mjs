@@ -59,18 +59,15 @@ export function createPreviewDocument(uri) {
     if (known && processing === "idle" && !matches(version, document)) return;
     // A newer worker can be the first evidence of a missed didChange.
     // The superseded edit's exact version and timing no longer apply.
-    if (!document.stopped && known && expectedVersion !== undefined && version > expectedVersion) {
-      replace({ processing, expectedVersion: undefined, minVersion: version,
-        pendingEdit: false, notifiedAt: undefined });
-      return;
-    }
-    const advance = known && expectedVersion === undefined &&
-      (newWorker || minVersion === undefined || version > minVersion);
+    const advance = known && (newWorker || minVersion === undefined || version > minVersion);
+    const facts = advance && expectedVersion !== undefined
+      ? { minVersion: version, expectedVersion: undefined, pendingEdit: false, notifiedAt: undefined }
+      : { minVersion: advance ? version : minVersion };
     // Only a restart can resume requests. Keep new version evidence without
     // changing the stopped panel or superseding its pending publication.
     if (document.stopped) {
       if (advance || closed)
-        document = Object.freeze({ ...document, closed: false, minVersion: advance ? version : minVersion });
+        document = Object.freeze({ ...document, closed: false, ...facts });
       return;
     }
     if (!advance && document.processing === processing) {
@@ -78,7 +75,7 @@ export function createPreviewDocument(uri) {
       return;
     }
     if (!advance && document.processing === "failed" && processing === "idle") return;
-    replace({ closed: false, processing, minVersion: advance ? version : minVersion });
+    replace({ closed: false, processing, ...facts });
   }
 
   return {
