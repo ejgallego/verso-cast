@@ -793,8 +793,55 @@ const { Boundary, useBoundarySignal } = createBoundary(React, { onError });
 const registry = { "run-placement": RunPlacement, "blueprint-graph": Graph };
 ```
 
-In Lean, create the host components once, in the component factory, and map
-extensions to mounts:
+### Components in the same VIR runtime
+
+Use `HostMount.ofLean` when the extension and its component run in the same
+Lean program. Create the factory once so React keeps the component type and
+its hook state across renders. The factory returns a function from an ordinary
+Lean value to a mount. The input can include functions and needs no JSON codec.
+
+For example, a genre with a `.note` block carrying a `Note` value can wrap
+its rendered paragraphs and compute a title in Lean.
+
+```lean
+structure Note where
+  revision : Nat
+  title : Nat → String
+
+-- In the renderer factory, with the host's Boundary:
+let host ← Renderer.HostComponents.create boundary (fun _ => none)
+let note ← Renderer.HostMount.ofLean "note" (fun (n : Note) => toString n.revision)
+  (children := true) fun n attrs children => do
+    let title ← (n.title n.revision).toJs
+    jsx%{<aside @props={attrs}><strong>{pure title}</strong>{pure children}</aside>}
+let renderers : Renderer.Renderers g := {
+  host? := some host
+  hostBlock? := fun
+    | .note n => some (note n)
+    | _ => none }
+```
+
+The render callback runs inside the boundary as a React component and may
+use hooks. It receives the current Lean value, the root attributes and the
+native React children. Spread the attributes to preserve navigation, change
+markers and cursor focus. Use `hostInline?` for phrasing content.
+
+The input travels through a runtime-local VIR reference. The boundary gets
+the React element as its child and skips the registry, JSON encoder and
+parser. Visible text, React keys and boundary metadata still cross into JS.
+Use the same runtime for the factory and its mounts. Create fresh factories
+for server rendering, hydration or a replacement runtime.
+
+The second argument chooses when to clear an error and cancel old work.
+Use a stable revision or a constant for components that reset only when
+their identity or name changes. A fixed key still delivers new input.
+Supply `staticFallback? := some fun value attrs => ...` for the server and
+initial hydration render. The live child mounts after hydration.
+
+### External components
+
+To mix Lean components with external ones, use one host created with
+`fromRegistry`. Only external mounts need registry entries.
 
 ```lean
 let host ← Renderer.HostComponents.fromRegistry boundary registry names
@@ -814,7 +861,7 @@ let renderers : Renderers g := {
   extension to `renderBlock?` / `renderInline?` and then to the visible
   fallback. Existing callers of `hostComponent?` and `HostComponents.create`
   can keep their original signatures.
-- **Props.** A mount's props are JSON, so no Lean closure or runtime handle
+- **Props.** A registry mount's props are JSON, so no Lean closure or runtime handle
   reaches the component, and server and client renders receive the same
   values. Keeping the same `HostComponents` across renders lets Cast reuse
   encoded props and reset keys on cursor moves. Each registry caches up to

@@ -161,7 +161,7 @@ private partial def renderInline (styles : Styles) (renderers : Renderers g) (de
       Node.fragment props (← Js.Array.ofArray (← renderInlineArray styles renderers debug content))
   | .other extension content => do
       if let (some host, some mount) := (renderers.host?, renderers.hostInline? extension) then
-        if host.has mount.name then
+        if host.canMount mount then
           let children ← if mount.children then renderInlineArray styles renderers debug content else pure #[]
           if let some node ← host.mount key key mount (← Js.Object.empty) (inline := true) children then
             return node
@@ -292,7 +292,7 @@ private partial def renderBlock (styles : Styles) (renderers : Renderers g) (fin
               (semanticChild list.semanticKey "item" key) path item.contents
             return (props, nodes)) }
       if let (some host, some mount) := (renderers.host?, renderers.hostBlock? extension) then
-        if host.has mount.name then
+        if host.canMount mount then
           let props ← blockProps styles debug identity "host-component" changed focused decorate (keyed := false)
           Js.Object.set props styles.strings.keys.dataVersoExtension (← mount.name.toJs)
           let nodes ← if mount.children then children.render () else pure #[]

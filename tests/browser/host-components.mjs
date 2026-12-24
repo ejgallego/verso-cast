@@ -44,6 +44,7 @@ function Badge({ label }) {
 // "absent" is not a component, and "toString" only an inherited property:
 // the checked lookup must refuse both.
 const registry = { "run-placement": RunPlacement, "blueprint-graph": React.memo(BlueprintGraph),
+  "note-failure": () => { throw Error("note child failed"); },
   "blueprint-theorem": BlueprintTheorem, badge: Badge, absent: h("div") };
 
 const runtime = await openReactRuntime();
