@@ -73,9 +73,9 @@ structure Renderers (g : Doc.Genre) where
   /-- Host components for `hostBlock?` and `hostInline?`. -/
   host? : Option HostComponents := none
   /-- Mount a block extension as a host component, inside the host's boundary.
-  The boundary resets when the block's identity or props change, not when only
-  the cursor moves. Takes precedence over `renderBlock?`; when `host?` is absent
-  or lacks the name, the block goes to `renderBlock?` and then the fallback. -/
+  The boundary resets on identity, name or reset key changes. Registry mounts
+  default to resetting on props changes. Direct Lean mounts supply a reset key.
+  Takes precedence over `renderBlock?` when the host can mount the component. -/
   hostBlock? : g.Block → Option HostMount := fun _ => none
   /-- Mount an inline extension as a host component, like `hostBlock?`. The
   component must render phrasing content. -/

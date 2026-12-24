@@ -13,13 +13,18 @@ namespace VersoCast.Renderer
 open Lean.Vir Lean.Vir.React
 open scoped Lean.Vir.Js
 
-/-- A host component to mount in place of an extension. Props are JSON, so no
-Lean closure or runtime handle can reach the component, and server and client
-renders receive the same values. -/
+/-- A typed component and its input, paired by `HostMount.ofLean`. Building
+the element leaves its render callback inside the host's error boundary. -/
+structure LeanChild where
+  private mk ::
+  private element : Props → Array Node → ReactM Node
+
+/-- A host component to mount in place of an extension. Registry components
+receive portable JSON props. Use `ofLean` for a child in the same VIR runtime. -/
 structure HostMount where
-  /-- The registry name, as in `HostComponents.create`. -/
+  /-- Name for error reporting and, for external components, registry lookup. -/
   name : String
-  /-- The component's props. Cast sets `attributes` and drops `key`, `ref`,
+  /-- Registry props. Cast sets `attributes` and drops `key`, `ref`,
   `children` and `__proto__`. -/
   props : Array (String × Lean.Json) := #[]
   /-- Rendered on the server, and while hydrating, instead of the component,
@@ -29,9 +34,30 @@ structure HostMount where
   /-- Pass the extension's rendered children as the component's `children`,
   for a component that wraps Verso content. -/
   children : Bool := false
-  /-- What resets the boundary, besides the extension's identity and the
-  component's name; by default, the props. -/
+  /-- What resets the boundary besides identity and name. Registry mounts
+  default to the props. `ofLean` supplies an explicit reset key. -/
   resetKey? : Option String := none
+  /-- A direct Lean child takes the place of registry lookup and JSON props. -/
+  lean? : Option LeanChild := none
+
+/-- Create once per runtime, alongside the renderer. The resulting function
+binds a value to a stable React component. Its render callback can use hooks
+and receives the value, root attributes and native React children.
+Choose a reset key for error recovery and cancellation. Every render receives
+the current value even when the reset key stays the same. -/
+def HostMount.ofLean {α : Type} (name : String) (resetKey : α → String)
+    (render : α → Props → Node → ReactM Node) (children := false)
+    (staticFallback? : Option (α → Props → ReactM Node) := none) :
+    RuntimeM (α → HostMount) := do
+  let component ← FunctionComponent.ofLean fun (props : Props.WithData (α × Props)) => do
+    let (value, attributes) ← LeanRef.fromJSL (← Props.WithData.data props)
+    render value attributes (← Props.WithData.children props)
+  return fun value => {
+    name, children, resetKey? := some (resetKey value)
+    staticFallback? := staticFallback?.map (· value)
+    lean? := some ⟨fun attributes nodes => do
+      let data ← Props.WithData.make (← LeanRef.toJSL (value, attributes))
+      Node.functionComponent component data (← Js.Array.ofArray nodes)⟩ }
 
 /-- The boundary's property names, created once. -/
 structure HostKeys where
@@ -147,30 +173,42 @@ def HostComponents.fromRegistry [JsHandleView α] (boundary : FunctionComponent 
 def HostComponents.has (host : HostComponents) (name : String) : Bool :=
   (host.components name).isSome
 
-/-- Mount a host component inside the host's boundary, keyed by `key`. It gets
-`mount.props`, parsed once per text, and `attributes`: fresh props for its root
-element, such as navigation and change markers, without a key, which also reach
-the fallbacks. The boundary resets when `identity`, the name, or the props (or
-`mount.resetKey?`) change. Returns `none` when the host has no component of that
-name. Usable at render time, for instance from a hover hook. -/
+/-- Check availability before forcing an extension's lazy children. -/
+def HostComponents.canMount (host : HostComponents) (mount : HostMount) : Bool :=
+  mount.lean?.isSome || host.has mount.name
+
+/-- Mount inside the host's boundary with fresh navigation and change markers.
+Registry mounts return `none` for a missing component. Lean children use the
+boundary's ordinary children path, bypassing the registry and encoder. -/
 def HostComponents.mount (host : HostComponents) (key identity : String) (mount : HostMount)
     (attributes : Props) (inline : Bool := false) (children : Array Node := #[]) :
     ReactM (Option Node) := do
-  let some component := host.components mount.name | return none
-  let encoded ← host.encode identity mount
   let props ← Js.Object.empty
   let keys := host.keys
+  let nodes ← match mount.lean? with
+    | some child => do
+      -- Lengths delimit arbitrary names and identities. Keep this namespace
+      -- disjoint from the registry's JSON array even when names coincide.
+      let lengths := s!"{identity.utf8ByteSize}:{mount.name.utf8ByteSize}"
+      let reset := s!"lean:{lengths}:{identity}{mount.name}{mount.resetKey?.getD ""}"
+      Js.Object.set props keys.resetKey (← reset.toJs)
+      Js.Object.set props keys.name (← mount.name.toJs)
+      pure #[← child.element attributes children]
+    | none => do
+      let some component := host.components mount.name | return none
+      let encoded ← host.encode identity mount
+      Js.Object.set props keys.resetKey encoded.resetKey
+      Js.Object.set props keys.name encoded.jsName
+      Js.Object.set props keys.component component
+      Js.Object.set props keys.json encoded.json
+      pure children
   Js.Object.set props keys.key (← key.toJs)
-  Js.Object.set props keys.resetKey encoded.resetKey
-  Js.Object.set props keys.name encoded.jsName
   Js.Object.set props keys.inline (← JsValue.ofBool inline)
-  Js.Object.set props keys.component component
-  Js.Object.set props keys.json encoded.json
   Js.Object.set props keys.attributes attributes
   if let some staticFallback := mount.staticFallback? then
     let data ← Props.WithData.make (← LeanRef.toJSL staticFallback)
     Js.Object.set props keys.staticFallback
       (← Node.functionComponent host.fallback data (← Js.Array.empty (α := Node)))
-  some <$> Node.functionComponent host.boundary props (← Js.Array.ofArray children)
+  some <$> Node.functionComponent host.boundary props (← Js.Array.ofArray nodes)
 
 end VersoCast.Renderer

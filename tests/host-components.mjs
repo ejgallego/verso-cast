@@ -86,6 +86,29 @@ try {
     "a name whose registry entry is not a component keeps the visible fallback");
   assert.match(html, /\[block extension: toString\]/, "an inherited property is not a component");
   assert.match(html, /Before[^]*after\.[^]*The end\./, "the rest of the document renders");
+  assert.match(html, /<aside [^>]*data-verso-extension="lean-note"[^>]*>Loading note<\/aside>/);
+  assert.doesNotMatch(html, /Note 1|Inside /, "the boundary keeps the live Lean child out of SSR");
+
+  // Inspect the actual boundary protocol. Render only direct children here
+  // so the compiled Lean callbacks run with their original typed values.
+  const direct = [];
+  const Inspect = props => {
+    if (!props.name.startsWith("lean-")) return null;
+    assert.ok(!("component" in props) && !("json" in props));
+    direct.push({ name: props.name, reset: props.resetKey, inline: props.inline });
+    return props.children;
+  };
+  const Local = runtime.call("VersoCastTests.HostComponents.create", Inspect, {});
+  const resets = [1, 2, 3].map(version => {
+    direct.length = 0;
+    const live = renderToStaticMarkup(React19.createElement(Local, { version }));
+    assert.match(live, new RegExp("Note " + version));
+    assert.match(live, /Inside <em>Lean<\/em>/);
+    assert.deepEqual(direct.map(m => [m.name, m.inline]), [["lean-note", false], ["lean-badge", true]]);
+    return direct[0].reset;
+  });
+  assert.equal(resets[0], resets[1], "fresh input can share a reset key");
+  assert.notEqual(resets[1], resets[2], "the explicit Lean reset key reaches the boundary");
 } finally { runtime.dispose(); }
 
 // The boundary alone, on each runtime's server renderer.
@@ -146,7 +169,7 @@ async function check(name) {
   page.on("pageerror", error => errors.push(error.message));
   // React reports caught errors on the console, and the boundary a failing reporter.
   page.on("console", message => {
-    if (message.type() === "error" && !/unknown node bad|component failed|reporter failed|graph loader failed|BlueprintGraph|Fails|Lazy|error boundary/i
+    if (message.type() === "error" && !/unknown node bad|note child failed|component failed|reporter failed|graph loader failed|BlueprintGraph|Fails|Lazy|error boundary/i
       .test(message.text())) errors.push(message.text());
   });
   await page.goto(new URL(`${name}.html`, url).href);
@@ -178,6 +201,11 @@ async function check(name) {
   assert.ok(path, `${label}: source navigation reaches the component's root`);
   assert.equal(await page.locator("figure[data-graph='a,b,c']").count(), 1);
   assert.equal(await page.locator("p mark[data-badge=new]").count(), 1, `${label}: inline mount in its paragraph`);
+  const note = page.locator('#app aside[data-verso-extension="lean-note"]');
+  assert.equal(await note.locator("p em").textContent(), "Lean", "a typed inline child inside a typed block");
+  assert.equal(await note.locator("strong").textContent(), "Note 1");
+  const notePath = await note.getAttribute("data-verso-block");
+  assert.ok(notePath);
   const theorem = page.locator("div[data-theorem=thm-1]");
   assert.equal(await theorem.locator("p").textContent(), "Every graph is finite here.",
     `${label}: a memoized component wraps the extension's rendered children`);
@@ -198,7 +226,10 @@ async function check(name) {
   assert.equal(await page.evaluate(() => window.castHost.graphRenders()), graphRenders,
     `${label}: a cursor move elsewhere does not re-render a memoized component`);
 
-  await show(2);
+  await show(2, notePath);
+  assert.equal(await note.getAttribute("data-verso-focus"), "cursor");
+  assert.equal(await note.locator("strong").textContent(), "Note 2", "current input at the same reset key");
+  assert.equal(await note.locator("small").textContent(), "Note 1", "the Lean hook retains its initial state");
   const alert = page.locator("[role=alert][data-verso-host=blueprint-graph]");
   await alert.waitFor();
   assert.equal(await alert.evaluate(node => node.tagName), "DIV");
@@ -222,9 +253,27 @@ async function check(name) {
   assert.equal(await alert.count(), 0, `${label}: new props reset the boundary`);
 
   await show(3);
+  assert.equal(await note.getAttribute("data-verso-focus"), null);
+  assert.equal(await note.locator("strong").textContent(), "Note 3");
+  assert.equal(await note.locator("small").textContent(), "Note 1", "reset keeps a healthy child mounted");
   await page.waitForFunction(() => document.querySelector("section[data-run=p1]")?.textContent === "run p1: #eval 2");
   assert.deepEqual((await liveRun("#eval 2")).map(run => run.source), ["#eval 2"],
     `${label}: new props abort the old run's signal and start one`);
+
+  const noteError = page.locator('[role=alert][data-verso-host=lean-note]');
+  await show(4, notePath);
+  await noteError.waitFor();
+  assert.equal(await noteError.getAttribute("data-verso-focus"), "cursor");
+  assert.equal(await placement.count(), 1, "a failure in the Lean subtree stays local");
+  await show(5);
+  assert.equal(await noteError.count(), 1, "same key holds the error until retry");
+  await noteError.locator("button").click();
+  await note.locator("strong", { hasText: "Note 5" }).waitFor();
+  await show(4);
+  await noteError.waitFor();
+  await show(6);
+  await note.locator("strong", { hasText: "Note 6" }).waitFor();
+  assert.equal(await noteError.count(), 0, "a new key recovers without retry");
 
   await page.evaluate(() => window.castHost.unmount());
   assert.deepEqual((await runs()).filter(run => !run.aborted), [],
@@ -269,6 +318,7 @@ async function check(name) {
     await page.evaluate(html => window.castHost.hydrateDocument(html), documentHtml);
     const graph = page.locator("#whole figure[data-graph]");
     await graph.waitFor();
+    await page.locator("#whole aside strong", { hasText: "Note 1" }).waitFor();
     assert.ok(await page.evaluate(() => window.castHost.preserved()), "hydration preserves the article");
     assert.equal(await graph.getAttribute("data-static"), null, "fallback decorations stay local");
   }

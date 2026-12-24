@@ -16,9 +16,11 @@ inductive Block where
   | graph (nodes : Array String)
   | widget (name : String)
   | theorem (label : String)
+  | note (version : Nat)
 
 inductive Inline where
   | badge (label : String)
+  | localBadge (label : String)
 
 @[expose] def genre : Verso.Doc.Genre where
   Inline := Inline
@@ -32,7 +34,7 @@ registry object with the checked `Renderer.hostElementType?`. -/
 private def names : Array String :=
   #["run-placement", "blueprint-graph", "blueprint-theorem", "badge", "absent", "toString"]
 
-private def mountOf : Block → Option Renderer.HostMount
+private def mountOf (note : Nat → Renderer.HostMount) : Block → Option Renderer.HostMount
   | .placement id source => some {
       name := "run-placement"
       props := #[("id", .str id), ("source", .str source)] }
@@ -45,6 +47,13 @@ private def mountOf : Block → Option Renderer.HostMount
         jsx%{<figure @props={attributes}>{pure caption}</figure>} }
   | .widget name => some { name }
   | .theorem label => some { name := "blueprint-theorem", props := #[("label", .str label)], children := true }
+  | .note version => some (note version)
+
+-- A function cannot make the round trip through JSON. Keep it and the
+-- current version in Lean, including when the error reset key stays fixed.
+private structure Note where
+  version : Nat
+  caption : Nat → String
 
 /-- Old registry consumers receive the same opaque identity as the typed path. -/
 @[vir_export] def lookup (registry : Props) (name : Js.String) : ReactM Js.Object := do
@@ -60,12 +69,31 @@ change. -/
     ReactM (FunctionComponent Props) := do
   let styles ← Renderer.Styles.create
   let host ← Renderer.HostComponents.fromRegistry boundary registry names
+  let failure? ← Renderer.hostElementType? registry (← js#"note-failure")
+  let note ← Renderer.HostMount.ofLean "lean-note" (fun (n : Note) => toString (n.version / 3))
+    (children := true)
+    (staticFallback? := some fun _ attrs => jsx%{<aside @props={attrs}>Loading note</aside>})
+    fun n attrs children => do
+      let caption ← (n.caption n.version).toJs
+      js#let (initial, _setInitial) ← Hooks.useState (α := Js.String) caption
+      if n.version == 4 then
+        if let some failure := failure? then
+          return ← Node.createElement failure (← Js.Object.empty) (← Js.Array.empty)
+      jsx%{<aside @props={attrs}>
+        <strong>{pure caption}</strong><small>{pure initial}</small>
+        {pure children}
+      </aside>}
+  let badge ← Renderer.HostMount.ofLean "lean-badge" (fun (s : String) => s)
+    fun label _ _ => jsx%{<em>{label.toJs}</em>}
   let renderers : Renderer.Renderers genre := {
     host? := some host
-    hostBlock? := mountOf
-    hostInline? := fun | .badge label => some { name := "badge", props := #[("label", .str label)] }
+    hostBlock? := mountOf fun version => note { version, caption := fun v => s!"Note {v}" }
+    hostInline? := fun
+      | .badge label => some { name := "badge", props := #[("label", .str label)] }
+      | .localBadge label => some (badge label)
     blockName := fun
       | .placement .. => "placement" | .graph .. => "graph" | .widget name => name | .theorem .. => "theorem"
+      | .note .. => "note"
     blockIdentity? := fun | .placement id _ => some id | _ => none }
   let versionKey ← JsValue.ofString "version"
   let focusKey ← JsValue.ofString "focus"
@@ -85,6 +113,7 @@ change. -/
       .other (.theorem "thm-1") #[.para #[.text "Every graph is finite here."]],
       .other (.widget "absent") #[.para #[.text "absent child"]],
       .other (.widget "toString") #[],
+      .other (.note version) #[.para #[.text "Inside ", .other (.localBadge "Lean") #[]]],
       .para #[.text "The end."]] #[]
     Renderer.render styles document { focus := if focus.isEmpty then none else some focus }
       (renderers := renderers)
