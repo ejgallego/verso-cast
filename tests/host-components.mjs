@@ -26,43 +26,45 @@ const { runtime } = await openTestRuntime("+VersoCastTests.HostComponents:vir", 
   },
 });
 try {
-  // Count actual Lean → JS conversions, independent of React's parse memo.
+  // Probe the native boundary, including a value JSON cannot represent.
   let seen;
-  const observe = props => { seen = props; return null; };
-  const Probe = runtime.call("VersoCastTests.HostComponents.probe", observe);
-  function mount(overrides = {}, View = Probe) {
-    const callback = () => {};
+  const Probe = runtime.call("VersoCastTests.HostComponents.probe", props => { seen = props; return null; });
+  function mount(overrides = {}) {
+    const payload = { callback() {} };
+    payload.self = payload;
     strings.length = 0;
-    renderToStaticMarkup(React19.createElement(View, {
-      identity: "id", name: "widget", text: "α", reset: "", extra: "", callback, ...overrides,
+    renderToStaticMarkup(React19.createElement(Probe, {
+      identity: "id", name: "widget", reset: "fixed", payload, ...overrides,
     }));
-    assert.equal(seen.attributes.callback, callback, "each render forwards the current callback");
-    assert.equal(strings.includes(seen.json), strings.includes(seen.resetKey));
-    return { ...seen, converted: strings.includes(seen.json) };
+    assert.equal(seen.componentProps.payload, payload);
+    assert.equal(seen.componentProps.payload.callback, payload.callback);
+    assert.ok(!("json" in seen));
+    assert.ok(!strings.some(s => s.startsWith("{") || s.startsWith("[")));
+    return seen.resetKey;
   }
   const first = mount();
-  assert.equal(first.converted, true);
-  assert.deepEqual(JSON.parse(first.json), { payload: { text: "α" } });
-  assert.equal(mount().converted, false, "unchanged props and reset key stay in the registry");
-  assert.equal(mount({}, runtime.call("VersoCastTests.HostComponents.probe", observe)).converted, true,
-    "a different registry starts empty");
-  assert.notEqual(mount({ text: "β" }).resetKey, first.resetKey);
-  const fixed = mount({ reset: "fixed" });
-  const updated = mount({ reset: "fixed", text: "β" });
-  assert.equal(updated.resetKey, fixed.resetKey, "an explicit key controls resets only");
-  assert.deepEqual(JSON.parse(updated.json), { payload: { text: "β" } });
-  assert.deepEqual(JSON.parse(mount({ reset: "other", text: "β" }).resetKey), ["id", "widget", "other"]);
-  assert.deepEqual(JSON.parse(mount({ name: "new", reset: "other", text: "β" }).resetKey), ["id", "new", "other"]);
-  for (let i = 0; i < 40; i++)
-    assert.equal(JSON.parse(mount({ identity: String(i) }).resetKey)[0], String(i), "slot collisions preserve identity");
-  for (const extra of ["key", "ref", "attributes", "children", "__proto__", "payload"]) {
-    const value = mount({ extra });
-    assert.deepEqual(JSON.parse(value.json), extra === "payload" ? { payload: "extra" } : { payload: { text: "α" } });
-    assert.equal(mount({ extra }).converted, true, "discarded fields never enter the cache");
-  }
-  const large = { text: "α".repeat(4096) };
-  mount(large);
-  assert.equal(mount(large).converted, true, "the cache limit counts UTF-8 bytes");
+  assert.ok(strings.includes("payload"), "the probe observes props preparation");
+  assert.equal(mount(), first, "new props at unchanged reset key");
+  assert.notEqual(mount({ reset: "changed" }), first);
+  // Equal byte lengths ensure the field contents distinguish these keys.
+  assert.notEqual(mount({ identity: "ix" }), first);
+  assert.notEqual(mount({ name: "gadget" }), first);
+  assert.notEqual(mount({ identity: "π", name: "x", reset: "y" }),
+    mount({ identity: "πx", name: "y", reset: "" }));
+  assert.notEqual(mount({ identity: "π", name: "x:y", reset: "" }),
+    mount({ identity: "π", name: "x", reset: ":y" }));
+  renderToStaticMarkup(React19.createElement(Probe, { identity: "id", name: "direct", reset: "fixed" }));
+  assert.equal(seen.name, "widget");
+  assert.ok(!("componentProps" in seen));
+  assert.notEqual(seen.resetKey, first, "a change of target kind resets even with the same identity and name");
+  const directKey = seen.resetKey;
+  renderToStaticMarkup(React19.createElement(Probe, { identity: "ix", name: "direct", reset: "fixed" }));
+  assert.notEqual(seen.resetKey, directKey);
+
+  strings.length = 0;
+  assert.equal(renderToStaticMarkup(React19.createElement(Probe,
+    { identity: "id", name: "absent", reset: "fixed" })), "missing");
+  assert.ok(!strings.includes("payload"), "an absent component skips props preparation");
 
   const wrappers = { fn: never, memo: React19.memo(never),
     forward: React19.forwardRef(never), lazy: React19.lazy(never) };
@@ -94,7 +96,7 @@ try {
   const direct = [];
   const Inspect = props => {
     if (!props.name.startsWith("lean-")) return null;
-    assert.ok(!("component" in props) && !("json" in props));
+    assert.ok(!("component" in props) && !("componentProps" in props) && !("json" in props));
     direct.push({ name: props.name, reset: props.resetKey, inline: props.inline });
     return props.children;
   };
@@ -131,7 +133,7 @@ for (const [label, [React, render, hydratable]] of Object.entries(serverRenderer
   assert.equal(render(h("p", null, h(Boundary, { resetKey: "a" }, h(throwing)))), "<p></p>",
     `${label}: server renders nothing without one`);
   // What the browser check below hydrates.
-  hydration[label] = render(h(Boundary, { resetKey: "h", name: "live", component: throwing, json: "{}",
+  hydration[label] = render(h(Boundary, { resetKey: "h", name: "live", component: throwing, componentProps: {},
     attributes: { "data-verso-block": "b1" }, staticFallback: h("i", { "data-fallback": "yes" }, "static") }));
   selective[label] = hydratable(selectiveTree(React, createBoundary(React)));
   assert.match(selective[label], /<article><i>first<\/i>.*<section><i>second<\/i><\/section>/,
@@ -169,7 +171,7 @@ async function check(name) {
   page.on("pageerror", error => errors.push(error.message));
   // React reports caught errors on the console, and the boundary a failing reporter.
   page.on("console", message => {
-    if (message.type() === "error" && !/unknown node bad|note child failed|component failed|reporter failed|graph loader failed|BlueprintGraph|Fails|Lazy|error boundary/i
+    if (message.type() === "error" && !/unknown node bad|note child failed|Lean note render failed|component failed|reporter failed|graph loader failed|Expected native componentProps|<Mounted>|BlueprintGraph|Fails|Lazy|error boundary/i
       .test(message.text())) errors.push(message.text());
   });
   await page.goto(new URL(`${name}.html`, url).href);
@@ -250,7 +252,7 @@ async function check(name) {
 
   await show(1);
   await page.locator("figure[data-graph='a,b,c']").waitFor();
-  assert.equal(await alert.count(), 0, `${label}: new props reset the boundary`);
+  assert.equal(await alert.count(), 0, `${label}: a changed graph revision resets the boundary`);
 
   await show(3);
   assert.equal(await note.getAttribute("data-verso-focus"), null);
@@ -258,7 +260,7 @@ async function check(name) {
   assert.equal(await note.locator("small").textContent(), "Note 1", "reset keeps a healthy child mounted");
   await page.waitForFunction(() => document.querySelector("section[data-run=p1]")?.textContent === "run p1: #eval 2");
   assert.deepEqual((await liveRun("#eval 2")).map(run => run.source), ["#eval 2"],
-    `${label}: new props abort the old run's signal and start one`);
+    `${label}: a new source key aborts the old signal and starts one run`);
 
   const noteError = page.locator('[role=alert][data-verso-host=lean-note]');
   await show(4, notePath);
@@ -275,9 +277,27 @@ async function check(name) {
   await note.locator("strong", { hasText: "Note 6" }).waitFor();
   assert.equal(await noteError.count(), 0, "a new key recovers without retry");
 
+  // Throw from the typed Lean render itself, independently of the JS child.
+  await show(7);
+  await noteError.waitFor();
+  assert.ok((await page.evaluate(() => window.castHost.caught())).some(entry =>
+    entry.name === "lean-note" && entry.message.includes("Lean note render failed")));
+  assert.equal(await placement.count(), 1);
+  await show(9);
+  await note.locator("strong", { hasText: "Note 9" }).waitFor();
+
   await page.evaluate(() => window.castHost.unmount());
   assert.deepEqual((await runs()).filter(run => !run.aborted), [],
     `${label}: unmounting aborts the live signal, at once`);
+
+  await page.evaluate(() => window.castHost.checkInvalidProps());
+  for (const name of ["legacy", "array"]) {
+    await page.locator(`#old-program [role=alert][data-verso-host="${name}"]`).waitFor();
+    assert.ok((await page.evaluate(() => window.castHost.caught())).some(entry =>
+      entry.name === name && entry.message.includes("Expected native componentProps")),
+      `${name} input reports a local error without mounting the component`);
+  }
+  assert.equal(await page.locator("#old-program span").textContent(), "kept");
 
   await page.evaluate(() => window.castHost.checkThrowingReporter());
   await page.locator("#reporter [role=alert]").waitFor();
@@ -288,11 +308,18 @@ async function check(name) {
   await page.locator("#hydrated b[data-client]").waitFor();
   assert.equal(await page.locator("#hydrated").innerHTML(), '<b data-verso-block="b1" data-client="">live</b>',
     `${label}: hydration starts from the server's fallback, then the component replaces it`);
+  let inserted;
   for (const id of [1, 2]) {
     await page.evaluate(id => window.castHost.insert(id), id);
     await settle();
-    await page.locator("#inserted button").click();
+    const button = page.locator("#inserted button");
+    if (!inserted) inserted = await button.elementHandle();
+    else assert.ok(await button.evaluate((node, previous) => node === previous, inserted),
+      "a reserved key in the payload cannot remount the component");
+    await button.click();
   }
+  assert.ok(await page.evaluate(() => window.castHost.keptSignal()),
+    "a fresh callback at an unchanged reset key keeps the live signal");
   assert.deepEqual(await page.evaluate(() => window.castHost.clicks()), [1, 2],
     "post-hydration insertions start live and use the latest native callbacks");
   await page.evaluate(html => window.castHost.hydrateSelective(html), selective[name]);
@@ -314,14 +341,12 @@ async function check(name) {
   }
   assert.equal(await page.locator("#cyclic [role=alert]").count(), 0, `${label}: cyclic attributes compare`);
 
-  if (name === "react19") {
-    await page.evaluate(html => window.castHost.hydrateDocument(html), documentHtml);
-    const graph = page.locator("#whole figure[data-graph]");
-    await graph.waitFor();
-    await page.locator("#whole aside strong", { hasText: "Note 1" }).waitFor();
-    assert.ok(await page.evaluate(() => window.castHost.preserved()), "hydration preserves the article");
-    assert.equal(await graph.getAttribute("data-static"), null, "fallback decorations stay local");
-  }
+  await page.evaluate(html => window.castHost.hydrateDocument(html), documentHtml);
+  const graph = page.locator("#whole figure[data-graph]");
+  await graph.waitFor();
+  await page.locator("#whole aside strong", { hasText: "Note 1" }).waitFor();
+  assert.ok(await page.evaluate(() => window.castHost.preserved()), "hydration preserves the article");
+  assert.equal(await graph.getAttribute("data-static"), null, "fallback decorations stay local");
   assert.deepEqual(await page.evaluate(() => window.castHost.errors()), [], `${label}: no hydration mismatch`);
 
   for (const fail of [false, true]) {

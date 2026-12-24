@@ -57,6 +57,15 @@ function Commit({ children, revision }) {
   return children;
 }
 
+// Mismatched bundles and malformed props should fail inside their own mounts.
+function checkInvalidProps() {
+  const container = document.body.appendChild(document.createElement("div"));
+  container.id = "old-program";
+  createRoot(container).render(h("div", null, h("span", null, "kept"),
+    h(Boundary, { name: "legacy", resetKey: "legacy", component: Badge, json: '{"label":"old"}' }),
+    h(Boundary, { name: "array", resetKey: "array", component: Badge, componentProps: [] })));
+}
+
 // A host whose onError throws still shows the fallback.
 function checkThrowingReporter() {
   const { Boundary } = createBoundary(React, { onError: () => { throw Error("reporter failed"); } });
@@ -68,7 +77,7 @@ function checkThrowingReporter() {
 }
 
 // Hydrate server markup: the first render repeats it, then the component takes over.
-const errors = [], clicks = [];
+const errors = [], clicks = [], buttonSignals = [];
 let preserved, insert, resolveGraph, rejectGraph;
 function hydrateDocument(html) {
   const { Boundary, HydrationRoot } = createBoundary(React);
@@ -121,7 +130,7 @@ function cyclic(title) {
   }
   const context = { title };
   context.self = context;
-  cyclicRoot.render(h(Boundary, { resetKey: "cyclic", name: "cyclic", json: "{}", component: Cyclic,
+  cyclicRoot.render(h(Boundary, { resetKey: "cyclic", name: "cyclic", componentProps: {}, component: Cyclic,
     attributes: { context } }));
 }
 
@@ -138,20 +147,32 @@ function lazyGraph() {
 }
 
 function hydrate(serverHtml) {
-  const { Boundary, HydrationRoot } = createBoundary(React);
+  const { Boundary, HydrationRoot, useBoundarySignal } = createBoundary(React);
   const Live = ({ text, attributes }) => h("b", { ...attributes, "data-client": "" }, text);
   const container = document.body.appendChild(document.createElement("div"));
   container.id = "hydrated";
   container.innerHTML = serverHtml;
-  const Button = ({ attributes }) => h("button", attributes, "inserted");
+  const Button = ({ attributes, ref, children, kind, callback, inherited }) => {
+    const signal = useBoundarySignal();
+    React.useLayoutEffect(() => { buttonSignals.push(signal); }, [signal]);
+    if (inherited !== undefined) throw Error("unexpected inherited prop");
+    if (ref != null || children != null || kind !== "action" || callback !== attributes.onClick)
+      throw Error("reserved fields or native callback lost");
+    return h("button", attributes, "inserted");
+  };
   const extra = document.body.appendChild(document.createElement("div"));
   extra.id = "inserted";
   const extraRoot = createRoot(extra);
-  insert = id => extraRoot.render(h(Boundary, { resetKey: "added", component: Button, json: "{}",
-    attributes: { onClick: () => clicks.push(id) },
-    staticFallback: () => { throw Error("late placeholder"); } }));
+  insert = id => {
+    const onClick = () => clicks.push(id);
+    extraRoot.render(h(Boundary, { resetKey: "added", component: Button,
+      componentProps: Object.freeze({ key: id, ref: "bad", children: "wrong", attributes: {},
+        ["__proto__"]: { inherited: true }, kind: "action", callback: onClick }),
+      attributes: { onClick },
+      staticFallback: () => { throw Error("late placeholder"); } }));
+  };
   hydrateRoot(container, h(HydrationRoot, null, h(Boundary, { resetKey: "h", name: "live", component: Live,
-    json: '{"text":"live"}', attributes: { "data-verso-block": "b1" },
+    componentProps: { text: "live" }, attributes: { "data-verso-block": "b1" },
     staticFallback: h("i", { "data-fallback": "yes" }, "static") })),
     { onRecoverableError: error => errors.push(String(error)) });
 }
@@ -169,7 +190,7 @@ window.castHost = Object.freeze({
   layouts: () => layouts,
   graphRenders: () => graphRenders,
   caught: () => caught.slice(),
-  checkThrowingReporter,
+  checkThrowingReporter, checkInvalidProps,
   hydrate, hydrateDocument, lazyGraph, hydrateSelective, hydrateEmpty, cyclic,
   selectiveSection: () => selectiveSection(),
   renderLate: () => renderLate(),
@@ -178,6 +199,7 @@ window.castHost = Object.freeze({
   preserved: () => preserved(),
   insert: id => insert(id),
   clicks: () => clicks.slice(),
+  keptSignal: () => buttonSignals.length === 1 && !buttonSignals[0].aborted,
   finishGraph(fail) {
     if (!resolveGraph) throw Error("lazy graph never started");
     if (fail) rejectGraph(); else resolveGraph();
