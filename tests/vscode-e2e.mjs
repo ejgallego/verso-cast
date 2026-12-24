@@ -36,11 +36,19 @@ const anchor = lines[editLine - 1].slice(0, 30);
 // An isolated profile: only the Lean extension, no auto-save, no restored state.
 const extensions = resolve(option("extensions-dir", join(homedir(), ".vscode/extensions")));
 const versions = new Intl.Collator("en", { numeric: true });
-const lean = readdirSync(extensions).filter(name => /^leanprover\.lean4-\d+\.\d+\.\d+/.test(name))
-  .sort(versions.compare).at(-1);
-if (!lean) throw Error(`No Lean VS Code extension found in ${extensions}`);
-const { version } = JSON.parse(readFileSync(join(extensions, lean, "package.json"), "utf8"));
-if (versions.compare(version, "0.0.246") < 0)
+// Platform suffixes belong to directory names. Compare manifest versions,
+// preferring a stable release over prereleases of the same version.
+function compareVersions(a, b) {
+  const [left, preA] = a.split("+")[0].split("-", 2);
+  const [right, preB] = b.split("+")[0].split("-", 2);
+  return versions.compare(left, right) || Number(!!preB) - Number(!!preA) || versions.compare(a, b);
+}
+const installed = readdirSync(extensions).filter(name => /^leanprover\.lean4-\d+\.\d+\.\d+/.test(name))
+  .map(name => ({ name, version: JSON.parse(readFileSync(join(extensions, name, "package.json"), "utf8")).version }))
+  .sort((a, b) => compareVersions(a.version, b.version));
+if (!installed.length) throw Error(`No Lean VS Code extension found in ${extensions}`);
+const { name: lean, version } = installed.at(-1);
+if (compareVersions(version, "0.0.246") < 0)
   throw Error(`React 19 preview requires Lean VS Code 0.0.246 or newer. Found ${version} in ${extensions}. Use --extensions-dir to select another installation.`);
 log(`Lean VS Code ${version}`);
 const scratch = mkdtempSync(join(tmpdir(), "cast-vscode-"));
