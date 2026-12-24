@@ -5,9 +5,8 @@ import { createBrowserHostBindings } from "lean-vir/host-bindings";
 import { createBrowserReactHostBindings } from "lean-vir/react-host-bindings";
 import { openReactRuntime } from "../../tools/browser-runtime.mjs";
 import { pages } from "./pages.mjs";
-import { Preview } from "verso-cast/preview";
+import { Preview, PreviewPanel } from "verso-cast/preview";
 import { checkPageState } from "./preview-state.mjs";
-import { PanelView } from "./panel.mjs";
 
 // Controlled RPC transport only: real Wasm, Lean decoder, Cast, React and DOM.
 // This tests the client lifecycle, not the actual editor/LSP connection.
@@ -104,7 +103,7 @@ function TestPanel({ state, bridge, position, inspect }) {
     loadedPage = inspect(state.lastGood.value);
     lifecycle.push("committed");
   }, [state.lastGood, state.matchesSelection, inspect]);
-  return React.createElement(PanelView, { bridge, state, position,
+  return React.createElement(PreviewPanel, { bridge, state, position,
     reveal: range => revealed.push(range) });
 }
 let uri = "file:///Manual/Intro.lean";

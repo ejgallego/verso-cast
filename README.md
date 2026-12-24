@@ -76,6 +76,11 @@ The same rendering callbacks work in live React and React server rendering.
 An optional KaTeX component typesets math; without it, math source stays visible.
 Renderer execution requires VIR; native Lean C execution is not supported.
 
+For a checked Manual page in the Lean editor, the optional
+[Infoview host](doc/RENDERING.md#infoview-widget) handles subscriptions,
+RPC sessions and the preview toolbar. Applications can supply their own
+renderers and execution controls.
+
 For contributing, build instructions and tests, see the
 [development guide](doc/DEVELOPMENT.md). Cast is licensed under Apache-2.0;
 see [attribution](ORIGIN.md) and [LICENSE](LICENSE).

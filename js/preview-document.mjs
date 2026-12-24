@@ -1,10 +1,14 @@
 // Copyright (c) 2026 Lean FRO LLC. Released under Apache-2.0.
 
 // An edit must invalidate the old selection even when it cannot be timed.
-export function browserNow() {
+function browserNow() {
   try { return performance.now(); }
   catch { return undefined; }
 }
+
+// Timing is optional. Lean checks the range of every nanosecond reading.
+export const nanos = ms => Number.isFinite(ms) ? Math.round(ms * 1e6) : undefined;
+export const clock = () => nanos(browserNow());
 
 const versioned = value => Number.isSafeInteger(value) && value >= 0;
 const older = (version, minimum) => minimum !== undefined && version < minimum;

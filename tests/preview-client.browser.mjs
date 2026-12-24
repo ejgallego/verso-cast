@@ -2,17 +2,83 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { Preview, PreviewContent } from "verso-cast/preview";
+import { Preview, PreviewContent, PreviewPanel } from "verso-cast/preview";
+import { createInfoviewWidget } from "verso-cast/infoview";
+import Shell, { EditorContext, EnvPosContext, peer } from "./reference-manual/infoview-peer.mjs";
 import { previewReply, withPreviewRuntime } from "./browser/preview-fixture.mjs";
 import { checkEditorOwner } from "./reference-manual/widget.browser.mjs";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-window.checkEditorOwner = () => withPreviewRuntime(first =>
-  withPreviewRuntime(second => checkEditorOwner(first, second)));
+window.checkEditorOwner = () => withPreviewRuntime(async first => {
+  const result = await withPreviewRuntime(second => checkEditorOwner(first, second));
+  await checkCustomPanel(first);
+  return result + " / shared host with custom panel PASS";
+});
 window.checkPreview = () => withPreviewRuntime(checkReplies);
 
 const check = (value, message) => { if (!value) throw Error(message); };
 const settle = action => React.act(async () => { await action(); });
+
+// A second consumer supplies its renderers and panel without owning an editor subscription.
+async function checkCustomPanel(createPage) {
+  const container = document.getElementById("app");
+  const root = createRoot(container);
+  const page = createPage(() => {});
+  const calls = [], reveals = [];
+  const editor = { events: { serverStopped: "stop", serverRestarted: "restart" },
+    async revealLocation(location) { reveals.push(location); } };
+  const extension = () => null;
+  let panel, anchor;
+  const Widget = createInfoviewWidget(Shell, props => {
+    check(["idle", "busy", "failed"].includes(props.processing), "panel receives processing state on every render");
+    const position = React.useContext(EnvPosContext);
+    React.useLayoutEffect(() => { panel = props; anchor = position; });
+    return React.createElement(PreviewPanel, { ...props, pageErrorTitle: "Check individual blocks",
+      retryLabel: "Retry preview" });
+  });
+  const render = (uri, line) => {
+    const pos = { uri, line, character: 3 };
+    root.render(React.createElement(EditorContext.Provider, { value: editor },
+      React.createElement(Widget, { pos, generation: 1, page, extension })));
+  };
+  const first = "file:///One.lean", second = "file:///Two.lean";
+  const session = uri => ({ async call(_method, _params, { abortSignal }) {
+    calls.push(abortSignal);
+    return { ...previewReply(uri, 1), hasErrors: uri === first };
+  } });
+  try {
+    peer.session = session(first);
+    await settle(() => render(first, 11));
+    const signal = panel.state.lastGood.selection.signal;
+    check(panel.state.matchesSelection && panel.bridge.extension === extension && peer.subscriptions === 5,
+      "the shell forwards native extensions to a connected custom panel");
+    check(container.querySelector('[role="status"]').title === "Check individual blocks" &&
+      container.querySelector("section").dataset.castPageErrors === "true", "diagnostics remain advisory");
+    const header = anchor;
+    await settle(() => render(first, 12));
+    check(anchor === header && anchor.uri === first && panel.position.line === 12 && calls.length === 1,
+      "cursor movement reaches the panel without moving the RPC anchor or reloading the document");
+    peer.session = session(second);
+    await settle(() => render(second, 13));
+    check(signal.aborted && calls[0].aborted && panel.state.matchesSelection && !panel.state.previousGood &&
+      panel.state.lastGood.selection.session === peer.session && anchor.uri === second,
+      "switching files retires the first selection and starts independent session and history");
+    await settle(() => peer.notify("textDocument/didClose", { textDocument: { uri: first } }));
+    check(!calls.at(-1).aborted && calls.length === 2 && peer.subscriptions === 5, "old URI events are inert");
+    const range = { start: { line: 2, character: 0 }, end: { line: 3, character: 0 } };
+    panel.reveal(range);
+    check(reveals[0].uri === second && reveals[0].range === range, "reveal targets the active file");
+    await settle(() => peer.notify("$/lean/fileProgress", {
+      textDocument: { uri: second, version: 1 }, processing: [{ kind: 2 }],
+    }));
+    const retry = container.querySelector("header button");
+    check(retry?.textContent === "Retry preview" && !panel.state.matchesSelection,
+      "a custom panel retains its retry action after fatal progress");
+    await settle(() => retry.click());
+    check(panel.state.matchesSelection && calls.length === 3, "the shared owner handles the retry");
+  } finally { await settle(() => root.unmount()); }
+  check(peer.subscriptions === 0 && calls.at(-1).aborted, "custom panel unmount releases the host");
+}
 
 // Only the editor transport is controlled. Observe the state committed by
 // the compiled page and render its last successful snapshot through Cast.
