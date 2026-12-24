@@ -49,8 +49,10 @@ async function checkReplies(createPage) {
   try {
     await settle(replace);
     check(calls.length === 2 && calls[0].abortSignal.aborted, "StrictMode retires its first setup");
-    await deliver({ ...good, hasErrors: true });
+    let reads = 0;
+    await deliver({ ...good, get version() { return ++reads; }, hasErrors: true });
     const first = state.lastGood;
+    check(reads === 1 && first.version === 1, "the decoder and policy share a single checked version");
     check(state.matchesSelection && first.selection === selection && first.hasErrors &&
       !("reply" in first) && container.textContent === "page 1", "retain only the checked snapshot and its provenance");
     function checkFailure(message) {
@@ -106,6 +108,13 @@ async function checkReplies(createPage) {
     session.call = request;
     checkFailure("synchronous setup failure");
     check(failedSignal.aborted && !selection.signal.aborted, "failed setup rolls back only the request signal");
+
+    // The same selection can acquire a higher floor while decoding.
+    await settle(() => replace(2));
+    duringDecode = () => { selection.minVersion = 3; };
+    await deliver(previewReply(uri, 2));
+    check(!selection.signal.aborted && !state.matchesSelection && state.lastGood === first,
+      "a higher live floor prevents a decoded page entering history");
 
     // A foreign callback can replace the selection before the decoder returns.
     await settle(() => replace(2));

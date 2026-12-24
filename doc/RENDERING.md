@@ -245,6 +245,8 @@ function Connected({ owner, page, session, ...options }) {
 
 Create one `owner = createPreviewDocument(uri)` per open document **above**
 the replaceable widget so it hears edits even when no runtime is mounted.
+Include the editor in the subscription dependencies. A new editor can
+provide different event sources for the same URI.
 Forward edits to `owner.change(version)`, progress to `owner.progress(version, busy)`
 or `owner.fail(version)`, and server events to `owner.stop(reason)` and
 `owner.restart()`. Use `owner.refresh()` for an explicit retry after fatal
@@ -252,10 +254,27 @@ progress. Call `owner.close()` on close. A new open of the same URI gets a
 fresh epoch and can start with a lower version. See the
 [reference widget](../tests/reference-manual/widget.mjs).
 
-Connect the generation's session in a passive effect. The returned cleanup
-detaches it. `Preview` calls `owner.commit` in a layout effect for the matching
-displayed page, advancing the minimum version and consuming the pending edit
-once. A request error calls `owner.reject` to allow one retry on idle.
+Connect the generation's session in a passive effect. Its cleanup detaches
+the session and aborts the selection. The host keeps a frozen snapshot of
+editor facts across that gap. The document epoch changes on close. The
+request revision advances even when React batches busy and idle together.
+A full host remount starts with an unknown version.
+
+The [Lean policy](../VersoCast/Manual/Preview/Policy.lean) checks the exact
+edit version and the live minimum version. After an error it can ask the
+host for one retry on matching idle progress. When reconnecting with a
+pending edit it can also replace an in-flight request this way. The retry
+itself cannot schedule another. If the editor misses an edit, busy or fatal
+progress at a newer version replaces the old exact version with a lower
+bound and drops the earlier edit's timing. Idle alone cannot do this.
+A server restart preserves the edit and
+its timestamp if available. Explicit shutdown drops both and keeps the
+version.
+
+`Preview` acknowledges the displayed version in a layout effect. The owner
+checks that the selection still belongs to this request and epoch and that
+the version still matches. Only then does it advance the minimum version
+and consume the pending edit.
 
 Mount `PreviewTiming` once in the header, even when hidden. Its layout effect
 records one measurement per displayed update, from the edit notification
@@ -287,6 +306,9 @@ last earlier version of the same file. Lean compares each pair once. A
 same-version refresh preserves that comparison.
 
 Each immutable selection carries `{session, uri, signal, expectedVersion?}`.
+With an owner, `selection.document` returns the current frozen snapshot of
+scalar facts. Keep the session, signal and Lean values local to the widget
+generation. A retired selection never follows a newer document.
 Use a cursor-independent RPC session whose environment contains the server
 module. The owner aborts the selection synchronously on replacement. Stop
 execution owners at the same boundary. When the exact version is unknown,

@@ -29,6 +29,7 @@ lean_lib VersoCastServer where
     .one `VersoCast.Debug.Types,
     .one `VersoCast.Renderer.Style.Sheet,
     .one `VersoCast.Manual.Preview.Changes,
+    .one `VersoCast.Manual.Preview.Policy,
     .one `VersoCast.Manual.Preview.Timing,
     .one `VersoCast.Manual.Preview.Server,
     .one `VersoCast.Manual.Codec
