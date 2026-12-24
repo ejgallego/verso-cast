@@ -30,6 +30,7 @@ async function settle(action) {
 }
 let current = 0, malformed = false, hold = false, timed = false, pending = [], calls = 0, documentVersion = 1;
 let lastReply, lastRequestSignal, cursorLine = 35, cursorCharacter = 0, articles = 0;
+const renderedBlocks = new Set();
 // Stub source map: lines 1 and 2 address a block and a heading of any page.
 const entry = (path, line) => ({ path, range: { start: { line, character: 0 }, end: { line: line + 1, character: 0 } } });
 const sourceMapJson = JSON.stringify({ entries: [
@@ -69,6 +70,7 @@ const runtime = await createVirRuntime({
       const create = bindings["react.node.createElement"];
       return { ...bindings, "react.node.createElement": (tag, props, children) => {
         if (tag === "article") articles++;
+        if (props?.["data-verso-block"]) renderedBlocks.add(props["data-verso-block"]);
         return create(tag, props, children);
       } };
     },
@@ -209,6 +211,7 @@ window.manualPreview = {
   },
   edit: target => settle(() => edit(target)),
   get articles() { return articles; },
+  renderedBlocks,
   moveCursor: (line, character = 0) => settle(() => {
     cursorLine = line;
     cursorCharacter = character;

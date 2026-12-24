@@ -964,8 +964,18 @@ from comparing a page with the previous version's, ignoring the source-offset
 numbering of highlighted code tokens, which an edit above them shifts without
 changing them. Custom extensions retain exact data equality, including fields
 named `occurrence`. The bridge resolves nested render paths to their closest
-mapped source ancestor, even through fragments. Within a mounted preview,
-cursor motion that stays on the same focus path reuses the rendered tree.
+mapped source ancestor, even through fragments.
+
+Within a mounted preview, cursor motion on the same path reuses the rendered
+tree. Moving to another path rebuilds the target block or heading and its
+ancestor sections. The old target returns to its unfocused element. A block
+that expands into a fragment still marks its visible children.
+
+React holds one unfocused tree indexed by render path for the current view.
+Loading a different snapshot, changing the comparison page, toggling debug,
+or changing `matchesSelection` invalidates that index. This lets a host
+component disable stale actions even when the displayed page stays visible.
+The index belongs to the mounted view and never crosses a runtime replacement.
 
 ## Native attributes and ownership
 

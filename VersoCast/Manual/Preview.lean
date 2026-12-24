@@ -84,17 +84,13 @@ def create (config : Config := {}) : RuntimeM Bridge := do
     let compare ← Js.Function.ofLean0 do
       LeanRef.toJSL (changedPaths (← LeanRef.fromJSL previous) snapshot)
     let changes ← Hooks.useMemo compare (← js#[Js.erase data, Js.erase previous])
-    -- Cursor coordinates affect the tree only through the resolved focus.
-    -- Keep this memo local to this mounted view and its runtime.
-    let render ← Js.Function.ofLean0 do
-      let changedIds : Array String ← LeanRef.fromJSL changes
-      Renderer.render styles snapshot.document { debug, changedIds, focus }
-        (renderers := renderers snapshot.page matchesSelection)
-    let focusKey ← match focus with
-      | some path => pure (Js.erase (← path.toJs))
-      | none => pure (Js.erase (← Js.Nullable.null (α := Js.String)))
-    Hooks.useMemo render (← js#[Js.erase data, Js.erase changes, focusKey,
-      Js.erase (← JsValue.ofBool debug), Js.erase (← JsValue.ofBool matchesSelection)])
+    -- A retained page can lose eligibility without its snapshot changing.
+    -- Rebuild its host components immediately when that happens.
+    let changedIds : Array String ← LeanRef.fromJSL changes
+    Renderer.Internal.useFocusedDocument styles snapshot.document { debug, changedIds, focus }
+      (renderers snapshot.page matchesSelection)
+      (← js#[Js.erase data, Js.erase changes, Js.erase (← JsValue.ofBool debug),
+        Js.erase (← JsValue.ofBool matchesSelection)])
   let locate ← Js.Function.ofLean2 fun (data path : Js.Any) => do
     if ← missing data then
       return ← js%{ "found" := (← JsValue.ofBool false) }
