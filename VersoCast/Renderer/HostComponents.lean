@@ -84,14 +84,16 @@ def hostComponent? [JsHandleView α] (registry : α) (name : Js.String) :
   let component ← Browser.DomM.toRuntime (ReactM.run (hostElementType? registry name))
   return component.map JsHandleView.unsafeCast
 
--- Cursor changes rebuild the document, including mounts whose JSON has not
--- changed. Each factory keeps a bounded set of encodings, never live props,
--- callbacks or nodes. A hash selects a slot only. Check the full inputs.
-private def encodeMount (entries : RuntimeRef (Array (Option MountEncoding)))
+-- A document edit can revisit many mounts with unchanged JSON. Each factory
+-- keeps only the encodings and their inputs, never callbacks or React nodes.
+-- Search the small bounded array so a collision cannot evict a sibling while
+-- space remains. An identity match alone does not imply unchanged props.
+private def encodeMount (entries : RuntimeRef (Array MountEncoding))
     (identity : String) (mount : HostMount) : ReactM MountEncoding := do
-  let slot := (hash identity).toNat % encodingSlots
-  if let some (some entry) := (← entries.get)[slot]? then
-    if entry.identity == identity && entry.name == mount.name &&
+  let cache ← entries.get
+  let slot := cache.findIdx? (·.identity == identity)
+  if let some entry := slot.bind (cache[·]?) then
+    if entry.name == mount.name &&
         entry.resetKey? == mount.resetKey? && entry.props == mount.props then
       return entry
   let reserved := ["key", "ref", "attributes", "children", "__proto__"]
@@ -106,7 +108,14 @@ private def encodeMount (entries : RuntimeRef (Array (Option MountEncoding)))
   -- entry at 8 KiB of serialized JSON, including the identity and reset key.
   let .obj fields := props | return entry
   if fields.size == mount.props.size && text.utf8ByteSize + resetKey.utf8ByteSize ≤ 8192 then
-    entries.modify (·.setIfInBounds slot (some entry))
+    match slot with
+    | some i => entries.set (cache.setIfInBounds i entry)
+    | none =>
+      if cache.size < encodingSlots then entries.set (cache.push entry)
+      else
+        -- Use the hash only to choose a victim when the cache is full.
+        -- FIFO would miss every time on repeated passes over 17 mounts.
+        entries.set (cache.setIfInBounds ((hash identity).toNat % encodingSlots) entry)
   return entry
 
 private def HostComponents.ofTypes (boundary : FunctionComponent Props)
@@ -125,7 +134,7 @@ private def HostComponents.ofTypes (boundary : FunctionComponent Props)
     name := ← js#"name", inline := ← js#"inline"
     component := ← js#"component", json := ← js#"json"
     attributes := attributesKey, staticFallback := ← js#"staticFallback" }
-  let encodings ← RuntimeRef.new (Array.replicate encodingSlots none)
+  let encodings ← RuntimeRef.new #[]
   return { boundary, components, fallback, keys, encode := encodeMount encodings }
 
 /-- Mount components supplied through a Lean lookup function. -/

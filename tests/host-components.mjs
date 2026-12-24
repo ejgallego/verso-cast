@@ -55,6 +55,20 @@ try {
   assert.deepEqual(JSON.parse(mount({ name: "new", reset: "other", text: "β" }).resetKey), ["id", "new", "other"]);
   for (let i = 0; i < 40; i++)
     assert.equal(JSON.parse(mount({ identity: String(i) }).resetKey)[0], String(i), "slot collisions preserve identity");
+  // Fill every slot in a fresh registry, including colliding identities.
+  const Cached = runtime.call("VersoCastTests.HostComponents.probe", observe);
+  const ids = Array.from({ length: 16 }, (_, i) => `part-root-0-block-${i}`);
+  for (const identity of ids) assert.equal(mount({ identity }, Cached).converted, true);
+  for (const identity of ids) assert.equal(mount({ identity }, Cached).converted, false, identity);
+  assert.equal(mount({ identity: ids[0], text: "changed" }, Cached).converted, true);
+  assert.equal(mount({ identity: ids[0], text: "changed" }, Cached).converted, false);
+  for (const identity of ids.slice(1))
+    assert.equal(mount({ identity }, Cached).converted, false, "one edit preserves sibling encodings");
+  assert.equal(mount({ identity: "overflow" }, Cached).converted, true);
+  assert.equal(mount({ identity: "overflow" }, Cached).converted, false, "the new identity is cached");
+  assert.ok(ids.some((identity, index) =>
+    mount({ identity, text: index === 0 ? "changed" : "α" }, Cached).converted),
+    "the seventeenth identity evicts an existing entry");
   for (const extra of ["key", "ref", "attributes", "children", "__proto__", "payload"]) {
     const value = mount({ extra });
     assert.deepEqual(JSON.parse(value.json), extra === "payload" ? { payload: "extra" } : { payload: { text: "α" } });
