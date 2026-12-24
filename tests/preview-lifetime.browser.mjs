@@ -2,7 +2,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { Preview } from "../js/preview.mjs";
+import { Preview } from "verso-cast/preview";
 import { previewReply, withPreviewRuntime } from "./browser/preview-fixture.mjs";
 
 const check = (condition, message) => { if (!condition) throw Error(message); };
@@ -33,7 +33,9 @@ function exerciseLifetime(createPage) {
   const waiting = new Promise(() => {});
   const div = document.body.appendChild(document.createElement("div"));
   const root = createRoot(div);
+  let onLayout, replaced;
   function Panel({ state }) {
+    React.useLayoutEffect(() => { onLayout?.(); });
     return React.createElement("p", null, state.status.kind);
   }
   function Gate({ hidden }) { if (hidden) throw waiting; return null; }
@@ -44,9 +46,9 @@ function exerciseLifetime(createPage) {
     }, []);
     return null;
   }
-  function show(hidden, source = selection) {
+  function show(hidden, source = selection, component = page) {
     flushSync(() => root.render(React.createElement(React.Suspense, { fallback: "waiting" },
-      React.createElement(Preview, { page, selection: source, panel: Panel }), React.createElement(Gate, { hidden }))));
+      React.createElement(Preview, { page: component, selection: source, panel: Panel }), React.createElement(Gate, { hidden }))));
   }
   try {
     for (const hidden of [false, true]) {
@@ -67,12 +69,23 @@ function exerciseLifetime(createPage) {
       "a hidden page must reveal its reply without restarting or decoding twice");
 
     show(false, { ...selection });
-    show(false, { ...selection });
+    replaced = requests.at(-1);
+    show(false);
+    // A different page implementation can reuse the live selection. Deliver
+    // the outgoing reply during the new page's layout, before passive cleanup.
+    const old = requests.at(-1);
+    onLayout = () => {
+      check(!old.abortSignal.aborted, "the replaced request has not been cleaned up yet");
+      old.resolve(reply);
+      onLayout = undefined;
+    };
+    show(false, selection, createPage(() => { decodes++; }));
+    check(!onLayout && decodes === 1, "the retired page must not decode during a same-selection swap");
   } finally {
     root.unmount();
     div.remove();
   }
-  check(requests.length === 5 && requests.every(request => request.abortSignal.aborted) &&
+  check(requests.length === 6 && requests.every(request => request.abortSignal.aborted) &&
     !selection.signal.aborted, "replacement and unmount cancel only the individual attempts");
-  return { replaced: requests.at(-2), removed: requests.at(-1), reply };
+  return { replaced, removed: requests.at(-1), reply };
 }

@@ -3,7 +3,7 @@
 // sample page without saving, and checks that the preview follows each edit and
 // that the timing panel's phases partition a total bounded by the observed time.
 // Opt-in: it needs VS Code, the Lean extension and, by default, Xvfb.
-//   node tests/vscode-e2e.mjs [--page Manual/BasicTypes/Empty.lean] [--display current]
+//   node tests/vscode-e2e.mjs [--page Manual/BasicTypes/Empty.lean] [--display current] [--extensions-dir DIR]
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -34,9 +34,23 @@ assert.ok(docLine >= 0 && editLine > 0, "the page has a prose line to edit");
 const anchor = lines[editLine - 1].slice(0, 30);
 
 // An isolated profile: only the Lean extension, no auto-save, no restored state.
-const extensions = join(homedir(), ".vscode/extensions");
-const lean = readdirSync(extensions).filter(name => name.startsWith("leanprover.lean4-")).sort().at(-1);
-assert.ok(lean, "the Lean VS Code extension is installed");
+const extensions = resolve(option("extensions-dir", join(homedir(), ".vscode/extensions")));
+const versions = new Intl.Collator("en", { numeric: true });
+// Platform suffixes belong to directory names. Compare manifest versions,
+// preferring a stable release over prereleases of the same version.
+function compareVersions(a, b) {
+  const [left, preA] = a.split("+")[0].split("-", 2);
+  const [right, preB] = b.split("+")[0].split("-", 2);
+  return versions.compare(left, right) || Number(!!preB) - Number(!!preA) || versions.compare(a, b);
+}
+const installed = readdirSync(extensions).filter(name => /^leanprover\.lean4-\d+\.\d+\.\d+/.test(name))
+  .map(name => ({ name, version: JSON.parse(readFileSync(join(extensions, name, "package.json"), "utf8")).version }))
+  .sort((a, b) => compareVersions(a.version, b.version));
+if (!installed.length) throw Error(`No Lean VS Code extension found in ${extensions}`);
+const { name: lean, version } = installed.at(-1);
+if (compareVersions(version, "0.0.246") < 0)
+  throw Error(`React 19 preview requires Lean VS Code 0.0.246 or newer. Found ${version} in ${extensions}. Use --extensions-dir to select another installation.`);
+log(`Lean VS Code ${version}`);
 const scratch = mkdtempSync(join(tmpdir(), "cast-vscode-"));
 mkdirSync(join(scratch, "user/User"), { recursive: true });
 mkdirSync(join(scratch, "extensions"));

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Lean FRO LLC. Released under Apache-2.0.
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { Preview, PreviewTiming } from "../../js/preview.mjs";
+import { Preview, PreviewTiming } from "verso-cast/preview";
 
 // Exercise the real Lean component independently of the manual's controls.
 // The host doesn't yet know the exact version, but its live minimum can rise.

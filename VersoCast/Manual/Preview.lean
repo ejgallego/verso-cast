@@ -19,35 +19,13 @@ structure Config where
       let handlers ← Manual.createRenderers styles
       pure fun _ _ => handlers
 
-/-- Prepare the passive effect for one request. Its result is a native setup
-whose cleanup can abort the request even after the runtime retires. -/
-abbrev Request := Js.Function3 Infoview.RpcSession Browser.AbortSignal Js.Object Setup
-
-private def createRequest : RuntimeM Request := do
-  let method ← documentMethod
-  let paramsKey ← js#"params"
-  let resolveKey ← js#"resolve"
-  let rejectKey ← js#"reject"
-  Js.Function.ofLean3 fun (session : Infoview.RpcSession) (owner : Browser.AbortSignal)
-      (handlers : Js.Object) => do
-    -- Compatibility for the native usePage hook.
-    let params ← Js.Object.get handlers paramsKey
-    let resolve : Js.Function1 Js.Object Unit := JsHandleView.unsafeCast (← Js.Object.get handlers resolveKey)
-    let reject : Js.Function1 Js.Any Unit := JsHandleView.unsafeCast (← Js.Object.get handlers rejectKey)
-    prepareRequest method session owner params (Js.Function.callVoid resolve) (Js.Function.callVoid reject)
-
-/-- Pass `page` to the preview host. The request and decoder adapters
-remain available during migration from the native usePage hook.
-decode reports malformed fields or document data; unexpected runtime failures propagate.
-PreviewContent supplies data and an optional previous snapshot of this
-runtime for change marking. matchesSelection and debug default to false.
-The view follows cursorLine and cursorCharacter only when both coordinates
-are non-negative safe integers. -/
+/-- Pass `page` to the preview host. It owns requests, decoding and history.
+`PreviewContent` uses the view and snapshots of the same runtime. -/
 structure Bridge where
   /-- Stable component for the lifetime of this generation. -/
   page : FunctionComponent Props
-  request : Request
-  decode : Js.Function3 Infoview.RpcSession Browser.AbortSignal Js.Object Js.Object
+  /-- The view accepts an optional previous snapshot for change marking.
+  Cursor coordinates must both be non-negative safe integers. -/
   view : FunctionComponent (Props.WithData Snapshot)
   /-- `locate(data, path)`: where the top-level block or heading at a render path
   sits in a decoded snapshot's source, as `{found, range}` with an LSP range,
@@ -74,9 +52,6 @@ like `data`; JavaScript props are untyped, so this restates their type. -/
 private def asSnapshotRef (value : Js.Any) : JSL Snapshot :=
   JsHandleView.unsafeCast value
 
-private def decodeError (error : String) : RuntimeM Js.Object :=
-  js%{ "ok" := (← JsValue.ofBool false), "error" := (← error.toJs) }
-
 /-- Prepare the request, decoder and renderer once per runtime. The host owns
 selection and UI state. Cleanup does not need a healthy interpreter. -/
 def create (config : Config := {}) : RuntimeM Bridge := do
@@ -88,13 +63,6 @@ def create (config : Config := {}) : RuntimeM Bridge := do
   let cursorLineKey ← js#"cursorLine"
   let cursorCharacterKey ← js#"cursorCharacter"
   let previousKey ← js#"previous"
-  let decode ← Js.Function.ofLean3 fun (session : Infoview.RpcSession)
-      (signal : Browser.AbortSignal) (reply : Js.Object) => do
-    match ← decodeSnapshot session signal reply (fun _ _ => pure true) with
-    | .error error => decodeError error
-    | .ok (snapshot, _) =>
-      let value ← LeanRef.toJSL snapshot
-      js%{ "ok" := (← JsValue.ofBool true), "value" := value }
   let view ← FunctionComponent.ofLean fun props => do
     let data ← Props.WithData.data props
     let snapshot : Snapshot ← LeanRef.fromJSL data
@@ -142,6 +110,6 @@ def create (config : Config := {}) : RuntimeM Bridge := do
         js%{ "line" := (← JsValue.ofFloat point.line.toFloat), "character" := (← JsValue.ofFloat point.character.toFloat) }
       js%{ "found" := (← JsValue.ofBool true),
         "range" := (← js%{ "start" := (← position range.start), "end" := (← position range.end) }) }
-  return { page := ← createPage decodeSnapshot view, request := ← createRequest, decode, view, locate }
+  return { page := ← createPage decodeSnapshot view, view, locate }
 
 end VersoCast.Manual.Preview

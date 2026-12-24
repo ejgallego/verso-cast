@@ -127,7 +127,7 @@ private def prepare (decode : Decoder) (method : Js.String) (attempt : Js.Object
       publish (some version) fun old => old.accept attempt loaded update
   let setup ← prepareRequest method session signal (Js.erase params) receive
     (fun error => do if ← current then fail "failed" (← rejection error))
-    (some (fail "failed" "Could not process the preview response."))
+    (fail "failed" "Could not process the preview response.")
   let start : Js.Function2 Setup (Js.Function0 Unit) Setup :=
     JsHandleView.unsafeCast (← Js.Object.get attempt (← js#"start"))
   Js.Function.call2 start setup (← Js.Function.ofLean0Void (fail "failed" "Could not start the preview request"))

@@ -40,8 +40,8 @@ def natField? (raw : Js.Any) : RuntimeM (Option Nat) := do
     return none
   return some value.toUInt64.toNat
 
-/-- The optional header check runs before touching the document strings.
-The public compatibility decoder accepts any structurally valid header. -/
+/-- Check the URI and version against the live request before reading either
+document string. -/
 abbrev Decoder := Infoview.RpcSession → Browser.AbortSignal → Js.Object →
   (Js.String → Js.Any → RuntimeM Bool) → RuntimeM (Except String (Snapshot × Nat))
 
@@ -92,12 +92,11 @@ def documentMethod : RuntimeM Js.String := js#"VersoCast.Manual.Preview.Server.d
 abbrev Setup := Js.Function0 (Js.UndefinedOr (Js.Function0 Unit))
 
 /-- A fresh signal per passive setup, including StrictMode replays. Native
-cleanup and all pre-entry guards remain usable after runtime retirement.
-The compatibility hook already handles exceptions in its own callbacks. -/
+cleanup and all pre-entry guards remain usable after runtime retirement. -/
 def prepareRequest (method : Js.String) (session : Infoview.RpcSession)
     (owner : Browser.AbortSignal) (params : Js.Any)
     (resolve : Js.Object → RuntimeM Unit) (reject : Js.Any → RuntimeM Unit)
-    (onException? : Option (RuntimeM Unit) := none) : RuntimeM Setup := do
+    (onException : RuntimeM Unit) : RuntimeM Setup := do
   let start ← Js.Function.ofLeanVoid fun (attempt : Browser.AbortSignal) => Browser.DomM.toRuntime do
     let signal ← Browser.AbortSignal.any (← js#[owner, attempt])
     if ← Browser.AbortSignal.aborted signal then return
@@ -111,11 +110,10 @@ def prepareRequest (method : Js.String) (session : Infoview.RpcSession)
       (← Browser.AbortSignal.unlessAborted signal fail)
     -- A throw in either handler rejects the chained Promise. Never inspect
     -- that exception here: even reading a foreign property can throw again.
-    if let some onException := onException? then
-      let recover ← Js.Function.ofLeanVoid fun (_ : Js.Any) => onException
-      let guarded ← Browser.AbortSignal.unlessAborted signal recover
-      -- The native void guard returns undefined, including after abort.
-      discard <| Js.Promise.catchValue handled (JsHandleView.unsafeCast guarded)
+    let recover ← Js.Function.ofLeanVoid fun (_ : Js.Any) => onException
+    let guarded ← Browser.AbortSignal.unlessAborted signal recover
+    -- The native void guard returns undefined, including after abort.
+    discard <| Js.Promise.catchValue handled (JsHandleView.unsafeCast guarded)
   Browser.AbortSignal.setup start
 
 end VersoCast.Manual.Preview

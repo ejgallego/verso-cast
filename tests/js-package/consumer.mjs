@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import katex from "katex";
 import { createMathComponent } from "verso-cast/katex";
-import { Preview, PreviewContent, PreviewTiming, createPreviewDocument, usePage, renderPage } from "verso-cast/preview";
+import { Preview, PreviewContent, PreviewTiming, createPreviewDocument } from "verso-cast/preview";
 import * as React from "react";
 import { createBoundary } from "verso-cast/boundary";
 
@@ -15,8 +15,7 @@ disconnect();
 assert.ok(selected.signal.aborted);
 for (const component of [Preview, PreviewContent, PreviewTiming])
   assert.equal(typeof component, "function");
-assert.equal(typeof usePage, "function");
-assert.equal(renderPage({}, { lastGood: null }), null);
+assert.equal(renderToStaticMarkup(createElement(PreviewContent, { state: { lastGood: null } })), "");
 
 const MathFormula = createMathComponent(katex);
 const html = renderToStaticMarkup(createElement(MathFormula, {

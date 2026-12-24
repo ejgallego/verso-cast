@@ -1,7 +1,7 @@
 import React from "react";
 import { EditorContext, EnvPosContext, useClientNotificationEffect, useServerNotificationEffect,
   useEvent, useRpcSession } from "@leanprover/infoview";
-import { createPreviewDocument, Preview } from "../../js/preview.mjs";
+import { createPreviewDocument, Preview } from "verso-cast/preview";
 import VirShell from "__VIR_SHELL__";
 import { PanelView } from "./panel.mjs";
 
