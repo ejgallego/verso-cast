@@ -174,9 +174,8 @@ private def createTiming : RuntimeM (FunctionComponent Props) := do
     js#let (report, setReport) ← Hooks.useState init
     let last ← Hooks.useRef (← Js.Nullable.null (α := JSL Update))
     let raw ← Js.Object.get props (← js#"update")
-    let effect ← Js.Function.ofLean0 do
-      let done ← Js.UndefinedOr.undefined (α := Js.Function0 Unit)
-      if (← missing raw) || (← Js.strictEqual raw (← Ref.get last)) then return done
+    Hooks.useBrowserLayoutEffect (deps := ← deps#[raw]) do
+      if (← missing raw) || (← Js.strictEqual raw (← Ref.get last)) then return none
       let clock : Clock := JsHandleView.unsafeCast (← Js.Object.get props (← js#"clock"))
       let committed? ← readClock clock
       let update : JSL Update := JsHandleView.unsafeCast raw
@@ -186,8 +185,7 @@ private def createTiming : RuntimeM (FunctionComponent Props) := do
         | .success timing => timing.record committed? previous
         | .failure kind => recordFailure previous kind
       Js.Function.callVoid setReport (SetStateAction.ofValue (← LeanRef.toJSL next))
-      return done
-    Hooks.useBrowserLayoutEffect effect (Js.UndefinedOr.ofJs (← js#[raw]))
+      return none
     let visible : Js Bool := JsHandleView.unsafeCast (← Js.Object.get props (← js#"visible"))
     unless ← JsValue.toBool visible do return ← Node.text (← js#"")
     let node ← Node.functionComponent panel (← Props.WithData.make report) (← Js.Array.empty)
@@ -211,7 +209,7 @@ def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snap
     let clock : Clock := JsHandleView.unsafeCast (← Js.Object.get props (← js#"clock"))
     js#let (saved, setter) ← Hooks.useState init
     let state : State ← LeanRef.fromJSL saved
-    let deps ← js#[Js.erase attempt]
+    let deps ← deps#[attempt]
     let make ← Js.Function.ofLean0 do LeanRef.toJSL (← prepare decode method attempt clock setter)
     let prepared : Prepared ← LeanRef.fromJSL (← Hooks.useMemo make deps)
     Hooks.useEffect prepared.setup (Js.UndefinedOr.ofJs deps)

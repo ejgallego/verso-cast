@@ -35,6 +35,7 @@ export async function openTestRuntime(target = "+VersoCastTests:vir", { cwd = ro
   const wasmBytes = await readFile(resolve(root, ".vir/runtime.wasm"));
   assert.equal(createHash("sha256").update(wasmBytes).digest("hex"), identity.sha256);
   const runtime = await createVirRuntime({
+    requireHostBindings: true,
     wasmBytes,
     irPackageSet: pathToFileURL(query(target, { cwd })).href,
     fetchBytes: url => readFile(fileURLToPath(url)),

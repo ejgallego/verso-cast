@@ -89,15 +89,15 @@ def createDecoder : RuntimeM Decoder := do
 
 def documentMethod : RuntimeM Js.String := js#"VersoCast.Manual.Preview.Server.document"
 
-abbrev Setup := Js.Function0 (Js.UndefinedOr (Js.Function0 Unit))
+abbrev Setup := EffectCallback
 
 /-- A fresh signal per passive setup, including StrictMode replays. Native
 cleanup and all pre-entry guards remain usable after runtime retirement. -/
 def prepareRequest (method : Js.String) (session : Infoview.RpcSession)
     (owner : Browser.AbortSignal) (params : Js.Any)
     (resolve : Js.Object → RuntimeM Unit) (reject : Js.Any → RuntimeM Unit)
-    (onException : RuntimeM Unit) : RuntimeM Setup := do
-  let start ← Js.Function.ofLeanVoid fun (attempt : Browser.AbortSignal) => Browser.DomM.toRuntime do
+    (onException : RuntimeM Unit) : RuntimeM Setup :=
+  EffectCallback.ofLean fun attempt => do
     let signal ← Browser.AbortSignal.any (← js#[owner, attempt])
     if ← Browser.AbortSignal.aborted signal then return
     let options ← Infoview.ClientRequestOptions.empty
@@ -114,6 +114,5 @@ def prepareRequest (method : Js.String) (session : Infoview.RpcSession)
     let guarded ← Browser.AbortSignal.unlessAborted signal recover
     -- The native void guard returns undefined, including after abort.
     discard <| Js.Promise.catchValue handled (JsHandleView.unsafeCast guarded)
-  Browser.AbortSignal.setup start
 
 end VersoCast.Manual.Preview

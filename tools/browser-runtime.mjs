@@ -11,6 +11,7 @@ export async function openReactRuntime(hostOptions = {}) {
   return createProgram({
     runtimeManifestUrl: url(runtimeManifest),
     programPackUrl: url(programPack),
+    requireHostBindings: true,
     defaultHostBindings: () => createBrowserHostBindings({
       ...hostOptions,
       reactHostBindings: createBrowserReactHostBindings,

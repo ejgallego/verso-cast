@@ -10,7 +10,8 @@ import { selectiveTree } from "./hydration-tree.mjs";
 const h = React.createElement;
 const caught = [];
 const { Boundary, useBoundarySignal } = createBoundary(React, {
-  onError: (error, { name, resetKey }) => caught.push({ message: error.message, name, resetKey }),
+  onError: (error, { name, resetKey }) =>
+    caught.push({ errorName: error.name, message: error.message, name, resetKey }),
 });
 
 // A Verso Run placement: starts work for its source, cancelled by the boundary's signal.

@@ -16,30 +16,28 @@ moving a hover only renders its child, so VIR need not revisit every token. -/
 def useNavigation : ReactM ElementRef := do
   let ref ← Hooks.useRef (← Js.Nullable.null (α := Browser.Element))
   Hooks.useRovingFocus ref (← js#":scope > [data-verso-token-index]")
-  let setup ← Js.Function.ofLean0 <| Browser.DomM.toRuntime do
-    let done ← Js.UndefinedOr.undefined (α := Js.Function0 Unit)
-    let some code := Js.Nullable.toOption (← Ref.get ref) | return done
+  Hooks.useEffect do
+    let some code := Js.Nullable.toOption (← Ref.get ref) | return none
     -- VIR marks eligible tokens with tabindex, leaving interactive ancestors alone.
     let actions ← code.querySelectorAll (← js#":scope > [data-verso-token-action], :scope > [role=button]")
     let tokens ← Js.NodeList.toLeanArray actions
-    if tokens.isEmpty then return done
+    if tokens.isEmpty then return none
     let eligible ← js#"[data-verso-token-action][tabindex]"
     let role ← js#"role"
     let button ← js#"button"
     for token in tokens do
       if ← token.matchesSelector eligible then token.setAttribute role button
       else token.removeAttribute role
-    return done
-  Hooks.useEffect setup (← Js.UndefinedOr.undefined)
+    return none
   return ref
 
 /-- Leaving the document produces no focusin for VIR to observe. Selecting
 popup text can also blur the token without focusing another element. -/
 def lostFocus (event : SyntheticEvent) (popupPressed : Ref (Js Bool)) : Browser.DomM Bool := do
   let native ← event.nativeEventInDom
-  if let some focus ← Browser.FocusEvent.fromEvent native then
+  if let some focus ← native.as? Browser.FocusEvent then
     if let some target := Js.Nullable.toOption (← focus.getRelatedTarget) then
-      if (← target.asElement).isSome then return false
+      if (← target.as? Browser.Element).isSome then return false
   return !(← JsValue.toBool (← Ref.get popupPressed))
 
 def hasFocus (ref : ElementRef) : Browser.DomM Bool := do
@@ -56,7 +54,7 @@ def createActivation : RuntimeM (SyntheticEvent → Option (RuntimeM Unit) →
     let some value ← Js.UndefinedOr.toOption (← event.getKey) | return
     unless (← Js.strictEqual value enter) || (← Js.strictEqual value space) do return
     let native ← event.nativeEventInDom
-    let some raw ← Browser.KeyboardEvent.fromEvent native | return
+    let some raw ← native.as? Browser.KeyboardEvent | return
     if (← native.getDefaultPrevented) || (← raw.getIsComposing) ||
         (← raw.getAltKey) || (← raw.getCtrlKey) || (← raw.getMetaKey) ||
         (← raw.getShiftKey) then return
@@ -80,19 +78,16 @@ host content. Only the keyboard popup needs an ID. -/
 def useDescription (anchor ref : ElementRef) (enabled : Bool) : ReactM Unit := do
   let reactId ← Hooks.useId
   let id ← js#!"verso-hover-{reactId}"
-  let setup ← Js.Function.ofLean0 <| Browser.DomM.toRuntime do
-    let done ← Js.UndefinedOr.undefined (α := Js.Function0 Unit)
-    unless enabled do return done
-    let some popup := Js.Nullable.toOption (← Ref.get ref) | return done
-    let some token := Js.Nullable.toOption (← Ref.get anchor) | return done
-    unless ← token.matchesSelector (← js#":focus") do return done
+  Hooks.useEffect (deps := ← deps#[← JsValue.ofBool enabled]) do
+    unless enabled do return none
+    let some popup := Js.Nullable.toOption (← Ref.get ref) | return none
+    let some token := Js.Nullable.toOption (← Ref.get anchor) | return none
+    unless ← token.matchesSelector (← js#":focus") do return none
     let attr ← js#"aria-describedby"
     popup.setAttribute (← js#"id") id
     token.setAttribute attr id
-    let cleanup ← Js.Function.ofLean0Void <| Browser.DomM.toRuntime do
+    return some do
       token.removeAttribute attr
       popup.removeAttribute (← js#"id")
-    return Js.UndefinedOr.ofJs cleanup
-  Hooks.useEffect setup (Js.UndefinedOr.ofJs (← js#[Js.erase (← JsValue.ofBool enabled)]))
 
 end VersoCast.Highlighting.Keyboard
