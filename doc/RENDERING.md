@@ -339,9 +339,11 @@ and pin to the Lean page. Track these steps with the migration.
 - [ ] Check downstream imports. Delete the compatibility block in
   `js/preview.mjs`, including the native transport and duplicate history.
   Remove the old request and decoder adapters once their callers are gone.
-- [ ] Move remaining native decoder fixture tests to the compiled page. Keep
-  removal, hidden reply, stale version, error and worker regressions. Remove
-  deprecated package exports and their consumer assertions together.
+- [x] Run the editor and production React lifecycle tests against the compiled
+  Lean page, including removal, hidden replies, stale versions and worker restarts.
+- [ ] Port remaining error and decoder cases from `tests/preview-client.browser.mjs`
+  before deleting the legacy hook tests. Remove deprecated package exports
+  and their consumer assertions together.
 
 #### Server API
 

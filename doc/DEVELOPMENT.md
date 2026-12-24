@@ -109,7 +109,7 @@ Each named test below runs with `npm run <name>`.
 | `test:debug` | Debug timing panel: last update, trend, auto range, fixed scales, markup and Chromium widths |
 | `test:reference-setup` | Reference-manual patching, edit-protection preflight and idempotent recovery |
 | `test:preview-server` | Actual Lean LSP/RPC references, version guards, same-version worker restart and error admission |
-| `test:preview-client` | Native React StrictMode, decoder replacement, stale replies, batched editor progress and cleanup |
+| `test:preview-client` | Compiled Lean preview in React 19 StrictMode and production, runtime replacement, stale replies, batched editor progress, Suspense and unmount. Separate checks cover the deprecated JavaScript hook. |
 | `test:reference-manual` | Six real Manual pages and a hover tour, generated-codec rendering parity, consumer extensions and widget lifecycle |
 | `test:json-safe` | Generated native writer, matched public SDK, typed Manual observations on both Wasm profiles |
 

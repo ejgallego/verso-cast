@@ -2,63 +2,77 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { usePage } from "../js/preview.mjs";
+import { Preview } from "../js/preview.mjs";
+import { previewReply, withPreviewRuntime } from "./browser/preview-fixture.mjs";
 
-// Drive delivery directly from a layout effect. A real Promise can settle in
-// this same interval when React yields before passive cleanup. This avoids
-// relying on a particular frame budget or on a busy loop to force the yield.
+const check = (condition, message) => { if (!condition) throw Error(message); };
+
 export async function checkLifetime() {
-  const check = (condition, message) => { if (!condition) throw Error(message); };
-  const selection = { uri: "file:///Page.lean", session: {}, signal: new AbortController().signal };
-  const reply = { uri: selection.uri, version: 1, hasErrors: false, documentJson: "{}",
-    sourceMapJson: "{}", snapshotRef: {} };
+  const { replaced, removed, reply } = await withPreviewRuntime(exerciseLifetime);
+  // Invoke both native handlers after disposal. Any entry into the retired
+  // interpreter throws here, without a chained catch hiding the failure.
+  replaced.resolve(reply);
+  removed.reject(Error("late failure"));
+  return "React " + React.version + " production: removal, Suspense reveal and disposal PASS";
+}
+
+function exerciseLifetime(createPage) {
+  const requests = [];
+  let decodes = 0;
+  // Drive delivery directly from a layout effect. A real Promise can settle
+  // in this interval when React yields before passive cleanup.
+  const session = { call(_method, _params, { abortSignal }) {
+    return { then(resolve, reject) {
+      requests.push({ resolve, reject, abortSignal });
+      return Promise.resolve();
+    } };
+  } };
+  const selection = { uri: "file:///Page.lean", session, signal: new AbortController().signal };
+  const reply = previewReply(selection.uri, 1);
+  const page = createPage(() => { decodes++; });
   const waiting = new Promise(() => {});
   const div = document.body.appendChild(document.createElement("div"));
   const root = createRoot(div);
-  let resolve, starts = 0, stops = 0, decodes = 0;
-  const request = (_session, _signal, handlers) => () => {
-    starts++;
-    resolve = handlers.resolve;
-    return () => { stops++; };
-  };
-  const decode = () => { decodes++; return { ok: true, value: "page" }; };
-  function Page() {
-    const state = usePage(selection, decode, request);
+  function Panel({ state }) {
     return React.createElement("p", null, state.status.kind);
   }
   function Gate({ hidden }) { if (hidden) throw waiting; return null; }
-  function Replacement({ priorStops }) {
+  function Replacement({ request }) {
     React.useLayoutEffect(() => {
-      check(stops === priorStops && !div.querySelector("p"), "outgoing page removed before passive cleanup");
-      resolve(reply);
+      check(!request.abortSignal.aborted && !div.querySelector("p"), "outgoing page removed before passive cleanup");
+      request.resolve(reply);
     }, []);
     return null;
   }
-  function show(hidden) {
+  function show(hidden, source = selection) {
     flushSync(() => root.render(React.createElement(React.Suspense, { fallback: "waiting" },
-      React.createElement(Page), React.createElement(Gate, { hidden }))));
+      React.createElement(Preview, { page, selection: source, panel: Panel }), React.createElement(Gate, { hidden }))));
   }
   try {
     for (const hidden of [false, true]) {
       show(false);
       if (hidden) show(true);
-      const priorStops = stops;
-      flushSync(() => root.render(React.createElement(Replacement, { priorStops })));
-      check(stops === priorStops + 1 && !selection.signal.aborted, "only the request was retired");
+      const request = requests.at(-1);
+      flushSync(() => root.render(React.createElement(Replacement, { request })));
+      check(request.abortSignal.aborted && !selection.signal.aborted, "only the request was retired");
       check(decodes === 0, "removed page decoded a reply during the unmount commit");
     }
 
     show(false);
     show(true);
-    check(div.textContent.includes("waiting") && stops === 2, "hidden request remains live");
-    flushSync(() => resolve(reply));
+    check(div.textContent.includes("waiting") && !requests.at(-1).abortSignal.aborted, "hidden request remains live");
+    flushSync(() => requests.at(-1).resolve(reply));
     show(false);
-    check(div.textContent === "ready" && starts === 3 && decodes === 1,
+    check(div.textContent === "ready" && requests.length === 3 && decodes === 1,
       "a hidden page must reveal its reply without restarting or decoding twice");
+
+    show(false, { ...selection });
+    show(false, { ...selection });
   } finally {
     root.unmount();
     div.remove();
   }
-  check(stops === 3, "unmount cleans up each request exactly once");
-  return "React " + React.version + " production: removal and Suspense reveal PASS";
+  check(requests.length === 5 && requests.every(request => request.abortSignal.aborted) &&
+    !selection.signal.aborted, "replacement and unmount cancel only the individual attempts");
+  return { replaced: requests.at(-2), removed: requests.at(-1), reply };
 }
