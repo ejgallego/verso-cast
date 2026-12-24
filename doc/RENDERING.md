@@ -264,7 +264,10 @@ The [Lean policy](../VersoCast/Manual/Preview/Policy.lean) checks the exact
 edit version and the live minimum version. After an error it can ask the
 host for one retry on matching idle progress. When reconnecting with a
 pending edit it can also replace an in-flight request this way. The retry
-itself cannot schedule another. A server restart preserves the edit and
+itself cannot schedule another. If the editor misses an edit, busy or fatal
+progress at a newer version replaces the old exact version with a lower
+bound and drops the earlier edit's timing. Idle alone cannot do this.
+A server restart preserves the edit and
 its timestamp if available. Explicit shutdown drops both and keeps the
 version.
 

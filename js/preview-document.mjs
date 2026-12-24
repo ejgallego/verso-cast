@@ -55,9 +55,15 @@ export function createPreviewDocument(uri) {
     const newWorker = reopening && known && minVersion !== undefined && version !== minVersion;
     if (newWorker && processing !== "busy") return;
     if (!newWorker && known && older(version, minVersion)) return;
-    // A newer worker can invalidate a request, but only matching progress
-    // can finish a known edit or use its one idle retry.
+    // Leave a pending edit and its single retry intact on unrelated idle.
     if (known && processing === "idle" && !matches(version, document)) return;
+    // A newer worker can be the first evidence of a missed didChange.
+    // The superseded edit's exact version and timing no longer apply.
+    if (!document.stopped && known && expectedVersion !== undefined && version > expectedVersion) {
+      replace({ processing, expectedVersion: undefined, minVersion: version,
+        pendingEdit: false, notifiedAt: undefined });
+      return;
+    }
     const advance = known && expectedVersion === undefined &&
       (newWorker || minVersion === undefined || version > minVersion);
     // Only a restart can resume requests. Keep new version evidence without

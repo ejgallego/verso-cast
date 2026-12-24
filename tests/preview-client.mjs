@@ -27,6 +27,31 @@ import { createPreviewDocument } from "verso-cast/preview";
   detach();
 }
 
+// Editor subscriptions can miss an edit. A newer busy worker proves the
+// old exact version is obsolete, whereas a stray idle notification cannot.
+{
+  const owner = createPreviewDocument("file:///Skipped.lean");
+  let current;
+  const detach = owner.connect({}, update => { current = update.selection; });
+  owner.change(18);
+  owner.progress(18, true);
+  owner.progress(18, false);
+  owner.commit(current, 18);
+  const old = current;
+  owner.progress(19, true);
+  owner.progress(18, false);
+  assert.ok(old.signal.aborted && !current, "late idle cannot complete the new worker");
+  owner.progress(19, false);
+  assert.equal(current.minVersion, 19);
+  assert.equal(current.expectedVersion, undefined);
+  owner.change(20);
+  owner.progress(21, true);
+  owner.progress(21, false);
+  assert.ok(!current.document.pendingEdit && current.notifiedAt === undefined,
+    "a skipped edit cannot inherit timing from the superseded edit");
+  detach();
+}
+
 // A failed or detached request must leave the edit available for the next
 // generation. A successful commit attributes it once, even on a decoder retry.
 {
