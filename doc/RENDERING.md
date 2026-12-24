@@ -907,7 +907,9 @@ on a new boundary. The document RPC and static-site data formats are unchanged.
   retry, attributes }` and must stay phrasing content when `inline`.
   `onError(error, { name, resetKey, componentStack })` reports it; an
   exception in `onError` is logged, not raised. Errors in event handlers and
-  in asynchronous work are not render errors: handle them in the component.
+  in asynchronous work bypass the boundary. Unregister event handlers and
+  cancel pending work before disposing the VIR runtime. Invoking a Lean
+  callback after disposal throws even if the host still holds a reference.
 - **Resets.** Changing the identity, name, target kind or explicit
   `resetKey` clears a failure and replaces the signal. Fresh props at a
   fixed key still reach a healthy component. A reset alone preserves its

@@ -46,8 +46,9 @@ try {
   assert.ok(strings.includes("payload"), "the probe observes props preparation");
   assert.equal(mount(), first, "new props at unchanged reset key");
   assert.notEqual(mount({ reset: "changed" }), first);
-  assert.notEqual(mount({ identity: "other" }), first);
-  assert.notEqual(mount({ name: "other" }), first);
+  // Equal byte lengths ensure the field contents distinguish these keys.
+  assert.notEqual(mount({ identity: "ix" }), first);
+  assert.notEqual(mount({ name: "gadget" }), first);
   assert.notEqual(mount({ identity: "π", name: "x", reset: "y" }),
     mount({ identity: "πx", name: "y", reset: "" }));
   assert.notEqual(mount({ identity: "π", name: "x:y", reset: "" }),
@@ -56,6 +57,9 @@ try {
   assert.equal(seen.name, "widget");
   assert.ok(!("componentProps" in seen));
   assert.notEqual(seen.resetKey, first, "a change of target kind resets even with the same identity and name");
+  const directKey = seen.resetKey;
+  renderToStaticMarkup(React19.createElement(Probe, { identity: "ix", name: "direct", reset: "fixed" }));
+  assert.notEqual(seen.resetKey, directKey);
 
   strings.length = 0;
   assert.equal(renderToStaticMarkup(React19.createElement(Probe,
@@ -167,7 +171,7 @@ async function check(name) {
   page.on("pageerror", error => errors.push(error.message));
   // React reports caught errors on the console, and the boundary a failing reporter.
   page.on("console", message => {
-    if (message.type() === "error" && !/unknown node bad|note child failed|component failed|reporter failed|graph loader failed|Expected native componentProps|<Mounted>|BlueprintGraph|Fails|Lazy|error boundary/i
+    if (message.type() === "error" && !/unknown node bad|note child failed|Lean note render failed|component failed|reporter failed|graph loader failed|Expected native componentProps|<Mounted>|BlueprintGraph|Fails|Lazy|error boundary/i
       .test(message.text())) errors.push(message.text());
   });
   await page.goto(new URL(`${name}.html`, url).href);
@@ -273,16 +277,27 @@ async function check(name) {
   await note.locator("strong", { hasText: "Note 6" }).waitFor();
   assert.equal(await noteError.count(), 0, "a new key recovers without retry");
 
+  // Throw from the typed Lean render itself, independently of the JS child.
+  await show(7);
+  await noteError.waitFor();
+  assert.ok((await page.evaluate(() => window.castHost.caught())).some(entry =>
+    entry.name === "lean-note" && entry.message.includes("Lean note render failed")));
+  assert.equal(await placement.count(), 1);
+  await show(9);
+  await note.locator("strong", { hasText: "Note 9" }).waitFor();
+
   await page.evaluate(() => window.castHost.unmount());
   assert.deepEqual((await runs()).filter(run => !run.aborted), [],
     `${label}: unmounting aborts the live signal, at once`);
 
-  await page.evaluate(() => window.castHost.checkOldProgram());
-  await page.locator("#old-program [role=alert]").waitFor();
+  await page.evaluate(() => window.castHost.checkInvalidProps());
+  for (const name of ["legacy", "array"]) {
+    await page.locator(`#old-program [role=alert][data-verso-host="${name}"]`).waitFor();
+    assert.ok((await page.evaluate(() => window.castHost.caught())).some(entry =>
+      entry.name === name && entry.message.includes("Expected native componentProps")),
+      `${name} input reports a local error without mounting the component`);
+  }
   assert.equal(await page.locator("#old-program span").textContent(), "kept");
-  assert.ok((await page.evaluate(() => window.castHost.caught())).some(entry =>
-    entry.name === "legacy" && entry.message.includes("Expected native componentProps")),
-    "a stale program reports how to upgrade without mounting the component");
 
   await page.evaluate(() => window.castHost.checkThrowingReporter());
   await page.locator("#reporter [role=alert]").waitFor();
@@ -326,14 +341,12 @@ async function check(name) {
   }
   assert.equal(await page.locator("#cyclic [role=alert]").count(), 0, `${label}: cyclic attributes compare`);
 
-  if (name === "react19") {
-    await page.evaluate(html => window.castHost.hydrateDocument(html), documentHtml);
-    const graph = page.locator("#whole figure[data-graph]");
-    await graph.waitFor();
-    await page.locator("#whole aside strong", { hasText: "Note 1" }).waitFor();
-    assert.ok(await page.evaluate(() => window.castHost.preserved()), "hydration preserves the article");
-    assert.equal(await graph.getAttribute("data-static"), null, "fallback decorations stay local");
-  }
+  await page.evaluate(html => window.castHost.hydrateDocument(html), documentHtml);
+  const graph = page.locator("#whole figure[data-graph]");
+  await graph.waitFor();
+  await page.locator("#whole aside strong", { hasText: "Note 1" }).waitFor();
+  assert.ok(await page.evaluate(() => window.castHost.preserved()), "hydration preserves the article");
+  assert.equal(await graph.getAttribute("data-static"), null, "fallback decorations stay local");
   assert.deepEqual(await page.evaluate(() => window.castHost.errors()), [], `${label}: no hydration mismatch`);
 
   for (const fail of [false, true]) {

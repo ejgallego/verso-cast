@@ -81,6 +81,7 @@ change. -/
     fun n attrs children => do
       let caption ← (n.caption n.version).toJs
       js#let (initial, _setInitial) ← Hooks.useState (α := Js.String) caption
+      if n.version == 7 then throw (IO.userError "Lean note render failed")
       if n.version == 4 then
         if let some failure := failure? then
           return ← Node.createElement failure (← Js.Object.empty) (← Js.Array.empty)
@@ -144,7 +145,8 @@ change. -/
     let mount : Renderer.HostMount := if name == "direct" then direct resetKey else {
       name, resetKey
       target := .registry (do js%{ "payload" := (← Js.Object.get attrs (← "payload".toJs)) }) }
-    let some node ← host.mount "probe" (← field "identity") mount attrs | return ← Node.text (← js#"missing")
+    let some node ← host.mount "probe" (← field "identity") mount attrs
+      | return ← Node.text (← (if host.canMount mount then "would force children" else "missing").toJs)
     return node
 
 end VersoCastTests.HostComponents

@@ -57,12 +57,13 @@ function Commit({ children, revision }) {
   return children;
 }
 
-// Old programs passed a JSON string. A mismatched bundle should fail locally.
-function checkOldProgram() {
+// Mismatched bundles and malformed props should fail inside their own mounts.
+function checkInvalidProps() {
   const container = document.body.appendChild(document.createElement("div"));
   container.id = "old-program";
   createRoot(container).render(h("div", null, h("span", null, "kept"),
-    h(Boundary, { name: "legacy", resetKey: "legacy", component: Badge, json: '{"label":"old"}' })));
+    h(Boundary, { name: "legacy", resetKey: "legacy", component: Badge, json: '{"label":"old"}' }),
+    h(Boundary, { name: "array", resetKey: "array", component: Badge, componentProps: [] })));
 }
 
 // A host whose onError throws still shows the fallback.
@@ -151,9 +152,10 @@ function hydrate(serverHtml) {
   const container = document.body.appendChild(document.createElement("div"));
   container.id = "hydrated";
   container.innerHTML = serverHtml;
-  const Button = ({ attributes, ref, children, kind, callback }) => {
+  const Button = ({ attributes, ref, children, kind, callback, inherited }) => {
     const signal = useBoundarySignal();
     React.useLayoutEffect(() => { buttonSignals.push(signal); }, [signal]);
+    if (inherited !== undefined) throw Error("unexpected inherited prop");
     if (ref != null || children != null || kind !== "action" || callback !== attributes.onClick)
       throw Error("reserved fields or native callback lost");
     return h("button", attributes, "inserted");
@@ -165,7 +167,7 @@ function hydrate(serverHtml) {
     const onClick = () => clicks.push(id);
     extraRoot.render(h(Boundary, { resetKey: "added", component: Button,
       componentProps: Object.freeze({ key: id, ref: "bad", children: "wrong", attributes: {},
-        ["__proto__"]: null, kind: "action", callback: onClick }),
+        ["__proto__"]: { inherited: true }, kind: "action", callback: onClick }),
       attributes: { onClick },
       staticFallback: () => { throw Error("late placeholder"); } }));
   };
@@ -188,7 +190,7 @@ window.castHost = Object.freeze({
   layouts: () => layouts,
   graphRenders: () => graphRenders,
   caught: () => caught.slice(),
-  checkThrowingReporter, checkOldProgram,
+  checkThrowingReporter, checkInvalidProps,
   hydrate, hydrateDocument, lazyGraph, hydrateSelective, hydrateEmpty, cyclic,
   selectiveSection: () => selectiveSection(),
   renderLate: () => renderLate(),
