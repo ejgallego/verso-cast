@@ -30,6 +30,7 @@ async function checkCustomPanel(createPage) {
   const extension = () => null;
   let panel, anchor;
   const Widget = createInfoviewWidget(Shell, props => {
+    check(["idle", "busy", "failed"].includes(props.processing), "panel receives processing state on every render");
     const position = React.useContext(EnvPosContext);
     React.useLayoutEffect(() => { panel = props; anchor = position; });
     return React.createElement(PreviewPanel, { ...props, pageErrorTitle: "Check individual blocks",

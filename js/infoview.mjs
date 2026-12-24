@@ -35,7 +35,7 @@ function ConnectedPage({ owner, position, page, panel, bridge }) {
   const { uri } = position;
   const session = useRpcSession();
   const editor = React.useContext(EditorContext);
-  const [document, publish] = React.useState({ selection: null, epoch: 0 });
+  const [document, publish] = React.useState({ selection: null, epoch: 0, processing: "idle" });
   // Suspense can disconnect layout effects while the request stays live.
   React.useEffect(() => owner.connect(session, publish), [owner, session]);
   const reveal = React.useCallback(range => {
