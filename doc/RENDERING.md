@@ -223,6 +223,9 @@ runtime. The Lean component owns the request, decoder, page history and timing.
 
 #### Infoview widget
 
+The editor supplies React 19 and the optional `@leanprover/infoview` 0.16.x
+peer. The headless preview works without the editor package.
+
 Use the same entry point as the [reference widget](../tests/reference-manual/widget.mjs).
 Create the component once at module scope so cursor movement preserves its state.
 

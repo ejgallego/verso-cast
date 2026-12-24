@@ -21,7 +21,7 @@
     "ORIGIN.md"
   ],
   "peerDependencies": {
-    "@leanprover/infoview": "^0.13.0",
+    "@leanprover/infoview": "^0.16.0",
     "react": "^19.2.7"
   },
   "peerDependenciesMeta": {
@@ -61,6 +61,7 @@
     "demo": "node tools/demo.mjs"
   },
   "devDependencies": {
+    "@leanprover/infoview": "0.16.1",
     "esbuild": "0.27.7",
     "katex": "0.19.0",
     "lean-vir": "file:.lake/packages/lean_vir",

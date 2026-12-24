@@ -38,6 +38,11 @@ try {
     bundle: true, format: "esm", write: false, metafile: true, external: ["react", "@leanprover/infoview"] });
   const [output] = Object.values(widget.metafile.outputs);
   assert.deepEqual([...new Set(output.imports.map(entry => entry.path))].sort(), ["@leanprover/infoview", "react"]);
+  // Also resolve the adapter's named imports against the real React 19
+  // Infoview package. The external build alone cannot catch a missing export.
+  await symlink(resolve(root, "node_modules/@leanprover"), resolve(temporary, "node_modules/@leanprover"), "dir");
+  await build({ absWorkingDir: temporary, entryPoints: ["verso-cast/infoview"],
+    bundle: true, format: "esm", write: false, external: ["react", "react-dom"] });
   console.log("Packed JS helpers, external React SSR and optional Infoview entry point PASS");
 } finally {
   // Only this invocation's pack output and consumer directory.
