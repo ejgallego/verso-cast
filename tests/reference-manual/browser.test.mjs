@@ -201,9 +201,12 @@ try {
   const moves = await page.evaluate(async () => {
     const preview = window.manualPreview;
     const sample = async (line, character) => {
+      preview.renderedBlocks.clear();
       const before = preview.articles, start = performance.now();
       await preview.moveCursor(line, character);
-      return { ms: performance.now() - start, builds: preview.articles - before };
+      return { ms: performance.now() - start, builds: preview.articles - before,
+        blocks: [...preview.renderedBlocks],
+        focused: [...document.querySelectorAll("#app article .vir-verso-block-focused")].map(n => n.dataset.versoBlock) };
     };
     const same = [], cross = [];
     for (let i = 0; i < 6; i++) {
@@ -212,8 +215,13 @@ try {
     }
     return { same, cross };
   });
-  assert.ok(moves.same.every(move => move.builds === 0), "same-block cursor changes reuse the rendered page");
-  assert.ok(moves.cross.every(move => move.builds > 0), "changing the focused block updates the article");
+  assert.ok(moves.same.every(move => move.builds === 0 && move.blocks.length === 0),
+    "same-block cursor changes reuse the rendered page");
+  for (const [i, move] of moves.cross.entries()) {
+    const target = i % 2 ? "part-root-block-0" : "part-root-part-0-heading";
+    assert.deepEqual(move.focused, [target], "the previous outline clears and the new one appears");
+    assert.deepEqual(move.blocks, [target], "only the target block or heading is rebuilt");
+  }
   for (const [kind, samples] of Object.entries(moves))
     console.log(`Intro cursor moves (${kind} block), ms: ${samples.map(move => move.ms.toFixed(1)).join(", ")}`);
   // The outline scrolls clear of the sticky header.
@@ -309,6 +317,14 @@ try {
   assert.ok(await changed.evaluateAll(nodes => nodes.every(node => !node.textContent.includes("Lean Language Reference"))),
     "unchanged blocks are not marked");
   const markers = await changed.count();
+  await page.evaluate(() => window.manualPreview.moveCursor(2));
+  await outlined("part-root-part-0-heading");
+  assert.equal(await page.locator("#app article").getAttribute("data-verso-focus-block"),
+    "part-root-part-0-heading", "debug reports the current path after a cursor move");
+  assert.equal(await changed.count(), markers, "moving to another section keeps change markers");
+  await page.evaluate(() => window.manualPreview.moveCursor(35));
+  await focused.waitFor({ state: "detached" });
+  assert.equal(await page.locator("#app article").getAttribute("data-verso-focus-block"), "");
   await page.evaluate(() => window.manualPreview.render());
   assert.equal(await changed.count(), markers, "a redraw keeps the markers of the same update");
   await highlight.uncheck();
@@ -419,6 +435,11 @@ try {
       assert.equal(comparison.fallbacks.includes(name), false, `${sample.module}: handled ${name}`);
     if (sample.name === "hovers") {
       const token = page.locator("#app .token").filter({ hasText: /^double$/ }).first();
+      await page.evaluate(() => window.manualPreview.moveCursor(43));
+      assert.ok(await token.evaluate(node => !!node.closest('[data-verso-focus="cursor"]')),
+        "a fragment passes focus to the visible child that contains the token");
+      await page.evaluate(() => window.manualPreview.moveCursor(35));
+      await focused.waitFor({ state: "detached" });
       await token.dblclick();
       assert.deepEqual((await revealed()).at(-1), range(43, 44),
         "nested code resolves the source path of its enclosing fragment");

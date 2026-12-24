@@ -361,6 +361,29 @@ where
       renderBlock styles renderers fingerprint changedIds
         (if focusChildren then some identity.debugPath else focus) debug decorate identity block
 
+-- A preview keeps the unfocused elements in a native object owned by React.
+-- Build it once per snapshot and never mutate it after publication. A move
+-- rebuilds just the selected block (including transparent fragments) or
+-- heading, plus its ancestor sections. Static rendering needs no index.
+private inductive Reuse where
+  | direct
+  | collect (nodes : Js.Object)
+  | select (nodes : Js.Object) (path : String)
+
+private def Reuse.subtree (reuse : Reuse) (path : String) (build : Unit → ReactM Node) :
+    ReactM Node := do
+  match reuse with
+  | .direct => build ()
+  | .collect nodes =>
+    let node ← build ()
+    Js.Object.set nodes (← path.toJs) node
+    return node
+  | .select nodes target =>
+    if target == path || target.startsWith (path ++ "-") then return ← build ()
+    let key ← path.toJs
+    if ← Js.Object.hasOwn nodes key then return JsHandleView.unsafeCast (← Js.Object.get nodes key)
+    build ()
+
 private partial def renderPart (styles : Styles) (renderers : Renderers g) (fingerprint : Fingerprint.Value g → Option String)
     (changedIds : Std.HashSet String)
     (focus : Option String)
@@ -368,22 +391,28 @@ private partial def renderPart (styles : Styles) (renderers : Renderers g) (fing
     (identity : Identity)
     (level : Nat)
     (part : _root_.Verso.Doc.Part g)
+    (reuse : Reuse)
     (header? : Option HeaderRenderer := none) : ReactM Node := do
   if let some metadata := part.metadata then
     let renderDefault := fun header? =>
-      renderPart styles renderers fingerprint changedIds focus debug identity level part.withoutMetadata header?
+      renderPart styles renderers fingerprint changedIds focus debug identity level part.withoutMetadata reuse header?
     if let some rendered ← renderers.renderPart? identity.reactKey metadata part.withoutMetadata renderDefault then
       return rendered
   let headingIdentity := headingIdentity identity
-  let heading ← headingNode styles debug headingIdentity level
-    (← renderInlineList styles renderers debug part.title)
-    (changedIds.contains headingIdentity.debugPath) (focus == some headingIdentity.debugPath) header?
+  let heading ← reuse.subtree headingIdentity.debugPath fun _ => do
+    headingNode styles debug headingIdentity level
+      (← renderInlineList styles renderers debug part.title)
+      (changedIds.contains headingIdentity.debugPath) (focus == some headingIdentity.debugPath) header?
   let identities := blockIdentities renderers identity.semanticKey identity.debugPath part.content fingerprint
   let content ← part.content.mapIdxM fun index block =>
-    renderBlock styles renderers fingerprint changedIds focus debug none identities[index]! block
+    let id := identities[index]!
+    reuse.subtree id.debugPath fun _ =>
+      renderBlock styles renderers fingerprint changedIds focus debug none id block
   let partIdentities := partIdentities renderers identity.semanticKey identity.debugPath part.subParts fingerprint
   let subParts ← part.subParts.mapIdxM fun index child =>
-    renderPart styles renderers fingerprint changedIds focus debug partIdentities[index]! (level + 1) child
+    let id := partIdentities[index]!
+    reuse.subtree id.debugPath fun _ =>
+      renderPart styles renderers fingerprint changedIds focus debug id (level + 1) child reuse
   let props ← Js.Object.empty
   Js.Object.set props styles.strings.keys.key (← identity.reactKey.toJs)
   Js.Object.set props styles.strings.keys.className styles.strings.values.partClass
@@ -421,15 +450,38 @@ private def rootProps (styles : Styles) (options : Options g) (changedIds : Std.
     Js.Object.set props styles.strings.keys.dataVersoFocusBlock (← (options.focus.getD "").toJs)
   return props
 
-/-- Construct a native React subtree for any Verso genre. No JSON or equality instances are required. -/
-def render (styles : Styles) (input : Doc.Part g) (options : Options g := {})
-    (renderers : Renderers g := {}) : ReactM Node := do
+private def renderDocument (styles : Styles) (input : Doc.Part g) (options : Options g)
+    (renderers : Renderers g) (reuse : Reuse) : ReactM Node := do
   let fingerprint := options.fingerprint?.getD renderers.fingerprint
   -- One membership test per rendered block: hash the supplied paths once.
   let changedIds : Std.HashSet String := ({} : Std.HashSet String).insertMany options.changedIds
-  let rootPart ← renderPart styles renderers fingerprint changedIds options.focus options.debug rootIdentity 1 input
+  let rootPart ← renderPart styles renderers fingerprint changedIds options.focus options.debug rootIdentity 1 input reuse
   let props ← rootProps styles options changedIds
   return ← jsx%{<article @props={props}>{stylesheet styles options}{rootPart}</article>}
+
+/-- Construct a native React subtree for any Verso genre. No JSON or equality instances are required. -/
+def render (styles : Styles) (input : Doc.Part g) (options : Options g := {})
+    (renderers : Renderers g := {}) : ReactM Node :=
+  renderDocument styles input options renderers .direct
+
+/-- Memoize an unfocused document inside one React view. The dependencies
+must cover all inputs except focus, including the renderers' page context. -/
+def Internal.useFocusedDocument (styles : Styles) (input : Doc.Part g) (options : Options g)
+    (renderers : Renderers g) (deps : DependencyList) : ReactM Node := do
+  let prepare ← Js.Function.ofLean0 do
+    let nodes ← Js.Object.empty
+    let base ← renderDocument styles input { options with focus := none } renderers (.collect nodes)
+    Js.Object.set nodes (← js#"article") base
+    return nodes
+  let nodes ← Hooks.useMemo prepare deps
+  let select ← Js.Function.ofLean0 do
+    match options.focus with
+    | none => return JsHandleView.unsafeCast (← Js.Object.get nodes (← js#"article"))
+    | some path => renderDocument styles input options renderers (.select nodes path)
+  let key ← match options.focus with
+    | some path => pure (Js.erase (← path.toJs))
+    | none => pure (Js.erase (← Js.Nullable.null (α := Js.String)))
+  Hooks.useMemo select (← js#[Js.erase nodes, key])
 
 /-- Render blocks without a part around them, such as a docstring or a popup
 body: a `div` with `options.chrome`, and the same block identities, change

@@ -44,7 +44,18 @@ async function checkCustomPanel(createPage) {
   const first = "file:///One.lean", second = "file:///Two.lean";
   const session = uri => ({ async call(_method, _params, { abortSignal }) {
     calls.push(abortSignal);
-    return { ...previewReply(uri, 1), hasErrors: uri === first };
+    const reply = previewReply(uri, 1);
+    const doc = JSON.parse(reply.documentJson);
+    doc.content = [
+      { other: { container: { name: "Test.input", id: null, properties: {}, data: null }, content: [] } },
+      { para: [{ text: "Next" }] },
+    ];
+    const entries = [11, 12].map((line, index) => ({
+      path: "part-root-block-" + index,
+      range: { start: { line, character: 0 }, end: { line: line + 1, character: 0 } },
+    }));
+    return { ...reply, documentJson: JSON.stringify(doc), sourceMapJson: JSON.stringify({ entries }),
+      hasErrors: uri === first };
   } });
   try {
     peer.session = session(first);
@@ -55,7 +66,13 @@ async function checkCustomPanel(createPage) {
     check(container.querySelector('[role="status"]').title === "Check individual blocks" &&
       container.querySelector("section").dataset.castPageErrors === "true", "diagnostics remain advisory");
     const header = anchor;
+    const input = () => container.querySelector("article input");
+    const original = input();
+    check(original?.dataset.versoFocus === "cursor" && !original.disabled, "extension receives focus");
+    original.value = "in progress";
     await settle(() => render(first, 12));
+    check(input() === original && original.value === "in progress" && !original.dataset.versoFocus,
+      "moving focus off an extension preserves its native state");
     check(anchor === header && anchor.uri === first && panel.position.line === 12 && calls.length === 1,
       "cursor movement reaches the panel without moving the RPC anchor or reloading the document");
     peer.session = session(second);
@@ -66,15 +83,18 @@ async function checkCustomPanel(createPage) {
     await settle(() => peer.notify("textDocument/didClose", { textDocument: { uri: first } }));
     check(!calls.at(-1).aborted && calls.length === 2 && peer.subscriptions === 5, "old URI events are inert");
     const range = { start: { line: 2, character: 0 }, end: { line: 3, character: 0 } };
+    const retained = input();
     panel.reveal(range);
     check(reveals[0].uri === second && reveals[0].range === range, "reveal targets the active file");
     await settle(() => peer.notify("$/lean/fileProgress", {
       textDocument: { uri: second, version: 1 }, processing: [{ kind: 2 }],
     }));
     const retry = container.querySelector("header button");
+    check(input() === retained && retained.disabled, "stale snapshot disables even an unfocused extension");
     check(retry?.textContent === "Retry preview" && !panel.state.matchesSelection,
       "a custom panel retains its retry action after fatal progress");
     await settle(() => retry.click());
+    check(input() === retained && !retained.disabled, "the successful retry restores the same extension");
     check(panel.state.matchesSelection && calls.length === 3, "the shared owner handles the retry");
   } finally { await settle(() => root.unmount()); }
   check(peer.subscriptions === 0 && calls.at(-1).aborted, "custom panel unmount releases the host");
