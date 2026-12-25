@@ -51,7 +51,10 @@ function revealOnDoubleClick(locate, state, reveal) {
 /** Each runtime supplies its own controls. Hosts may override retryLabel and
  * pageErrorTitle or compose PreviewTiming and PreviewContent independently. */
 export function PreviewPanel(host) {
-  return createElement(host.state.panel, { data: host.state.panelData, host, frame: PreviewFrame });
+  const { panel, panelData } = host.state;
+  if (panel == null)
+    throw new TypeError("Missing Lean preview panel. Rebuild the Lean widget and JS bundle together.");
+  return createElement(panel, { data: panelData, host, frame: PreviewFrame });
 }
 
 // Keep the DOM refs with the scroll effect. The Lean controls render this

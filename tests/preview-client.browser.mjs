@@ -34,7 +34,7 @@ async function checkCustomPanel(createPage) {
     const position = React.useContext(EnvPosContext);
     React.useLayoutEffect(() => { panel = props; anchor = position; });
     return React.createElement(PreviewPanel, { ...props, pageErrorTitle: "Check individual blocks",
-      retryLabel: "Retry preview" });
+      retry: props.processing === "failed" && props.retry, retryLabel: "Retry preview" });
   });
   const render = (uri, line) => {
     const pos = { uri, line, character: 3 };
@@ -77,6 +77,10 @@ async function checkCustomPanel(createPage) {
       "cursor movement reaches the panel without moving the RPC anchor or reloading the document");
     peer.session = session(second);
     await settle(() => render(second, 13));
+    const checkHealthy = () => check(!container.querySelector("header button") &&
+      container.querySelector('[role="status"]').textContent === "",
+      "a healthy page with retry={false} has no retry button or failure message");
+    checkHealthy();
     check(signal.aborted && calls[0].aborted && panel.state.matchesSelection && !panel.state.previousGood &&
       panel.state.lastGood.selection.session === peer.session && anchor.uri === second,
       "switching files retires the first selection and starts independent session and history");
@@ -103,6 +107,7 @@ async function checkCustomPanel(createPage) {
     await settle(() => retry.click());
     check(input() === retained && !retained.disabled, "the successful retry restores the same extension");
     check(panel.state.matchesSelection && calls.length === 3, "the shared owner handles the retry");
+    checkHealthy();
     await settle(() => toggle("Debug").click());
     check(toggle("Highlight changes").checked && !toggle("Follow cursor").checked,
       "retry preserves the panel settings, including a hidden toggle");
