@@ -481,7 +481,7 @@ def Internal.useFocusedDocument (styles : Styles) (input : Doc.Part g) (options 
   let key ← match options.focus with
     | some path => pure (Js.erase (← path.toJs))
     | none => pure (Js.erase (← Js.Nullable.null (α := Js.String)))
-  Hooks.useMemo select (← js#[Js.erase nodes, key])
+  Hooks.useMemo select (← deps#[nodes, key])
 
 /-- Render blocks without a part around them, such as a docstring or a popup
 body: a `div` with `options.chrome`, and the same block identities, change

@@ -81,7 +81,7 @@ change. -/
     fun n attrs children => do
       let caption ← (n.caption n.version).toJs
       js#let (initial, _setInitial) ← Hooks.useState (α := Js.String) caption
-      if n.version == 7 then throw (IO.userError "Lean note render failed")
+      if n.version == 7 then throw (.lean "Lean note render failed")
       if n.version == 4 then
         if let some failure := failure? then
           return ← Node.createElement failure (← Js.Object.empty) (← Js.Array.empty)
@@ -118,7 +118,7 @@ change. -/
     let (revision, nodes) := if version == 2 then ("bad", #["a", "bad"])
       else ("good", #["a", "b", "c"])
     let makeNodes ← Js.Function.ofLean0 do Js.Array.ofArray (← nodes.mapM String.toJs)
-    let native ← Hooks.useMemo makeNodes (← js#[Js.erase (← revision.toJs)])
+    let native ← Hooks.useMemo makeNodes (← deps#[← revision.toJs])
     let document : Verso.Doc.Part genre := .mk #[] "" none #[
       .para #[.text "Before ", .other (.badge "new") #[], .text " after."],
       .other (.placement "p1" source) #[],

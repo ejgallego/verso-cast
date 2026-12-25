@@ -47,6 +47,11 @@ require «verso-cast» from git
   "https://github.com/ejgallego/verso-cast" @ "<cast-commit>"
 ```
 
+Cast now requires VIR compatibility **26**. If you also depend on VIR directly,
+use the same revision as [Cast’s lakefile](lakefile.lean). Rebuild the Lean
+programs, runtime resources and JavaScript bundle together. Hosts upgrading
+from JSON props should also [migrate their mounts](doc/RENDERING.md#migrating-from-json-props).
+
 Given an existing Verso document, this creates a React component that displays it:
 
 ```lean

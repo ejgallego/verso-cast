@@ -271,15 +271,12 @@ private structure PopoverProps where
 /-- Mark the actual occurrence, even for a repeated export token. The marker
 also lets a containing panel defer Escape when the popup lives elsewhere. -/
 private def usePortalAnchor (anchor : Keyboard.ElementRef) (enabled : Bool) : ReactM Unit := do
-  let setup ← Js.Function.ofLean0 <| Browser.DomM.toRuntime do
-    let done ← Js.UndefinedOr.undefined (α := Js.Function0 Unit)
-    unless enabled do return done
-    let some token := Js.Nullable.toOption (← Ref.get anchor) | return done
+  Hooks.useBrowserLayoutEffect (deps := ← deps#[← JsValue.ofBool enabled]) do
+    unless enabled do return none
+    let some token := Js.Nullable.toOption (← Ref.get anchor) | return none
     let marker ← js#"data-verso-hover-anchor"
     token.setAttribute marker (← js#"true")
-    let cleanup ← Js.Function.ofLean0Void <| Browser.DomM.toRuntime (token.removeAttribute marker)
-    return Js.UndefinedOr.ofJs cleanup
-  Hooks.useBrowserLayoutEffect setup (Js.UndefinedOr.ofJs (← js#[Js.erase (← JsValue.ofBool enabled)]))
+    return some (token.removeAttribute marker)
 
 /-- Each token gets a keyed component so a host's `hover` may use hooks.
 The default renders a scoped anchor rule and a popup inside the code.
@@ -314,11 +311,6 @@ private def createPopover (hooks : TokenHooks) (portalTarget? : Option Browser.E
     let hover ← jsx%{<span key="hover" ref={popup} role="tooltip" data-verso-hover-popover="true"
       onMouseOver={stop} onClick={stop} onDoubleClick={stop}>{content}</span>}
     Node.fragment (← Js.Object.empty) (← js#[style, hover])
-
-/-- Handlers only retain this slot. Publish the React setter at commit and
-release it on cleanup, including StrictMode and Activity effect replays.
-Server renders and uncommitted trees never own a setter. -/
-private abbrev Dispatch := RuntimeRef (Option (StateSetter Js.String))
 
 /-- Highlighted code with hovers. Each code element is a component around its
 rendered tokens, which tracks the token under the pointer. Moving onto a token
@@ -355,24 +347,17 @@ def Highlighter.create (hooks : TokenHooks := {})
     -- Prefix index:hash with k for keyboard focus. After an edit, an index
     -- whose token changed, even with the same text, no longer counts as open.
     js#let (active, setActive) ← Hooks.useState (α := Js.String) empty
-    let slot ← Hooks.useRef (← Js.UndefinedOr.undefined (α := JSL Dispatch))
-    let dispatch ← match ← Js.UndefinedOr.toOption (← Ref.get slot) with
-      | some value => LeanRef.fromJSL value
-      | none => do
-        let dispatch : Dispatch ← RuntimeRef.new none
-        Ref.set slot (Js.UndefinedOr.ofJs (← LeanRef.toJSL dispatch))
-        pure dispatch
-    let lifetime ← Js.Function.ofLean0 do
+    -- Handlers retain the cell, which owns a setter only while mounted.
+    let dispatch ← Hooks.useLeanRef (none : Option (StateSetter Js.String))
+    Hooks.useEffect (deps := ← deps#[]) do
       dispatch.set (some setActive)
       -- Activity can restore open state after cleanup released the anchor.
       -- A stale portal must not re-register as the top Escape layer.
       if portalTarget?.isSome && !(← Js.strictEqual active empty) then
         Js.Function.callVoid setActive (SetStateAction.ofValue empty)
-      let cleanup ← Js.Function.ofLean0Void do
+      return some do
         dispatch.set none
         Ref.set anchor (← Js.Nullable.null)
-      pure (Js.UndefinedOr.ofJs cleanup)
-    Hooks.useEffect lifetime (Js.UndefinedOr.ofJs (← Js.Array.empty))
     -- Publish the trigger before focusin reaches VIR's document listener.
     -- Never retain a DOM node before the effect that clears it on unmount.
     let setOpen (value : Js.String) (origin : Option Browser.Element) : RuntimeM Unit := do
@@ -384,7 +369,7 @@ def Highlighter.create (hooks : TokenHooks := {})
     let dismiss := setOpen empty none
     let tokenElementAt (event : SyntheticEvent) (pointer := false) :
         Browser.DomM (Option (Nat × Browser.Element)) := do
-      let some raw ← (← ReactM.run (SyntheticEvent.target event)).asElement | return none
+      let some raw ← (← ReactM.run (SyntheticEvent.target event)).as? Browser.Element | return none
       -- Only pointer hits can originate on decorative markup. Leave keys
       -- in nested controls alone and reject tokens owned by a nested sample.
       let target ← if pointer then raw.closest tokenSelector else pure (Js.Nullable.ofJs raw)
@@ -438,8 +423,8 @@ def Highlighter.create (hooks : TokenHooks := {})
       unless keyboard && (← Browser.DomM.toRuntime (Keyboard.hasFocus code)) do dismiss
     let click ← Js.Function.ofLeanVoid fun (event : SyntheticEvent) => Browser.DomM.toRuntime do
       -- The second click of a double click selects text: it is not an action.
-      let native ← ReactM.run (SyntheticEvent.nativeEvent event)
-      if let some mouse ← Browser.MouseEvent.fromEvent native then
+      let native ← event.nativeEventInDom
+      if let some mouse ← native.as? Browser.MouseEvent then
         if (← mouse.toUIEvent.getDetail) > 1 then return
       let some (index, element) ← tokenElementAt event (pointer := true) | return
       let some token := tokens[index]? | return

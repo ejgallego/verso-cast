@@ -8,15 +8,24 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const lock = JSON.parse(await readFile(resolve(root, "lake-manifest.json"), "utf8"));
 const virCommit = lock.packages.find(pkg => pkg.name === "lean_vir").rev;
+const toolchain = (await readFile(resolve(root, "lean-toolchain"), "utf8")).trim();
+// A Lean release can carry several VIR revisions. The unqualified SDK on
+// v4.37.1 is still for VIR 24. Preserve explicit sources for unreleased pins.
+const tag = toolchain.split(":").at(-1);
+const env = { ...process.env };
+env.VIR_SDK_EXPECT_COMMIT ||= virCommit;
+if (!["ARCHIVE", "URL", "TAG", "COMMIT", "REPO"].some(key => env[`VIR_SDK_${key}`])) {
+  env.VIR_SDK_URL = `https://github.com/leanprover/lean-vir/releases/download/${tag}/lean-vir-sdk-${virCommit}.tar.gz`;
+}
 const lake = args => execFileSync("lake", args, {
-  cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"],
+  cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"],
 });
 const query = target => resolve(root, JSON.parse(lake(["--json", "query", target])));
 lake(["build", "cast-codec-input", "+VersoCastTests.JsonSafe:vir"]);
 const sdkManifest = query("@lean_vir:virSdk");
 const sdk = dirname(sdkManifest);
 const identity = JSON.parse(await readFile(sdkManifest, "utf8"));
-assert.equal(identity.leanToolchain, (await readFile(resolve(root, "lean-toolchain"), "utf8")).trim());
+assert.equal(identity.leanToolchain, toolchain);
 assert.equal(identity.packageFormatVersion, 14);
 assert.equal(identity.manifestVersion, 17);
 assert.equal(identity.runtimeAbiVersion, 5);

@@ -83,14 +83,13 @@ def create (config : Config := {}) : RuntimeM Bridge := do
     let previous := if ← missing prevRaw then data else asSnapshotRef prevRaw
     let compare ← Js.Function.ofLean0 do
       LeanRef.toJSL (changedPaths (← LeanRef.fromJSL previous) snapshot)
-    let changes ← Hooks.useMemo compare (← js#[Js.erase data, Js.erase previous])
+    let changes ← Hooks.useMemo compare (← deps#[data, previous])
     -- A retained page can lose eligibility without its snapshot changing.
     -- Rebuild its host components immediately when that happens.
     let changedIds : Array String ← LeanRef.fromJSL changes
     Renderer.Internal.useFocusedDocument styles snapshot.document { debug, changedIds, focus }
       (renderers snapshot.page matchesSelection)
-      (← js#[Js.erase data, Js.erase changes, Js.erase (← JsValue.ofBool debug),
-        Js.erase (← JsValue.ofBool matchesSelection)])
+      (← deps#[data, changes, ← JsValue.ofBool debug, ← JsValue.ofBool matchesSelection])
   let locate ← Js.Function.ofLean2 fun (data path : Js.Any) => do
     if ← missing data then
       return ← js%{ "found" := (← JsValue.ofBool false) }

@@ -281,7 +281,7 @@ async function check(name) {
   await show(7);
   await noteError.waitFor();
   assert.ok((await page.evaluate(() => window.castHost.caught())).some(entry =>
-    entry.name === "lean-note" && entry.message.includes("Lean note render failed")));
+    entry.name === "lean-note" && entry.errorName === "LeanError" && entry.message.includes("Lean note render failed")));
   assert.equal(await placement.count(), 1);
   await show(9);
   await note.locator("strong", { hasText: "Note 9" }).waitFor();

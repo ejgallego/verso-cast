@@ -167,11 +167,14 @@ async function checkReplies(createPage) {
     checkFailure("bad JSON");
     check(state.status.message.startsWith("Invalid manual preview:"), "decode failure is visible");
 
-    await settle(replace);
-    await deliver({ ...good, get uri() { throw Error("unreadable reply"); } });
-    checkFailure("throwing getter");
-    check(state.status.message === "Could not process the preview response.",
-      "an exception in the response handler reaches the recovery callback");
+    // VIR rethrows the original JS value, including null and undefined.
+    for (const reason of [Error("unreadable reply"), null, undefined]) {
+      await settle(replace);
+      await deliver({ ...good, get uri() { throw reason; } });
+      checkFailure("throwing getter");
+      check(state.status.message === "Could not process the preview response.",
+        "an exception in the response handler reaches the recovery callback");
+    }
 
     const fallback = "Could not load this page. Showing the last successful preview, if any.";
     for (const [error, message] of [
