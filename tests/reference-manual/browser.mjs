@@ -5,7 +5,7 @@ import { createBrowserHostBindings } from "lean-vir/host-bindings";
 import { createBrowserReactHostBindings } from "lean-vir/react-host-bindings";
 import { openReactRuntime } from "../../tools/browser-runtime.mjs";
 import { pages } from "./pages.mjs";
-import { Preview, PreviewPanel } from "verso-cast/preview";
+import { Preview, PreviewContent, PreviewPanel } from "verso-cast/preview";
 import { checkPageState } from "./preview-state.mjs";
 
 // Controlled RPC transport only: real Wasm, Lean decoder, Cast, React and DOM.
@@ -31,6 +31,7 @@ async function settle(action) {
 let current = 0, malformed = false, hold = false, timed = false, pending = [], calls = 0, documentVersion = 1;
 let lastReply, lastRequestSignal, cursorLine = 35, cursorCharacter = 0, articles = 0;
 const renderedBlocks = new Set();
+const renderedParts = new Set();
 // Stub source map: lines 1 and 2 address a block and a heading of any page.
 const entry = (path, line) => ({ path, range: { start: { line, character: 0 }, end: { line: line + 1, character: 0 } } });
 const sourceMapJson = JSON.stringify({ entries: [
@@ -72,6 +73,7 @@ const runtime = await createVirRuntime({
       return { ...bindings, "react.node.createElement": (tag, props, children) => {
         if (tag === "article") articles++;
         if (props?.["data-verso-block"]) renderedBlocks.add(props["data-verso-block"]);
+        if (props?.["data-verso-part"]) renderedParts.add(props["data-verso-part"]);
         return create(tag, props, children);
       } };
     },
@@ -171,6 +173,37 @@ window.manualPreview = {
   get calls() { return calls; },
   get revealed() { return [...revealed]; },
   checkPageState: () => checkPageState(bridgeHandles.page, documents[1], settle),
+  // Exercise the compiled decoder and view on a small, deterministic source map.
+  async traceFocus(doc, paths) {
+    const uri = "file:///Paths.lean";
+    const entries = paths.map((path, index) => entry(path, index + 1));
+    const session = { async call() {
+      return { uri, version: 1, snapshotRef: {}, hasErrors: false,
+        documentJson: JSON.stringify(doc), sourceMapJson: JSON.stringify({ entries }) };
+    } };
+    const controller = new AbortController();
+    const selection = { session, uri, expectedVersion: 1, signal: controller.signal };
+    const host = document.createElement("div");
+    const scratch = createRoot(host);
+    const move = line => settle(() => scratch.render(React.createElement(Preview, {
+      page: bridgeHandles.page, selection, panel: PreviewContent, cursor: { line, character: 0 },
+    })));
+    const moves = [];
+    try {
+      await move(0);
+      for (const line of [...entries.map(e => e.range.start.line), 0]) {
+        renderedBlocks.clear();
+        renderedParts.clear();
+        await move(line);
+        moves.push({ blocks: [...renderedBlocks].sort(), parts: [...renderedParts].sort(),
+          focused: [...host.querySelectorAll("[data-verso-focus=cursor]")].map(n => n.dataset.versoBlock) });
+      }
+      return moves;
+    } finally {
+      controller.abort();
+      await settle(() => scratch.unmount());
+    }
+  },
   async checkBridgeGuards() {
     const { view, locate } = bridgeHandles;
     const locateBad = [

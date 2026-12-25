@@ -532,6 +532,30 @@ try {
   await page.evaluate(() => window.manualPreview.edit());
   await page.locator('[data-cast-preview-current="true"]').waitFor();
   console.log(await page.evaluate(() => window.manualPreview.checkPageState()));
+  // A numeric prefix is not an ancestor. Trace construction as well as the
+  // visible outline, since React may keep the DOM even after a needless rebuild.
+  {
+    const part = (name, content = [], subParts = []) =>
+      ({ title: [{ text: name }], titleString: name, metadata: null, content, subParts });
+    const paragraph = text => ({ para: [{ text }] });
+    const sections = Array.from({ length: 11 }, (_, i) => part("Section " + i));
+    sections[10].subParts.push(part("Nested", [
+      { ul: [{ contents: [{ blockquote: [paragraph("Quoted")] }] }] },
+    ]));
+    const doc = part("Paths", Array.from({ length: 11 }, (_, i) => paragraph("Block " + i)), sections);
+    const root = "part-root", section = root + "-part-10", nested = section + "-part-0";
+    const list = nested + "-block-0", quote = list + "-item-0-block-0", child = quote + "-block-0";
+    const paths = [root + "-block-1", root + "-block-10", nested + "-heading", child];
+    const moves = await page.evaluate(args => window.manualPreview.traceFocus(...args), [doc, paths]);
+    const ancestors = [root, section, nested];
+    assert.deepEqual(moves, [
+      { blocks: [paths[0]], parts: [root], focused: [paths[0]] },
+      { blocks: [paths[1]], parts: [root], focused: [paths[1]] },
+      { blocks: [paths[2]], parts: ancestors, focused: [paths[2]] },
+      { blocks: [list, quote, child], parts: ancestors, focused: [child] },
+      { blocks: [], parts: [], focused: [] },
+    ]);
+  }
   // The generated Lean-side decoder constructs Part from the parsed JS value.
   // Keep it separate from the retained widget's controlled RPC lifecycle gate.
   for (const [index, sample] of pages.entries()) {
