@@ -61,6 +61,12 @@ rendering are timed by separate calls. Decoding is strict: the result is whole. 
     RuntimeM (JSL (Option (Verso.Doc.Part Verso.Genre.Manual))) :=
   LeanRef.toJSL (decodeDocument encoded).toOption
 
+/-- Decode a parsed RPC field through the Lean-side decoder. Like `decodeHeld`,
+this forces the whole page and keeps it in the same runtime for rendering. -/
+@[vir_export] def decodeStructuredHeld (value : @& Js.Any) :
+    RuntimeM (JSL (Option (Verso.Doc.Part Verso.Genre.Manual))) := do
+  LeanRef.toJSL (← Js.decode? (α := Verso.Doc.Part Verso.Genre.Manual) value).toOption
+
 /-- Benchmark-only: hold a page received through VIR's typed `callWith` codec,
 for timing that path against `decodeHeld`. -/
 @[vir_export] def holdPart (document : Verso.Doc.Part Verso.Genre.Manual) :

@@ -117,6 +117,17 @@ Each named test below runs with `npm run <name>`.
 Browser tests use real React and Chromium. They check components, not VS Code
 itself, and are correctness tests rather than performance benchmarks.
 
+### Preview reply benchmark
+
+Run `npm run bench:preview -- --runs 7` to compare a document embedded as a
+Verso JSON string with a structured VIR reply in production React and Chromium.
+Each iteration changes the page title, parses the outer envelope, decodes a full
+Manual page in Wasm, builds the same Lean view and flushes React to the DOM.
+Two warmup pairs precede measurement. Order alternates. The raw samples in
+`_out/bench/preview/samples.json` separate outer parsing, decoding and rendering.
+The total covers reply parsing through commit. Server work, editor transport,
+source maps, interactive preview controls and paint are outside the measurement.
+
 ### Renderer benchmark
 
 `npm run bench:render` times the reference-manual widget's compiled code on the
