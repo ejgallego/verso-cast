@@ -26,7 +26,12 @@ import Verso.Doc.Name
 -- Optional browser-validation inputs: actual elaborated pages, before traversal.
 private def exportPage (name : String) (part : Verso.Doc.Part Verso.Genre.Manual) : IO Unit := do
   IO.FS.writeFile s!".cast-preview/{name}.json" (Lean.toJson part).compress
-  IO.FS.writeFile s!".cast-preview/{name}.typed.json" (VersoCast.Manual.Codec.encodeDocument part)
+  let value := VersoCast.Manual.Codec.documentValue part
+  let .ok textValue := Lean.Json.parse (VersoCast.Manual.Codec.encodeDocument part)
+    | throw <| IO.userError s!"Invalid typed document for {name}"
+  unless textValue == value do
+    throw <| IO.userError s!"Structured and text codecs disagree for {name}"
+  IO.FS.writeFile s!".cast-preview/{name}.typed.json" value.compress
 
 def main : IO Unit := do
   IO.FS.createDirAll ".cast-preview"

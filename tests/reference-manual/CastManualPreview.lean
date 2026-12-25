@@ -25,7 +25,6 @@ meta import all VersoCast.JsStrings
 meta import all VersoCast.Debug
 meta import all VersoCast.Debug.Types
 meta import Vir.Attributes
-meta import Vir.Compiler.Interface.JsonSafeDecoder
 
 public section
 namespace CastManualPreview
@@ -41,12 +40,8 @@ renderer without its editor/RPC shell or string decoder. -/
   let styles ← VersoCast.Renderer.Styles.create
   VersoCast.Renderer.render styles document (renderers := (← Extensions.create styles))
 
-run_elab
-  Vir.Interface.JsonSafeDecoder.generate `CastManualPreview.decodeStructured
-    (Lean.mkApp (Lean.mkConst ``Verso.Doc.Part) (Lean.mkConst ``Verso.Genre.Manual))
-
 local instance : Js.FromJsonSafe (Verso.Doc.Part Verso.Genre.Manual) where
-  decode := decodeStructured
+  decode := VersoCast.Manual.Preview.decodeDocument
 
 /-- Test the Lean-side structured-value decoder separately from the retained
 widget, whose ordinary Verso JSON RPC contract is unchanged. -/

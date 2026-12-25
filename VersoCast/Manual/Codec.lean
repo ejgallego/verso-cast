@@ -2,6 +2,7 @@
 Author: Emilio J. Gallego Arias -/
 module
 public import VersoManual.Basic
+public import VersoCast.SourceMap
 public import Vir.Package.JsonSafeWriter
 meta import Vir.Compiler.Interface.JsonSafeWriter
 meta import Vir.Compiler.Interface.LibraryAdapters
@@ -37,7 +38,10 @@ run_meta do
 -- The generated public encodeDocument traverses Part directly into JSON text.
 -- Select json-safe-v1 at the receiving typed call; normal calls are unchanged.
 run_elab do
-  Vir.Interface.JsonSafeWriter.generate `VersoCast.Manual.Codec.encodeDocument
-    (Lean.mkApp (Lean.mkConst ``Verso.Doc.Part) (Lean.mkConst ``Verso.Genre.Manual))
+  let part := Lean.mkApp (Lean.mkConst ``Verso.Doc.Part) (Lean.mkConst ``Verso.Genre.Manual)
+  Vir.Interface.JsonSafeWriter.generate `VersoCast.Manual.Codec.encodeDocument part
+  Vir.Interface.JsonSafeWriter.generateJson `VersoCast.Manual.Codec.documentValue part
+  Vir.Interface.JsonSafeWriter.generateJson `VersoCast.Manual.Codec.sourceMapValue
+    (Lean.mkConst ``VersoCast.SourceMap)
 
 end VersoCast.Manual.Codec

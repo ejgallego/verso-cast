@@ -8,6 +8,7 @@ import { chromium } from "playwright";
 import { renderToStaticMarkup } from "react-dom/server";
 import { stageProgram, serveDemo } from "../../tools/demo.mjs";
 import { openTestRuntime } from "../runtime.mjs";
+import { part, paragraph } from "../browser/preview-fixture.mjs";
 import { pages } from "./pages.mjs";
 import { checkManualExtensions } from "./extension-assertions.mjs";
 
@@ -535,12 +536,9 @@ try {
   // A numeric prefix is not an ancestor. Trace construction as well as the
   // visible outline, since React may keep the DOM even after a needless rebuild.
   {
-    const part = (name, content = [], subParts = []) =>
-      ({ title: [{ text: name }], titleString: name, metadata: null, content, subParts });
-    const paragraph = text => ({ para: [{ text }] });
     const sections = Array.from({ length: 11 }, (_, i) => part("Section " + i));
     sections[10].subParts.push(part("Nested", [
-      { ul: [{ contents: [{ blockquote: [paragraph("Quoted")] }] }] },
+      { kind: "ul", value: [{ contents: [{ kind: "blockquote", value: [paragraph("Quoted")] }] }] },
     ]));
     const doc = part("Paths", Array.from({ length: 11 }, (_, i) => paragraph("Block " + i)), sections);
     const root = "part-root", section = root + "-part-10", nested = section + "-part-0";

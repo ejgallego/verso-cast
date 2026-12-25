@@ -207,8 +207,7 @@ JavaScript, then pass it to a typed entry with public `callWith` selecting
 `argumentRepresentation: "json-safe-v1"`. This experimental format requires
 the matched VIR compiler/runtime; it is not Verso's `ToJson` schema. See the
 [codec acceptance notes](DEVELOPMENT.md#generated-document-codec-acceptance)
-for coverage of both `callWith` and the Lean-side `Js.decode?` decoder, and why
-the retained editor preview keeps the existing RPC format.
+for coverage of both `callWith` and the Lean-side decoder used by the preview.
 
 Reference-manual-specific examples, proof states, grammar, attribute roles,
 syntax-kind labels and TODO notes belong to the
@@ -407,11 +406,21 @@ The optional server module is `VersoCast.Manual.Preview.Server`.
 - `withPage` captures one final snapshot's metadata, environment, options
   and evaluated `Part Manual`. It waits for checking and diagnostic reporting;
   `hasErrors` is a fact, not a decision about whether an entry may execute.
-- The `document` RPC returns `{uri, version, snapshotRef, documentJson,
-  sourceMapJson, hasErrors, timing}` with `snapshotRef : WithRpcRef Page`. Keep
-  this envelope on the ordinary RPC path; only `documentJson` uses the document
-  codec. `sourceMapJson` is the page's `VersoCast.SourceMap` (one LSP range per
-  top-level block or heading), a string until clients decode typed replies.
+- The `document` RPC returns `{uri, version, snapshotRef, document, sourceMap,
+  documentBytes, hasErrors, timing}`. The ordinary RPC envelope keeps the opaque
+  `snapshotRef : WithRpcRef Page`. The generated VIR codecs carry `document`
+  and `sourceMap` as structured values. The client checks the URI and version
+  before decoding either field. `documentBytes` counts the compact document
+  alone for the Debug panel.
+- Rebuild the server and widget together and restart the Lean server. Hosts
+  forwarding the RPC result untouched need no adapter. Test transports that
+  previously supplied `documentJson` and `sourceMapJson` should use
+  `VersoCast.Manual.Codec.documentValue` and `sourceMapValue`. Parsing the
+  old Verso strings would give the wrong schema. Typed `Nat` fields, including
+  source coordinates, travel as decimal strings. The public cursor and
+  `locate` APIs still use numeric LSP positions. Extension data of type
+  `Lean.Json` uses JavaScript number precision. Encode exact large identifiers
+  in extension data as strings.
 - Consumer RPCs call `requireMatchingVersion ref.val` before and after costly
   work. It checks URI/version and explicit/edit cancellation against that
   request's context. Lean's session-scoped reference decoder owns reference
