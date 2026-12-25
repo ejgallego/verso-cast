@@ -342,6 +342,8 @@ responsibility:
   Lean bridge and server API. The core renderer and ordinary Manual adapter do
   not import them. `Manual/Codec.lean` is independent of preview acquisition.
 - `Manual/Preview/Client.lean` prepares guarded RPCs and decodes snapshots.
+- `Manual/Preview/Panel.lean` owns the default controls, notices and cursor
+  tracking. `js/preview-panel.mjs` connects the panel to the editor and DOM.
   `Policy.lean` checks versions and retries, `State.lean` owns page state,
   and `Timing.lean` builds typed reports.
   `js/preview-document.mjs` tracks the open file across runtime changes.

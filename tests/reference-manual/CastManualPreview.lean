@@ -14,6 +14,7 @@ meta import all CastManualPreview.Extensions
 meta import all VersoCast.Manual
 meta import all VersoCast.Manual.Preview
 meta import all VersoCast.Manual.Preview.Client
+meta import all VersoCast.Manual.Preview.Panel
 meta import all VersoCast.Manual.Preview.Policy
 meta import all VersoCast.Manual.Preview.State
 meta import all VersoCast.Manual.Preview.Timing

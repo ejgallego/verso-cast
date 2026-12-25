@@ -84,6 +84,13 @@ async function checkCustomPanel(createPage) {
     check(!calls.at(-1).aborted && calls.length === 2 && peer.subscriptions === 5, "old URI events are inert");
     const range = { start: { line: 2, character: 0 }, end: { line: 3, character: 0 } };
     const retained = input();
+    const toggle = name => [...container.querySelectorAll("header label")]
+      .find(label => label.textContent.trim() === name)?.querySelector("input");
+    await settle(() => toggle("Debug").click());
+    await settle(() => toggle("Highlight changes").click());
+    await settle(() => toggle("Follow cursor").click());
+    await settle(() => toggle("Debug").click());
+    check(!toggle("Highlight changes") && calls.length === 2, "panel controls stay local");
     panel.reveal(range);
     check(reveals[0].uri === second && reveals[0].range === range, "reveal targets the active file");
     await settle(() => peer.notify("$/lean/fileProgress", {
@@ -96,6 +103,13 @@ async function checkCustomPanel(createPage) {
     await settle(() => retry.click());
     check(input() === retained && !retained.disabled, "the successful retry restores the same extension");
     check(panel.state.matchesSelection && calls.length === 3, "the shared owner handles the retry");
+    await settle(() => toggle("Debug").click());
+    check(toggle("Highlight changes").checked && !toggle("Follow cursor").checked,
+      "retry preserves the panel settings, including a hidden toggle");
+    peer.session = session(first);
+    await settle(() => render(first, 11));
+    check(!toggle("Debug").checked && toggle("Follow cursor").checked && !toggle("Highlight changes"),
+      "a new document starts with fresh panel settings");
   } finally { await settle(() => root.unmount()); }
   check(peer.subscriptions === 0 && calls.at(-1).aborted, "custom panel unmount releases the host");
 }

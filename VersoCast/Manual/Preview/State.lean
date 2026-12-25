@@ -4,7 +4,7 @@ module
 public import VersoCast.Manual.Preview.Client
 public import VersoCast.Manual.Preview.Timing
 public import VersoCast.Debug
-import VersoCast.Manual.Preview.Policy
+import VersoCast.Manual.Preview.Panel
 
 public section
 namespace VersoCast.Manual.Preview
@@ -20,6 +20,7 @@ the raw RPC envelope or put a new session next to a previous snapshot. -/
 private structure Loaded where
   uri : String
   version : Nat
+  hasErrors : Bool
   props : Js.Object
 
 private structure State where
@@ -155,7 +156,7 @@ private def prepare (decode : Decoder) (method : Js.String) (attempt : Js.Object
       let update ← LeanRef.toJSL (Update.success timing)
       let props ← js%{ "value" := (← LeanRef.toJSL snapshot), "selection" := selected.source,
         "version" := (← JsValue.ofFloat page.version.toFloat), "hasErrors" := (← JsValue.ofBool page.hasErrors) }
-      let loaded : Loaded := ⟨page.uri, page.version, props⟩
+      let loaded : Loaded := ⟨page.uri, page.version, page.hasErrors, props⟩
       publish (some page.version) fun old => old.accept attempt loaded update
   let setup ← prepareRequest method selected.session selected.signal (Js.erase params) receive
     (fun error => do if ← current then fail "failed" (← rejection error))
@@ -203,6 +204,7 @@ def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snap
     RuntimeM (FunctionComponent Props) := do
   let method ← documentMethod
   let timing ← createTiming
+  let panel ← Panel.create
   let init ← Js.Function.ofLean0 do LeanRef.toJSL ({ attempt := ← Js.Object.empty } : State)
   FunctionComponent.ofLean fun props => do
     let attempt : Js.Object := JsHandleView.unsafeCast (← Js.Object.get props (← js#"attempt"))
@@ -224,7 +226,9 @@ def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snap
       | _, _, _ => pure false
     let retryOnIdle := prepared.selection.any (·.request.retryOnIdle status)
     let update := if current || status matches .error _ then state.update else none
-    let result ← js%{ "view" := view, "lastGood" := (← Js.Nullable.ofOption (state.latest.map (·.props))),
+    let info : Panel.Info := { status, current, hasErrors := current && state.latest.any (·.hasErrors) }
+    let result ← js%{ "panel" := panel, "panelData" := (← LeanRef.toJSL info),
+      "view" := view, "lastGood" := (← Js.Nullable.ofOption (state.latest.map (·.props))),
       "previousGood" := (← Js.Nullable.ofOption (state.previous.map (·.props))),
       "status" := (← status.toObject), "matchesSelection" := (← JsValue.ofBool current),
       "timing" := timing, "update" := (← Js.Nullable.ofOption update) }
