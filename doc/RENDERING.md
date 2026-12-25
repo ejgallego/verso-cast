@@ -421,6 +421,12 @@ The optional server module is `VersoCast.Manual.Preview.Server`.
   `locate` APIs still use numeric LSP positions. Extension data of type
   `Lean.Json` uses JavaScript number precision. Encode exact large identifiers
   in extension data as strings.
+- For a browser fixture, write `(VersoCast.Manual.Codec.documentValue part).compress`
+  to disk in Lean. Read that file as UTF-8 text and pass
+  `document: JSON.parse(text)`, `sourceMap: { entries: [] }` and
+  `documentBytes: new TextEncoder().encode(text).length` in the reply.
+  [The browser helpers](../tests/browser/preview-fixture.mjs) show nonempty
+  source ranges and small synthetic documents.
 - Consumer RPCs call `requireMatchingVersion ref.val` before and after costly
   work. It checks URI/version and explicit/edit cancellation against that
   request's context. Lean's session-scoped reference decoder owns reference
@@ -876,7 +882,8 @@ let renderers : Renderer.Renderers g := {
 
 Rebuild the Lean program and bundle the JavaScript boundary from the same
 Cast revision. Older programs send `json` and will show the error fallback
-on a new boundary. The document RPC and static-site data formats are unchanged.
+on a new boundary. Static-site data is unchanged. For live previews, see the
+[separate document RPC migration](#server-api).
 
 * Replace the Lean `props` array with `target := .registry …`. Use
   `.registry Js.Object.empty` for a component with no props. Replace

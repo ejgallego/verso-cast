@@ -35,7 +35,7 @@ private def decodeDocument (encoded : String) : Except String (Verso.Doc.Part Ve
   Lean.Json.parse encoded >>= Lean.fromJson?
 
 /-- Test-only typed path for live React and SSR, using the retained widget's
-renderer without its editor/RPC shell or string decoder. -/
+renderer without its editor or RPC shell. -/
 @[vir_export] def renderPart (document : Verso.Doc.Part Verso.Genre.Manual) : ReactM Node := do
   let styles ← VersoCast.Renderer.Styles.create
   VersoCast.Renderer.render styles document (renderers := (← Extensions.create styles))
@@ -43,8 +43,7 @@ renderer without its editor/RPC shell or string decoder. -/
 local instance : Js.FromJsonSafe (Verso.Doc.Part Verso.Genre.Manual) where
   decode := VersoCast.Manual.Preview.decodeDocument
 
-/-- Test the Lean-side structured-value decoder separately from the retained
-widget, whose ordinary Verso JSON RPC contract is unchanged. -/
+/-- Exercise the preview's generated document decoder without RPC or editor state. -/
 @[vir_export] def renderStructured (reply : @& Js.Any) : ReactM Node := do
   match ← Js.decode? (α := Verso.Doc.Part Verso.Genre.Manual) reply with
   | .error error => jsx%{<p role="alert">{ProofWidgets.Html.text error}</p>}
