@@ -123,9 +123,9 @@ def nestedStrings : ReactM Node := do
   return node
 
 /-- A long line in a narrow block, so its `pre` scrolls and a hover must
-escape it: `x : Nat`, a hole and a keyword without docs, then `Nat.add`,
-whose docstring `revised` changes: the same text, another token. -/
-private def wideLine (revised : Bool) : SubVerso.Highlighting.Highlighted :=
+escape it: `x : Nat`, a hole and a keyword without docs, then an editable name.
+Variant 1 revises the docstring. Variant 2 replaces the constant with a local. -/
+private def wideLine (variant : Float) : SubVerso.Highlighting.Highlighted :=
   .seq #[
     .token { kind := .var ⟨`x⟩ "Nat" none, content := "x" },
     .text " ",
@@ -133,9 +133,12 @@ private def wideLine (revised : Bool) : SubVerso.Highlighting.Highlighted :=
     .text " ",
     .token { kind := .keyword none none none, content := "by" },
     .text (String.ofList (List.replicate 30 ' ')),
-    .token { kind := .const `Nat.add "Nat → Nat → Nat"
-               (some (if revised then "Addition, revised." else "Addition of natural numbers.")) true none,
-             content := "Nat.add" }]
+    if variant == 2 then
+      .token { kind := .var ⟨`add⟩ "Nat → Nat → Nat" none, content := "add" }
+    else
+      .token { kind := .const `Nat.add "Nat → Nat → Nat"
+                 (some (if variant == 1 then "Addition, revised." else "Addition of natural numbers.")) true none,
+               content := "Nat.add" }]
 
 /-- A click records the clicked constant on `<body>`, as a host opening its
 declaration would, and counts the actions. -/
@@ -152,8 +155,7 @@ private def inspectHooks : Highlighting.TokenHooks where
     | _ => none
 
 /-- Manual blocks with hovers (a code block and an inline name), and an export
-drawn by `Highlighter.codeExport`, all through one highlighter, for Chromium.
-The `variant` prop 1 revises `Nat.add`'s docstring in the code block. -/
+drawn by `Highlighter.codeExport`, all through one highlighter, for Chromium. -/
 private def hoverView (portalTarget? : Option Browser.Element) : ReactM (FunctionComponent Props) := do
   let styles ← Renderer.Styles.create
   -- A host hover may use hooks: it renders in its own component.
@@ -167,19 +169,19 @@ private def hoverView (portalTarget? : Option Browser.Element) : ReactM (Functio
       (portalTarget? := portalTarget?)
   let renderers ← Manual.createRenderers styles (some highlighter)
   let variantKey ← js#"variant"
-  let blocks (revised : Bool) : Array (Block Genre.Manual) := #[
+  let blocks (variant : Float) : Array (Block Genre.Manual) := #[
     .other { name := `Verso.Genre.Manual.InlineLean.Block.lean,
-             data := .arr #[Lean.toJson (wideLine revised), .null, .null, .null] } #[],
+             data := .arr #[Lean.toJson (wideLine variant), .null, .null, .null] } #[],
     .para #[.text "Inline ",
       .other { name := `Verso.Genre.Manual.InlineLean.Inline.name,
                data := Lean.toJson sampleHighlight } #[]]]
   FunctionComponent.ofLean fun (props : Props) => do
-    let revised ← match ← Js.cast? (target := Js Float) (← Js.Object.get props variantKey) with
-      | some variant => pure ((← JsValue.toFloat variant) == 1)
-      | none => pure false
+    let variant ← match ← Js.cast? (target := Js Float) (← Js.Object.get props variantKey) with
+      | some value => JsValue.toFloat value
+      | none => pure 0
     let some exported ← highlighter.codeExport exportTokens exportCode 3 | jsx%{<span>none</span>}
     jsx%{<div className="hover-host" style={← js%{ "width" := (← js#"320px") }}>
-      {Renderer.renderBlocks styles (blocks revised) { chrome := .bare } renderers}
+      {Renderer.renderBlocks styles (blocks variant) { chrome := .bare } renderers}
       <pre className="exported">{pure exported}</pre></div>}
 
 @[vir_export]

@@ -2,7 +2,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { Preview, PreviewContent, PreviewPanel } from "verso-cast/preview";
+import { Preview, PreviewContent, PreviewPanel, PreviewTiming } from "verso-cast/preview";
 import { createInfoviewWidget } from "verso-cast/infoview";
 import Shell, { EditorContext, EnvPosContext, peer } from "./reference-manual/infoview-peer.mjs";
 import { previewReply, withPreviewRuntime } from "./browser/preview-fixture.mjs";
@@ -118,18 +118,25 @@ async function checkReplies(createPage) {
     componentDidCatch(error) { caught = error; }
     render() { return this.state.error ? "failed" : this.props.children; }
   }
-  function Panel({ state: result }) {
+  function Panel({ state: result, mode }) {
     React.useLayoutEffect(() => { state = result; });
     if (fatal && result.matchesSelection) throw fatal;
-    return React.createElement(PreviewContent, { state: result });
+    return React.createElement(React.Fragment, null,
+      React.createElement(PreviewContent, { state: result }),
+      React.createElement(React.Activity, { mode },
+        React.createElement(PreviewTiming, { state: result, visible: true })));
+  }
+  function render(mode = "visible") {
+    root.render(React.createElement(React.StrictMode, null, React.createElement(Boundary, null,
+      React.createElement(Preview, { page, selection, panel: Panel, mode }))));
   }
   function replace(version = 1) {
     controller?.abort();
     controller = new AbortController();
     selection = { uri, session, expectedVersion: version, signal: controller.signal };
-    root.render(React.createElement(React.StrictMode, null, React.createElement(Boundary, null,
-      React.createElement(Preview, { page, selection, panel: Panel }))));
+    render();
   }
+  const content = () => container.querySelector("article")?.textContent;
   const deliver = reply => settle(() => calls.at(-1).resolve(reply));
   const good = previewReply(uri, 1);
   try {
@@ -140,10 +147,13 @@ async function checkReplies(createPage) {
     const first = state.lastGood;
     check(reads === 1 && first.version === 1, "the decoder and policy share a single checked version");
     check(state.matchesSelection && first.selection === selection && first.hasErrors &&
-      !("reply" in first) && container.textContent === "page 1", "retain only the checked snapshot and its provenance");
+      !("reply" in first) && content() === "page 1", "retain only the checked snapshot and its provenance");
+    // Reconnect layout effects without making another request.
+    await settle(() => render("hidden"));
+    await settle(() => render("visible"));
     function checkFailure(message) {
       check(!state.matchesSelection && state.status.kind === "error" && state.lastGood === first &&
-        container.textContent === "page 1", message + " must keep the previous page visible and stale");
+        content() === "page 1", message + " must keep the previous page visible and stale");
     }
     for (const [field, value] of [
       ["documentJson", 42], ["sourceMapJson", null], ["uri", undefined], ["snapshotRef", null],
@@ -198,6 +208,17 @@ async function checkReplies(createPage) {
     checkFailure("synchronous setup failure");
     check(failedSignal.aborted && !selection.signal.aborted, "failed setup rolls back only the request signal");
 
+    // The host can retire a selection before React replaces the panel.
+    await settle(() => replace(2));
+    const pending = calls.at(-1);
+    check(!pending.abortSignal.aborted, "the pending request starts live");
+    controller.abort();
+    check(pending.abortSignal.aborted, "owner abort cancels the mounted request synchronously");
+    let readAfterAbort = false;
+    await deliver({ ...previewReply(uri, 2), get uri() { readAfterAbort = true; return uri; } });
+    check(!readAfterAbort && !state.matchesSelection && state.lastGood === first,
+      "a late reply after owner abort is ignored before reading its header");
+
     // The same selection can acquire a higher floor while decoding.
     await settle(() => replace(2));
     duringDecode = () => { selection.minVersion = 3; };
@@ -214,8 +235,11 @@ async function checkReplies(createPage) {
     check(superseded.abortSignal.aborted && !state.matchesSelection && state.lastGood === first,
       "a superseded decode cannot publish or alter the comparison page");
     await deliver(previewReply(uri, 3));
-    check(state.matchesSelection && state.previousGood === first && container.textContent === "page 3",
+    check(state.matchesSelection && state.previousGood === first && content() === "page 3",
       "recovery compares against the last accepted version");
+    const samples = Array.from(container.querySelectorAll("[data-verso-sample-nanos]"), tick => tick.title);
+    check(samples.length === 2 && samples[0].startsWith("Initial preview · v1") &&
+      samples[1].startsWith("Refresh · v3"), "expected one timing sample per accepted page, got " + samples);
 
     await settle(() => replace(4));
     fatal = Error("panel failed");
@@ -225,5 +249,5 @@ async function checkReplies(createPage) {
     await settle(() => root.unmount());
     controller?.abort();
   }
-  return "Lean preview: malformed replies, RPC errors, rollback, reentry, history and error boundary PASS";
+  return "Lean preview: malformed replies, RPC errors, rollback, owner abort, reentry, history, timing and error boundary PASS";
 }

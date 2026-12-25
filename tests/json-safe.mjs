@@ -55,6 +55,7 @@ const expected = ["Typed document λ", "Short", "Context", "作者|Zoë", "note\
 
 for (const profile of ["vir-upstream.wasm", "vir-upstream.dev.wasm"]) {
   const runtime = await createVirRuntime({
+    requireHostBindings: true,
     wasmBytes: await readFile(resolve(sdk, "wasm", profile)),
     irPackageSet: pathToFileURL(packageSet).href,
     fetchBytes: url => readFile(fileURLToPath(url)),

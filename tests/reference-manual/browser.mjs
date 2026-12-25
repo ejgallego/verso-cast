@@ -62,6 +62,7 @@ const session = { call(method, params, options) {
   return Promise.resolve(result);
 } };
 const runtime = await createVirRuntime({
+  requireHostBindings: true,
   wasmUrl: new URL("widget-runtime.wasm", location.href).href,
   irPackageSet: [new Uint8Array(await (await fetch("widget.irpkg")).arrayBuffer())],
   defaultHostBindings: () => createBrowserHostBindings({
