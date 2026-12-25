@@ -5,6 +5,7 @@ import { createBrowserReactHostBindings } from "lean-vir/react-host-bindings";
 
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const runtime = await createVirRuntime({
+  requireHostBindings: true,
   wasmBytes: bytes(CAST_WASM),
   irPackageSet: CAST_PACKAGES.map(bytes),
   defaultHostBindings: () => createBrowserHostBindings({ reactHostBindings: createBrowserReactHostBindings }),

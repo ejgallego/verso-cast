@@ -169,6 +169,12 @@ export async function checkPortal(browser, url, name) {
   await press("Escape");
   await popup.waitFor({ state: "detached" });
   assert.ok(await token.evaluate(el => document.activeElement === el));
+  // The keyword has no documentation. Its focused token must leave Escape to the panel.
+  await press("ArrowLeft");
+  assert.equal(await code.locator(":focus").textContent(), "by");
+  const escapes = await page.evaluate(() => window.escapes);
+  await press("Escape");
+  assert.equal(await page.evaluate(() => window.escapes), escapes + 1);
   await press("Home");
   await popup.waitFor();
   await press("End");

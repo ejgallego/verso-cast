@@ -276,6 +276,12 @@ async function checkKeyboard(name) {
   await popup.waitFor({ state: "detached" });
   assert.equal(await focused.textContent(), "Nat.add", "editing the hover preserves focus");
   await app.locator("[aria-describedby]").waitFor({ state: "detached" });
+  // Keep the same focused token while the edit removes and restores its action.
+  await page.evaluate(() => window.castHovers.render("app", { variant: 2 }));
+  await focused.and(app.locator(".var.token:not([role])")).waitFor();
+  assert.equal(await focused.textContent(), "add", "a local name loses the button role");
+  await page.evaluate(() => window.castHovers.render("app", { variant: 1 }));
+  await focused.and(app.getByRole("button", { name: "Nat.add" })).waitFor();
   await press("Home");
   await press("End");
   await popup.filter({ hasText: "Addition, revised." }).waitFor();
