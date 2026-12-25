@@ -47,7 +47,8 @@ Download `lean-vir-runtime` from the VIR CI run for the exact revision and set
 the builds and browser tests. For the SDK, set `VIR_SDK_COMMIT` to that revision
 to fetch its `lean-vir-sdk` CI artifact (requires authenticated GitHub access).
 Alternatively, download the SDK archive from the same run and set
-`VIR_SDK_ARCHIVE` to its absolute path and `VIR_SDK_EXPECT_COMMIT` to the pin.
+`VIR_SDK_ARCHIVE` to its absolute path. The test checks the SDK against the
+VIR commit in the Lake manifest.
 Unset these overrides when returning to a published VIR revision.
 
 ### Consumers and optional Slides
@@ -172,9 +173,11 @@ it. Restart the Lean server or reopen the file after refreshing runtime assets.
 
 ## Generated document codec acceptance
 
-The generated codec test fetches the published VIR SDK through `@lean_vir:virSdk`
-and checks its Git revision against `lake-manifest.json`. For an unreleased
-pin, use the [SDK overrides](#testing-an-unreleased-vir-revision).
+The generated codec test uses `@lean_vir:virSdk` to fetch
+`lean-vir-sdk-<commit>.tar.gz` from the Lean toolchain release. The commit
+comes from `lake-manifest.json`. The unqualified SDK on `v4.37.1` targets
+the earlier VIR 24 runtime. For an unreleased pin, use the
+[SDK overrides](#testing-an-unreleased-vir-revision).
 
 ```sh
 npm run test:json-safe
