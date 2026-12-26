@@ -112,6 +112,26 @@ partial def RpcJson.toJson : RpcJson → Lean.Json
       let handlers ← Extensions.create styles
       pure fun _ _ => handlers }
 
+/-- Benchmark the production view against rebuilding the same tree with the
+changed heading supplied for free. Both receive the same decoded snapshot. -/
+@[vir_export] def benchmarkViews : RuntimeM Js.Object := do
+  let bridge ← previewFactory
+  let decoder ← VersoCast.Manual.Preview.createDecoder
+  let decode ← Js.Function.ofLean3 fun session signal reply => do
+    match ← decoder session signal reply (fun _ _ => pure true) with
+    | .error _ => Js.Nullable.null
+    | .ok (snapshot, _) => return Js.Nullable.ofJs (← LeanRef.toJSL snapshot)
+  let styles ← VersoCast.Renderer.Styles.create
+  let renderers ← Extensions.create styles
+  let full ← FunctionComponent.ofLean fun (props : Props.WithData VersoCast.Manual.Preview.Snapshot) => do
+    let snapshot ← LeanRef.fromJSL (← Props.WithData.data props)
+    let line ← VersoCast.Manual.Preview.natField? (← Js.Object.get props (← js#"cursorLine"))
+    let focus := line.bind fun line => snapshot.sourceMap.find? { line, character := 0 }
+    let initial ← VersoCast.Manual.Preview.missing (← Js.Object.get props (← js#"previous"))
+    let changedIds := if initial then #[] else #["part-root-heading"]
+    VersoCast.Renderer.render styles snapshot.document { focus, changedIds } renderers
+  js%{ "decode" := decode, "full" := full, "incremental" := bridge.view }
+
 -- Inspect provenance in the Lean snapshot after React commits the page.
 private def previewInfo (value : JSL VersoCast.Manual.Preview.Snapshot) : RuntimeM Js.Object := do
   let snapshot : VersoCast.Manual.Preview.Snapshot ← LeanRef.fromJSL value
