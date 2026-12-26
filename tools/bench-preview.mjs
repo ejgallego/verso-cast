@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { build } from "esbuild";
+import { pairedSavings, summarize } from "./bench-stats.mjs";
 import { serveDemo, stageProgram } from "./demo.mjs";
 import { pages } from "../tests/reference-manual/pages.mjs";
 
@@ -28,27 +29,40 @@ for (const { name } of pages)
 await writeFile(resolve(site, "index.html"), '<main></main><script type="module" src="bench.js"></script>');
 await build({ entryPoints: [`tools/bench-${mode}.browser.mjs`], bundle: true, format: "esm",
   define: { "process.env.NODE_ENV": '"production"' }, outfile: resolve(site, "bench.js") });
-const { server, url } = await serveDemo(site);
-let browser;
-try {
-  browser = await chromium.launch();
+
+const errors = [];
+const results = {};
+let chromiumVersion;
+{
+  await using cleanup = new AsyncDisposableStack();
+  const { server, url } = await serveDemo(site);
+  cleanup.use(server);
+  const browser = cleanup.use(await chromium.launch());
+  chromiumVersion = browser.version();
   const page = await browser.newPage();
-  page.on("pageerror", error => console.error(error));
+  page.on("pageerror", error => errors.push(error));
   await page.goto(url);
-  const results = {};
   for (const { name } of pages) {
-    const samples = await page.evaluate(([name, runs]) => window.measure(name, runs), [name, runs]);
-    results[name] = samples;
-    for (const [format, rows] of Object.entries(samples)) {
-      const median = key => rows.map(r => r[key]).sort((a,b) => a-b)[Math.floor(rows.length / 2)].toFixed(1);
-      if (values.incremental)
-        console.log(name, format, "edit", median("edit"), "ms, cursor", median("cursor"), "ms, pair", median("total"), "ms");
-      else
-        console.log(name, format, "decode", median("decode"), "ms, reply through commit", median("total"), "ms");
-    }
+    results[name] = await page.evaluate(([name, runs]) => window.measure(name, runs), [name, runs]);
+    if (errors.length) break;
   }
-  await writeFile(resolve(site, "samples.json"), JSON.stringify({ chromium: browser.version(), results }, null, 2));
-} finally {
-  try { await browser?.close(); }
-  finally { await new Promise(resolve => server.close(resolve)); }
 }
+// Include errors from the final page and teardown before reporting any measurements.
+if (errors.length) throw new AggregateError(errors, "Uncaught browser errors during preview benchmark");
+
+const paired = values.incremental ? {} : undefined;
+for (const [name, samples] of Object.entries(results)) {
+  for (const [format, rows] of Object.entries(samples)) {
+    const median = key => summarize(rows.map(row => row[key])).median.toFixed(1);
+    if (values.incremental)
+      console.log(name, format, "edit", median("edit"), "ms, cursor", median("cursor"), "ms, pair", median("total"), "ms");
+    else
+      console.log(name, format, "decode", median("decode"), "ms, reply through commit", median("total"), "ms");
+  }
+  if (paired) {
+    paired[name] = pairedSavings(samples);
+    const { medianSavedMs, wins, runs } = paired[name];
+    console.log(name, "median paired savings", medianSavedMs.toFixed(1), "ms, incremental wins", `${wins}/${runs}`);
+  }
+}
+await writeFile(resolve(site, "samples.json"), JSON.stringify({ chromium: chromiumVersion, results, paired }, null, 2));

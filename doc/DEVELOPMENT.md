@@ -108,7 +108,7 @@ Each named test below runs with `npm run <name>`.
 | `test:snippet` | Embedding, token markup, exports, keyboard and pointer hovers, accessible descriptions and release after unmount on React 19 and `preact/compat` |
 | `test:host` | Host components and their boundary on React 19 and `preact/compat` (from `tests/host-runtimes`): SSR fallbacks, hydration, crash containment, retry, resets and signals |
 | `test:debug` | Debug timing panel: last update, trend, auto range, fixed scales, markup and Chromium widths |
-| `test:reference-setup` | Reference-manual patching, edit-protection preflight and idempotent recovery |
+| `test:reference-setup` | Reference-manual patching, edit-protection preflight, idempotent recovery and benchmark statistics |
 | `test:preview-server` | Actual Lean LSP/RPC references, version guards, same-version worker restart and error admission |
 | `test:preview-client` | Compiled Lean preview in React 19 StrictMode and production, default and custom panels, URI changes, stale replies, RPC failures, batched editor progress, Suspense, runtime replacement and disposal |
 | `test:reference-manual` | Six real Manual pages and a hover tour, generated-codec rendering parity, consumer extensions and widget lifecycle |
@@ -127,6 +127,8 @@ Two warmup pairs precede measurement. Order alternates. The raw samples in
 `_out/bench/preview/samples.json` separate outer parsing, decoding and rendering.
 The total covers reply parsing through commit. Server work, editor transport,
 source maps, interactive preview controls and paint are outside the measurement.
+Both browser benchmarks average the two middle values for even sample counts.
+An uncaught browser error fails the run before it writes a new report.
 
 ### Incremental preview costs
 
@@ -144,16 +146,23 @@ Two mounted React roots share each decoded Manual snapshot. The preview finds
 the edited page title and caches nodes for cursor tracking. The full renderer
 gets the changed heading for free and rebuilds on every update. Both must show
 the new title, the same change marker and the expected focus after each commit.
-After each cursor move the benchmark also compares the two complete DOM
-trees outside the timed region.
+For each version both roots render the edit, then both move the cursor to
+the first section. After **each phase** the benchmark compares the full DOM
+subtrees outside the timed commits. This checks structure, attributes and text.
+Event handlers, browser focus and paint require separate checks.
 
-Compare the median edit cost with the median cost of an edit **plus one cursor
-move** to the first section. The latter shows whether reuse pays for setup in
-this scenario. Each pair uses a two-entry source map. Timing covers rendering
-through React commit and excludes decoding, editor transport and paint. The
-order alternates after each version. The mount and two warmup pairs are
-discarded. Raw samples are in `_out/bench/incremental/samples.json`. These
-timings are local evidence and have no CI threshold.
+To see whether one move pays for setup, subtract the preview's combined edit
+and cursor time from the full renderer's combined time **for the same version**.
+The `paired` section of `_out/bench/incremental/samples.json` reports the median
+of these differences in milliseconds and the number of strictly positive
+differences (wins). Positive savings favor reuse. Subtracting the two separate
+medians can give a different answer. Raw samples remain in `results`.
+
+This scenario enables change highlighting, which is off by default in the editor.
+It uses a two-entry source map and a known heading edit. Timing covers rendering
+through React commit and excludes decoding, editor transport and paint. Root
+order alternates by version. The mount and two warmup versions are discarded.
+These timings are local evidence and have no CI threshold.
 
 ### Renderer benchmark
 
