@@ -109,7 +109,7 @@ Each named test below runs with `npm run <name>`.
 | `test:host` | Host components and their boundary on React 19 and `preact/compat` (from `tests/host-runtimes`): SSR fallbacks, hydration, crash containment, retry, resets and signals |
 | `test:debug` | Debug timing panel: last update, trend, auto range, fixed scales, markup and Chromium widths |
 | `test:reference-setup` | Reference-manual patching, edit-protection preflight, idempotent recovery and benchmark statistics |
-| `test:preview-server` | Actual Lean LSP/RPC references, version guards, same-version worker restart and error admission |
+| `test:preview-server` | Embedded Infoview Wasm, Lean LSP/RPC references, version guards, same-version worker restart and error admission |
 | `test:preview-client` | Compiled Lean preview in React 19 StrictMode and production, default and custom panels, URI changes, stale replies, RPC failures, batched editor progress, Suspense, runtime replacement and disposal |
 | `test:reference-manual` | Six real Manual pages and a hover tour, generated-codec rendering parity, consumer extensions and widget lifecycle |
 | `test:json-safe` | Generated native writer, matched public SDK, typed Manual observations on both Wasm profiles |
@@ -324,8 +324,10 @@ checks that only a change in focus rebuilds the article, with no timing threshol
 The public headless hook is exercised with host-owned abort signals and replacement
 sessions. It preserves the exact native RPC reference and captured session;
 tests observe committed React state, not a precommit publication callback.
-The separate server test launches a genuine Lean LSP process with unsaved edits:
-it checks reference round-trips, a stable header RPC anchor, version guards,
+The server test opens `VersoCastDemo.lean` in a real Lean LSP process and
+checks the content ID and Wasm checksum returned by `readRuntime` against
+`cast-assets`. It then exercises unsaved edits in the preview fixture,
+including reference round-trips, a stable header RPC anchor, version guards,
 error-page preview versus execution admission, and a real same-version close/open
 worker replacement retiring the old session. The demo's native editor wrapper
 maps edits, progress and server lifecycle events to selection invalidation.

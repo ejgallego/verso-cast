@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -7,7 +8,10 @@ import { once } from "node:events";
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-execFileSync("lake", ["build", "+VersoCastTests.PreviewServer:olean"], { cwd: root, stdio: "inherit" });
+const lake = args => execFileSync("lake", args, { cwd: root, stdio: "inherit" });
+lake(["build", "+VersoCastTests.PreviewServer:olean", "+VersoCastDemo:olean"]);
+lake(["exe", "cast-assets"]);
+const identity = JSON.parse(await readFile(resolve(root, ".vir/runtime.json"), "utf8"));
 const uri = pathToFileURL(resolve(root, "tests/VersoCastTests/PreviewServer.lean")).href;
 const original = await readFile(fileURLToPath(uri), "utf8");
 const child = spawn("lake", ["serve", "--", "-DstderrAsMessages=false"], {
@@ -19,25 +23,47 @@ const connection = createMessageConnection(new StreamMessageReader(child.stdout)
 connection.onNotification(() => {});
 connection.listen();
 const deadline = setTimeout(() => { console.error(stderr); child.kill("SIGKILL"); }, 120000);
-const wait = version => connection.sendRequest("textDocument/waitForDiagnostics", { uri, version });
-const position = { line: original.split("\n").length - 1, character: 0 };
-const rpc = (sessionId, method, params) => connection.sendRequest("$/lean/rpc/call", {
+async function openDocument(uri, text, version) {
+  await connection.sendNotification("textDocument/didOpen", {
+    textDocument: { uri, languageId: "lean", version, text },
+  });
+  await connection.sendRequest("textDocument/waitForDiagnostics", { uri, version });
+}
+
+const endOfFile = text => ({ line: text.split("\n").length - 1, character: 0 });
+const rpcAt = (uri, position) => (sessionId, method, params) => connection.sendRequest("$/lean/rpc/call", {
   textDocument: { uri }, position, sessionId, method, params,
 });
+const rpc = rpcAt(uri, endOfFile(original));
+
+// The browser fixture loads Wasm by URL. Exercise the actual editor RPC in
+// the demo's own file worker so a missing Vir.Infoview import fails here.
+async function checkEmbeddedRuntime() {
+  const path = resolve(root, "examples/VersoCastDemo.lean");
+  const uri = pathToFileURL(path).href;
+  const text = await readFile(path, "utf8");
+  await openDocument(uri, text, 1);
+  const { sessionId } = await connection.sendRequest("$/lean/rpc/connect", { uri });
+  const call = rpcAt(uri, endOfFile(text));
+  const reply = await call(sessionId, "Lean.Vir.Infoview.readRuntime", {});
+  assert.equal(reply.contentId, identity.contentId);
+  assert.equal(createHash("sha256").update(reply.wasmBase64, "base64").digest("hex"), identity.sha256);
+  await connection.sendNotification("textDocument/didClose", { textDocument: { uri } });
+  console.log("Infoview: embedded runtime identity and Wasm match cast-assets PASS");
+}
+
 const change = async (version, text) => {
   await connection.sendNotification("textDocument/didChange", {
     textDocument: { uri, version }, contentChanges: [{ text }],
   });
-  await wait(version);
+  await connection.sendRequest("textDocument/waitForDiagnostics", { uri, version });
 };
 try {
   await connection.sendRequest("initialize", { processId: process.pid, rootUri: pathToFileURL(root).href,
     capabilities: { lean: { rpcWireFormat: "v1" } } });
   await connection.sendNotification("initialized", {});
-  await connection.sendNotification("textDocument/didOpen", {
-    textDocument: { uri, languageId: "lean", version: 1, text: original },
-  });
-  await wait(1);
+  await checkEmbeddedRuntime();
+  await openDocument(uri, original, 1);
   const { sessionId } = await connection.sendRequest("$/lean/rpc/connect", { uri });
   const document = params => rpc(sessionId, "VersoCast.Manual.Preview.Server.document", params);
   const first = await document({ expectedVersion: 1 });
@@ -106,10 +132,7 @@ try {
     error => error.code === -32602 && /RPC reference/i.test(error.message));
   // A genuine same-version worker replacement, not a substituted scheduler task.
   await connection.sendNotification("textDocument/didClose", { textDocument: { uri } });
-  await connection.sendNotification("textDocument/didOpen", {
-    textDocument: { uri, languageId: "lean", version: 4, text: original },
-  });
-  await wait(4);
+  await openDocument(uri, original, 4);
   await assert.rejects(rpc(sessionId, "PreviewServerProbe.title", { snapshotRef: recovered.snapshotRef }),
     error => error.code === -32900, "old RPC session must retire after a same-version restart");
   const replacement = await connection.sendRequest("$/lean/rpc/connect", { uri });
