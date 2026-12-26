@@ -50,6 +50,9 @@ window.measure = async (name, runs) => {
         // Discard the mount and two warmup pairs.
         if (version >= 3) samples[mode].push({ edit, cursor, total: edit + cursor });
       }
+      // Check the whole subtree after both cursor moves, outside the timed commits.
+      if (!roots.full.container.isEqualNode(roots.incremental.container))
+        throw Error(`${name} v${version} full and incremental DOM differ after cursor movement`);
       previous = data;
     }
     return samples;

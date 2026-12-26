@@ -131,8 +131,10 @@ source maps, interactive preview controls and paint are outside the measurement.
 ### Incremental preview costs
 
 `lake test` checks the Lean cost of comparing two versions with a single prose
-edit. It quadruples sibling count, tokens per code sample and wrapper depth
-separately. Each comparison must stay within 7× the smaller case's heartbeats.
+edit and regenerated command IDs in inline and block examples. Only the prose
+should be marked as changed. The test quadruples sibling count, tokens per
+code sample and wrapper depth separately. Each comparison must stay within
+7× the smaller case's heartbeats.
 This allows for resizing and catches large increases in allocation. The depth
 case wraps one fixed-size example. A chain that adds more payload at every
 level can still take quadratic work because parents compare their children.
@@ -142,6 +144,8 @@ Two mounted React roots share each decoded Manual snapshot. The preview finds
 the edited page title and caches nodes for cursor tracking. The full renderer
 gets the changed heading for free and rebuilds on every update. Both must show
 the new title, the same change marker and the expected focus after each commit.
+After each cursor move the benchmark also compares the two complete DOM
+trees outside the timed region.
 
 Compare the median edit cost with the median cost of an edit **plus one cursor
 move** to the first section. The latter shows whether reuse pays for setup in

@@ -21,8 +21,9 @@ execFileSync("node", ["tools/setup-reference-manual.mjs"], { stdio: "inherit" })
 run(["build", "CastManualPreview", ...pages.map(p => "+" + p.module + ":olean")]);
 run(["env", "lean", "--run", "cast-preview/ExportPages.lean"]);
 await stageProgram("CastManualPreview", site, { cwd });
+const suffixes = values.incremental ? [".typed.json"] : [".json", ".typed.json"];
 for (const { name } of pages)
-  for (const suffix of [".json", ".typed.json"])
+  for (const suffix of suffixes)
     await copyFile(resolve(cwd, ".cast-preview", name + suffix), resolve(site, name + suffix));
 await writeFile(resolve(site, "index.html"), '<main></main><script type="module" src="bench.js"></script>');
 await build({ entryPoints: [`tools/bench-${mode}.browser.mjs`], bundle: true, format: "esm",
@@ -48,6 +49,6 @@ try {
   }
   await writeFile(resolve(site, "samples.json"), JSON.stringify({ chromium: browser.version(), results }, null, 2));
 } finally {
-  await browser?.close();
-  server.close();
+  try { await browser?.close(); }
+  finally { await new Promise(resolve => server.close(resolve)); }
 }
