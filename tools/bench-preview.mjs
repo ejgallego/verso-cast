@@ -8,11 +8,14 @@ import { build } from "esbuild";
 import { serveDemo, stageProgram } from "./demo.mjs";
 import { pages } from "../tests/reference-manual/pages.mjs";
 
-const { values } = parseArgs({ options: { runs: { type: "string", default: "7" } } });
+const { values } = parseArgs({ options: {
+  runs: { type: "string", default: "7" }, incremental: { type: "boolean" },
+} });
+const mode = values.incremental ? "incremental" : "preview";
 const runs = Number(values.runs);
 if (!Number.isSafeInteger(runs) || runs < 1) throw Error("Expected a positive integer for --runs");
 const cwd = resolve(".local/reference-manual");
-const site = resolve("_out/bench/preview");
+const site = resolve("_out/bench", mode);
 const run = args => execFileSync("lake", args, { cwd, stdio: "inherit" });
 execFileSync("node", ["tools/setup-reference-manual.mjs"], { stdio: "inherit" });
 run(["build", "CastManualPreview", ...pages.map(p => "+" + p.module + ":olean")]);
@@ -22,7 +25,7 @@ for (const { name } of pages)
   for (const suffix of [".json", ".typed.json"])
     await copyFile(resolve(cwd, ".cast-preview", name + suffix), resolve(site, name + suffix));
 await writeFile(resolve(site, "index.html"), '<main></main><script type="module" src="bench.js"></script>');
-await build({ entryPoints: ["tools/bench-preview.browser.mjs"], bundle: true, format: "esm",
+await build({ entryPoints: [`tools/bench-${mode}.browser.mjs`], bundle: true, format: "esm",
   define: { "process.env.NODE_ENV": '"production"' }, outfile: resolve(site, "bench.js") });
 const { server, url } = await serveDemo(site);
 let browser;
@@ -37,7 +40,10 @@ try {
     results[name] = samples;
     for (const [format, rows] of Object.entries(samples)) {
       const median = key => rows.map(r => r[key]).sort((a,b) => a-b)[Math.floor(rows.length / 2)].toFixed(1);
-      console.log(name, format, "decode", median("decode"), "ms, reply through commit", median("total"), "ms");
+      if (values.incremental)
+        console.log(name, format, "edit", median("edit"), "ms, cursor", median("cursor"), "ms, pair", median("total"), "ms");
+      else
+        console.log(name, format, "decode", median("decode"), "ms, reply through commit", median("total"), "ms");
     }
   }
   await writeFile(resolve(site, "samples.json"), JSON.stringify({ chromium: browser.version(), results }, null, 2));

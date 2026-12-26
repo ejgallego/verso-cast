@@ -41,6 +41,7 @@
     "test:blog": "node tests/genre-comparison.mjs blog",
     "test:debug": "node tests/debug-panel.mjs",
     "bench:preview": "node tools/bench-preview.mjs",
+    "bench:incremental": "node tools/bench-preview.mjs --incremental",
     "bench:render": "node tools/bench-render.mjs",
     "test:slides": "node tests/genre-comparison.mjs slides",
     "test:manual": "node tests/manual-acceptance.mjs",
