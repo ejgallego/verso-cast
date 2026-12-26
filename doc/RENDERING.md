@@ -1052,12 +1052,16 @@ Focus and change markers are independent.
 by render path, so a client finds the focus at a cursor locally (`find?`).
 `VersoCast.SourceMap.Concrete.ofEnvironment` builds one on the server from the
 source syntax Verso retains for a module's finished document; any genre can use it.
-The Manual preview supplies both markers: focus from its source map, and changes
-from comparing a page with the previous version's, ignoring the source-offset
-numbering of highlighted code tokens, which an edit above them shifts without
-changing them. Custom extensions retain exact data equality, including fields
-named `occurrence`. The bridge resolves nested render paths to their closest
-mapped source ancestor, even through fragments.
+The Manual preview uses its source map for focus and compares consecutive
+versions for change highlighting. An edit above a code sample can shift token
+offsets and regenerate the command IDs in Markdown examples. The comparison
+ignores syntax token offsets. Within each `leanFromMarkdown` payload it also
+accepts a consistent one-to-one renaming of the command part of
+`_cmd.<command>._uniq.<index>` in variable tokens. The local index, spelling
+and type still have to match. The renderer keeps the original IDs for binding
+highlights. Custom extensions retain exact data equality, including fields named
+`occurrence`. The bridge resolves nested render paths to their closest mapped
+source ancestor, even through fragments.
 
 Within a mounted preview, cursor motion on the same path reuses the rendered
 tree. Moving to another path rebuilds the target block or heading and its
