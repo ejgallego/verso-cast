@@ -5,6 +5,7 @@ public meta import VersoManual.Basic
 public meta import Verso.Doc.Name
 public meta import Lean.Server.Rpc.RequestHandling
 public meta import VersoCast.Debug.Types
+public meta import VersoCast.Manual.Codec
 public meta import VersoCast.SourceMap.Concrete
 
 public meta section
@@ -111,37 +112,38 @@ structure DocumentParams where
   deriving ToJson, FromJson
 
 /-- Keep this envelope on the ordinary RPC path: its reference is opaque native
-RPC data, not part of the document String's JSON schema. -/
+RPC data. Only the document and source map use VIR's structured codec. -/
 structure DocumentReply where
   uri : Lsp.DocumentUri
   version : Nat
   snapshotRef : WithRpcRef Page
-  documentJson : String
-  /-- The page's `VersoCast.SourceMap` as JSON, for following the cursor locally.
-  A string like `documentJson` until clients can decode typed replies. -/
-  sourceMapJson : String
+  document : Json
+  sourceMap : Json
+  /-- Size of the compact document alone, for the Debug panel. -/
+  documentBytes : Nat
   hasErrors : Bool
   timing : Array VersoCast.Debug.Phase := #[]
   deriving RpcEncodable
 
 /-- A complete checked Manual page and a reference for consumer RPCs.
-This initial API deliberately uses Verso's existing JSON schema. Five monotonic
-clock reads time the server phases without adding extra traversal; encoding
-includes the page's source map, one entry per top-level block or heading. -/
+The browser receives structured values in its already parsed RPC envelope.
+The encode phase includes measuring the document and producing the source map. -/
 @[server_rpc_method]
 def document (params : DocumentParams) : RequestM (RequestTask DocumentReply) :=
   withPageTimed (expectedVersion? := params.expectedVersion?) fun page phases => do
     let encodeStart ← IO.monoNanosNow
-    let documentJson := (toJson page.document).compress
-    let sourceMapJson := (toJson (SourceMap.Concrete.ofEnvironment page.env page.meta.text)).compress
+    let document := Codec.documentValue page.document
+    let documentBytes := document.compress.utf8ByteSize
+    let sourceMap := Codec.sourceMapValue (SourceMap.Concrete.ofEnvironment page.env page.meta.text)
     let encodeEnd ← IO.monoNanosNow
     let timing := phases.push { key := "encode", label := "Encode", nanos := encodeEnd - encodeStart }
     pure {
       uri := page.meta.uri
       version := page.meta.version
       snapshotRef := ← WithRpcRef.mk page
-      documentJson
-      sourceMapJson
+      document
+      documentBytes
+      sourceMap
       hasErrors := page.hasErrors
       timing }
 

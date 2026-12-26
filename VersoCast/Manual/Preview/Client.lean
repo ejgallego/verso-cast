@@ -2,6 +2,8 @@
 Author: Emilio J. Gallego Arias -/
 module
 public import VersoCast.Manual
+public import VersoCast.Manual.Codec
+meta import Vir.Compiler.Interface.JsonSafeDecoder
 public import VersoCast.SourceMap
 public import Vir.Browser
 public import Vir.Infoview.Client
@@ -40,14 +42,23 @@ def natField? (raw : Js.Any) : RuntimeM (Option Nat) := do
     return none
   return some value.toUInt64.toNat
 
+-- Share the native writer's checked NameMap adapter. Keep these concrete
+-- decoders local to the preview protocol.
+run_elab do
+  Vir.Interface.JsonSafeDecoder.generate `VersoCast.Manual.Preview.decodeDocument
+    (Lean.mkApp (Lean.mkConst ``Verso.Doc.Part) (Lean.mkConst ``Verso.Genre.Manual))
+  Vir.Interface.JsonSafeDecoder.generate `VersoCast.Manual.Preview.decodeSourceMap
+    (Lean.mkConst ``VersoCast.SourceMap)
+
 /-- Pass the already checked version to the request policy before reading
-either document string. A foreign getter must only be read once. -/
+the structured payload. A foreign getter must only be read once. -/
 abbrev Decoder := Infoview.RpcSession → Browser.AbortSignal → Js.Object →
   (Js.String → Nat → RuntimeM Bool) → RuntimeM (Except String (Snapshot × Nat))
 
 def createDecoder : RuntimeM Decoder := do
-  let documentJsonKey ← js#"documentJson"
-  let sourceMapJsonKey ← js#"sourceMapJson"
+  let documentKey ← js#"document"
+  let sourceMapKey ← js#"sourceMap"
+  let bytesKey ← js#"documentBytes"
   let uriKey ← js#"uri"
   let versionKey ← js#"version"
   let hasErrorsKey ← js#"hasErrors"
@@ -63,29 +74,23 @@ def createDecoder : RuntimeM Decoder := do
       return .error "Expected version to be a non-negative safe integer"
     unless ← accept uri version do
       return .error "Preview reply does not match the requested page/version"
-    let some encoded ← stringField? documentJsonKey |
-      return .error "Expected documentJson to be a string"
-    let some encodedMap ← stringField? sourceMapJsonKey |
-      return .error "Expected sourceMapJson to be a string"
     let some hasErrors ← Js.cast? (target := Js Bool) (← get hasErrorsKey) |
       return .error "Expected hasErrors to be a boolean"
     let ref ← get snapshotRefKey
     if (← missing ref) || !(← Js.String.equal (← Js.typeof ref) (← js#"object")) then
       return .error "Expected snapshotRef to be an object"
-    let encoded ← JsValue.toString encoded
-    let encodedMap ← JsValue.toString encodedMap
-    let decoded := do
-      let document ← Lean.Json.parse encoded >>= Lean.fromJson?
-      let sourceMap ← Lean.Json.parse encodedMap >>= Lean.fromJson?
-      return (document, sourceMap)
-    match decoded with
-    | .error error => return .error error
-    | .ok (document, sourceMap) =>
-      let page : PageInfo := {
-        session, signal, version, uri := ← JsValue.toString uri
-        snapshotRef := ref
-        hasErrors := ← JsValue.toBool hasErrors }
-      return .ok (⟨document, sourceMap, page⟩, encoded.utf8ByteSize)
+    let some bytes ← natField? (← get bytesKey) |
+      return .error "Expected documentBytes to be a non-negative safe integer"
+    match ← decodeDocument (← get documentKey) with
+    | .error error => return .error s!"Invalid document: {error}"
+    | .ok document =>
+      match ← decodeSourceMap (← get sourceMapKey) with
+      | .error error => return .error s!"Invalid sourceMap: {error}"
+      | .ok sourceMap =>
+        let page : PageInfo := {
+          session, signal, version, uri := ← JsValue.toString uri
+          snapshotRef := ref, hasErrors := ← JsValue.toBool hasErrors }
+        return .ok (⟨document, sourceMap, page⟩, bytes)
 
 def documentMethod : RuntimeM Js.String := js#"VersoCast.Manual.Preview.Server.document"
 

@@ -4,18 +4,18 @@ import { createVirRuntime } from "lean-vir";
 import { createBrowserHostBindings } from "lean-vir/host-bindings";
 import { createBrowserReactHostBindings } from "lean-vir/react-host-bindings";
 import { openReactRuntime } from "../../tools/browser-runtime.mjs";
+import { payload, sourceEntry } from "../browser/preview-fixture.mjs";
 import { pages } from "./pages.mjs";
 import { Preview, PreviewContent, PreviewPanel } from "verso-cast/preview";
 import { checkPageState } from "./preview-state.mjs";
 
 // Controlled RPC transport only: real Wasm, Lean decoder, Cast, React and DOM.
 // This tests the client lifecycle, not the actual editor/LSP connection.
-const documents = await Promise.all(pages.map(async ({ name }) =>
-  (await fetch(`${name}.json`)).text()));
 const staticPages = await Promise.all(pages.map(async ({ name }) =>
   (await fetch(`${name}.ssr.html`)).text()));
 const typedDocuments = await Promise.all(pages.map(async ({ name }) =>
   (await fetch(`${name}.typed.json`)).json()));
+const documents = [...typedDocuments];
 const showStatic = index => {
   const pane = document.getElementById("ssr");
   if (pane) pane.innerHTML = staticPages[index];
@@ -33,12 +33,11 @@ let lastReply, lastRequestSignal, cursorLine = 35, cursorCharacter = 0, articles
 const renderedBlocks = new Set();
 const renderedParts = new Set();
 // Stub source map: lines 1 and 2 address a block and a heading of any page.
-const entry = (path, line) => ({ path, range: { start: { line, character: 0 }, end: { line: line + 1, character: 0 } } });
-const sourceMapJson = JSON.stringify({ entries: [
-  entry("part-root-block-0", 1), entry("part-root-part-0-heading", 2),
+const sampleEntries = [
+  sourceEntry("part-root-block-0", 1), sourceEntry("part-root-part-0-heading", 2),
   // The hover tour's first code block is a concat with no DOM of its own.
-  entry("part-root-part-0-block-1", 43),
-] });
+  sourceEntry("part-root-part-0-block-1", 43),
+];
 const session = { call(method, params, options) {
   if (method !== "VersoCast.Manual.Preview.Server.document" || params.expectedVersion !== documentVersion)
     throw Error(`unexpected preview request: ${method}`);
@@ -49,7 +48,7 @@ const session = { call(method, params, options) {
   const timing = [["snapshot-wait", "Snapshot", calls * 1e6], ["checked-wait", "Check", 2e5],
     ["evaluate", "Evaluate", 3e5], ["encode", "Encode", encodeNanos]].map(([key, label, nanos]) => ({ key, label, nanos }));
   const result = { uri, version: documentVersion, snapshotRef: Object.freeze({ __rpcref: calls }),
-    documentJson: malformed ? "not JSON" : documents[current], sourceMapJson, hasErrors: false, timing };
+    ...payload(malformed ? null : documents[current], sampleEntries), hasErrors: false, timing };
   lastReply = result;
   lastRequestSignal = options.abortSignal;
   // Deliberately ignore abort for held replies: the native selection guard must work.
@@ -131,15 +130,16 @@ const edit = (target = uri) => {
   replaceSelection(performance.now());
 };
 const editExample = text => {
-  const document = JSON.parse(documents[0]);
+  const document = structuredClone(documents[0]);
   let edited = false;
   const visit = value => {
     if (!value || typeof value !== "object" || edited) return;
-    if (value.other?.container?.name === "Manual.example") {
+    const name = value.fields?.container?.name;
+    if (value.kind === "other" && name?.fields?.str === "example" && name.fields.pre.fields?.str === "Manual") {
       // The first child is the summary; change the actual first body paragraph.
-      const paragraph = value.other.content.slice(1).find(child => child.para);
+      const paragraph = value.fields.content.slice(1).find(child => child.kind === "para");
       if (!paragraph) throw Error("reference example has no body paragraph");
-      paragraph.para = [{ text }];
+      paragraph.value = [{ kind: "text", value: text }];
       edited = true;
       return;
     }
@@ -147,7 +147,7 @@ const editExample = text => {
   };
   visit(document);
   if (!edited) throw Error("reference example not found");
-  documents[0] = JSON.stringify(document);
+  documents[0] = document;
   edit();
 };
 window.manualPreview = {
@@ -162,8 +162,7 @@ window.manualPreview = {
   refreshPublic: () => settle(replaceSelection),
   renderPublic: () => settle(render),
   replaceSession: () => settle(() => { publicSession = { ...session }; replaceSelection(); }),
-  // A Lean-side structured-value gate, not a replacement RPC shell. The
-  // retained widget keeps its ordinary Verso JSON and captured RPC reference.
+  // Also exercise the same decoder directly, outside the RPC and editor shell.
   async renderTyped(index, malformed = false) {
     if (!pages[index]) throw Error("unknown sample page");
     typedRuntime ??= await openReactRuntime();
@@ -176,10 +175,10 @@ window.manualPreview = {
   // Exercise the compiled decoder and view on a small, deterministic source map.
   async traceFocus(doc, paths) {
     const uri = "file:///Paths.lean";
-    const entries = paths.map((path, index) => entry(path, index + 1));
+    const entries = paths.map((path, index) => sourceEntry(path, index + 1));
     const session = { async call() {
       return { uri, version: 1, snapshotRef: {}, hasErrors: false,
-        documentJson: JSON.stringify(doc), sourceMapJson: JSON.stringify({ entries }) };
+        ...payload(doc, entries) };
     } };
     const controller = new AbortController();
     const selection = { session, uri, expectedVersion: 1, signal: controller.signal };
@@ -191,7 +190,7 @@ window.manualPreview = {
     const moves = [];
     try {
       await move(0);
-      for (const line of [...entries.map(e => e.range.start.line), 0]) {
+      for (const line of [...entries.map(e => Number(e.range.start.line)), 0]) {
         renderedBlocks.clear();
         renderedParts.clear();
         await move(line);

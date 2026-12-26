@@ -43,7 +43,10 @@ try {
   const first = await document({ expectedVersion: 1 });
   assert.equal(first.uri, uri);
   assert.equal(first.version, 1);
-  assert.equal(typeof first.documentJson, "string");
+  assert.equal(first.document.titleString, "Preview original");
+  assert.equal(first.document.title[0].kind, "text");
+  assert.equal(first.documentBytes, Buffer.byteLength(JSON.stringify(first.document)));
+  assert.ok(!("documentJson" in first || "sourceMapJson" in first));
   assert.ok(Object.hasOwn(first.snapshotRef, "__rpcref"), "native RPC reference, not a stringified handle");
   assert.deepEqual(first.timing.map(phase => phase.key), ["snapshot-wait", "checked-wait", "evaluate", "encode"],
     "server reports its four monotonic phase timings");
@@ -52,11 +55,18 @@ try {
     textDocument: { uri }, position: { line: 0, character: 0 }, sessionId,
     method: "VersoCast.Manual.Preview.Server.document", params: { expectedVersion: 1 },
   });
-  assert.equal(anchored.documentJson, first.documentJson, "imported RPC works at a stable header anchor");
+  assert.deepEqual(anchored.document, first.document, "imported RPC works at a stable header anchor");
   const query = { snapshotRef: first.snapshotRef };
   // Follow-cursor: the source map places render paths through retained source syntax.
   const lineOf = prefix => original.split("\n").findIndex(line => line.startsWith(prefix));
-  const { entries } = JSON.parse(first.sourceMapJson);
+  const positionOf = ({ line, character }) => {
+    assert.match(line, /^\d+$/);
+    assert.match(character, /^\d+$/);
+    return { line: Number(line), character: Number(character) };
+  };
+  const entries = first.sourceMap.entries.map(({ path, range }) => ({
+    path, range: { start: positionOf(range.start), end: positionOf(range.end) },
+  }));
   const before = (a, b) => a.line < b.line || (a.line === b.line && a.character < b.character);
   // Mirrors SourceMap.find?: a range, else a range ending exactly here.
   const same = (a, b) => a.line === b.line && a.character === b.character;

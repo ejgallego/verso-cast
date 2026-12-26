@@ -117,6 +117,17 @@ Each named test below runs with `npm run <name>`.
 Browser tests use real React and Chromium. They check components, not VS Code
 itself, and are correctness tests rather than performance benchmarks.
 
+### Preview reply benchmark
+
+Run `npm run bench:preview -- --runs 7` to compare a document embedded as a
+Verso JSON string with a structured VIR reply in production React and Chromium.
+Each iteration changes the page title, parses the outer envelope, decodes a full
+Manual page in Wasm, builds the same Lean view and flushes React to the DOM.
+Two warmup pairs precede measurement. Order alternates. The raw samples in
+`_out/bench/preview/samples.json` separate outer parsing, decoding and rendering.
+The total covers reply parsing through commit. Server work, editor transport,
+source maps, interactive preview controls and paint are outside the measurement.
+
 ### Renderer benchmark
 
 `npm run bench:render` times the reference-manual widget's compiled code on the
@@ -193,10 +204,11 @@ connection, rendering, retained React state or performance.
 
 Native JSX uses the explicit `jsx%{…}` delimiter. The reference-manual browser
 gate also materializes the same verified document with a generated Lean-side
-`Js.decode?` decoder. The retained editor preview keeps the ordinary Verso
-JSON and its opaque RPC reference; this is not a wire-format migration.
+`Js.decode?` decoder. The live preview uses the same generated conversion
+after checking the reply header. The editor keeps its native RPC reference.
 
-The opt-in `VersoCast.Manual.Codec` module supplies
+The preview imports `VersoCast.Manual.Codec` for its structured document and
+source map writers. The module also supplies
 `VersoCast.Manual.Codec.encodeDocument : Part Manual → String` and registers the
 checked `NameMap String` construction rule across the importing compiler
 environment, not per call. Don't combine it with a different adapter for the
@@ -287,8 +299,9 @@ The same pages also pass through the generated native writer, a controlled
 JSON-RPC String envelope, JavaScript parsing and public typed `callWith`.
 Their React SSR output must equal that from the existing decoder; Chromium
 checks live output and retained disclosure DOM after typed reconstruction.
-This direct-call gate is separate from the all-Lean widget, which still uses
-its existing decoder pending a public VIR client-side codec connection.
+The direct-call check and the retained widget use the same structured
+document fixture. Export verifies that the RPC writer and the typed text
+writer agree. The retained widget decodes the parsed values directly in Lean.
 
 The consumer adapter renders examples, proof states, grammar, attributes,
 syntax-kind labels and TODO notes. It is a raw-document preview: references,

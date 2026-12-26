@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { Preview, PreviewContent, PreviewPanel, PreviewTiming } from "verso-cast/preview";
 import { createInfoviewWidget } from "verso-cast/infoview";
 import Shell, { EditorContext, EnvPosContext, peer } from "./reference-manual/infoview-peer.mjs";
-import { previewReply, withPreviewRuntime } from "./browser/preview-fixture.mjs";
+import { paragraph, payload, previewReply, sourceEntry, withPreviewRuntime } from "./browser/preview-fixture.mjs";
 import { checkEditorOwner } from "./reference-manual/widget.browser.mjs";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -45,16 +45,14 @@ async function checkCustomPanel(createPage) {
   const session = uri => ({ async call(_method, _params, { abortSignal }) {
     calls.push(abortSignal);
     const reply = previewReply(uri, 1);
-    const doc = JSON.parse(reply.documentJson);
-    doc.content = [
-      { other: { container: { name: "Test.input", id: null, properties: {}, data: null }, content: [] } },
-      { para: [{ text: "Next" }] },
+    const name = ["Test", "input"].reduce((pre, str) => ({ kind: "str", fields: { pre, str } }),
+      { kind: "anonymous" });
+    const container = { name, id: { kind: "none" }, properties: [], data: null };
+    reply.document.content = [
+      { kind: "other", fields: { container, content: [] } }, paragraph("Next"),
     ];
-    const entries = [11, 12].map((line, index) => ({
-      path: "part-root-block-" + index,
-      range: { start: { line, character: 0 }, end: { line: line + 1, character: 0 } },
-    }));
-    return { ...reply, documentJson: JSON.stringify(doc), sourceMapJson: JSON.stringify({ entries }),
+    const entries = [11, 12].map((line, index) => sourceEntry("part-root-block-" + index, line));
+    return { ...reply, ...payload(reply.document, entries),
       hasErrors: uri === first };
   } });
   try {
@@ -156,7 +154,7 @@ async function checkReplies(createPage) {
         content() === "page 1", message + " must keep the previous page visible and stale");
     }
     for (const [field, value] of [
-      ["documentJson", 42], ["sourceMapJson", null], ["uri", undefined], ["snapshotRef", null],
+      ["document", 42], ["sourceMap", null], ["documentBytes", -1], ["uri", undefined], ["snapshotRef", null],
       ["hasErrors", "false"], ["version", 1.5], ["version", -1],
       ["version", Number.MAX_SAFE_INTEGER + 1], ["version", NaN], ["version", "1"],
     ]) {
@@ -168,13 +166,13 @@ async function checkReplies(createPage) {
     for (const mismatch of [{ uri: "file:///Other.lean" }, { version: 2 }]) {
       await settle(replace);
       let read = false;
-      await deliver({ ...good, ...mismatch, get documentJson() { read = true; return good.documentJson; } });
+      await deliver({ ...good, ...mismatch, get document() { read = true; return good.document; } });
       checkFailure("mismatched header");
       check(!read, "reject the wrong file or a newer version before reading the document");
     }
     await settle(replace);
-    await deliver({ ...good, documentJson: "{" });
-    checkFailure("bad JSON");
+    await deliver({ ...good, document: { ...good.document, content: [{ kind: "invalid" }] } });
+    checkFailure("unknown block constructor");
     check(state.status.message.startsWith("Invalid manual preview:"), "decode failure is visible");
 
     // VIR rethrows the original JS value, including null and undefined.

@@ -25,7 +25,6 @@ meta import all VersoCast.JsStrings
 meta import all VersoCast.Debug
 meta import all VersoCast.Debug.Types
 meta import Vir.Attributes
-meta import Vir.Compiler.Interface.JsonSafeDecoder
 
 public section
 namespace CastManualPreview
@@ -36,20 +35,15 @@ private def decodeDocument (encoded : String) : Except String (Verso.Doc.Part Ve
   Lean.Json.parse encoded >>= Lean.fromJson?
 
 /-- Test-only typed path for live React and SSR, using the retained widget's
-renderer without its editor/RPC shell or string decoder. -/
+renderer without its editor or RPC shell. -/
 @[vir_export] def renderPart (document : Verso.Doc.Part Verso.Genre.Manual) : ReactM Node := do
   let styles ← VersoCast.Renderer.Styles.create
   VersoCast.Renderer.render styles document (renderers := (← Extensions.create styles))
 
-run_elab
-  Vir.Interface.JsonSafeDecoder.generate `CastManualPreview.decodeStructured
-    (Lean.mkApp (Lean.mkConst ``Verso.Doc.Part) (Lean.mkConst ``Verso.Genre.Manual))
-
 local instance : Js.FromJsonSafe (Verso.Doc.Part Verso.Genre.Manual) where
-  decode := decodeStructured
+  decode := VersoCast.Manual.Preview.decodeDocument
 
-/-- Test the Lean-side structured-value decoder separately from the retained
-widget, whose ordinary Verso JSON RPC contract is unchanged. -/
+/-- Exercise the preview's generated document decoder without RPC or editor state. -/
 @[vir_export] def renderStructured (reply : @& Js.Any) : ReactM Node := do
   match ← Js.decode? (α := Verso.Doc.Part Verso.Genre.Manual) reply with
   | .error error => jsx%{<p role="alert">{ProofWidgets.Html.text error}</p>}
@@ -60,6 +54,12 @@ rendering are timed by separate calls. Decoding is strict: the result is whole. 
 @[vir_export] def decodeHeld (encoded : String) :
     RuntimeM (JSL (Option (Verso.Doc.Part Verso.Genre.Manual))) :=
   LeanRef.toJSL (decodeDocument encoded).toOption
+
+/-- Decode a parsed RPC field through the Lean-side decoder. Like `decodeHeld`,
+this forces the whole page and keeps it in the same runtime for rendering. -/
+@[vir_export] def decodeStructuredHeld (value : @& Js.Any) :
+    RuntimeM (JSL (Option (Verso.Doc.Part Verso.Genre.Manual))) := do
+  LeanRef.toJSL (← Js.decode? (α := Verso.Doc.Part Verso.Genre.Manual) value).toOption
 
 /-- Benchmark-only: hold a page received through VIR's typed `callWith` codec,
 for timing that path against `decodeHeld`. -/

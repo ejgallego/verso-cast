@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Lean FRO LLC. Released under Apache-2.0.
 import React from "react";
+import { payload } from "../browser/preview-fixture.mjs";
 import { createRoot } from "react-dom/client";
 import { Preview, PreviewTiming } from "verso-cast/preview";
 
 // Exercise the real Lean component independently of the manual's controls.
 // The host doesn't yet know the exact version, but its live minimum can rise.
-export async function checkPageState(page, documentJson, settle) {
+export async function checkPageState(page, doc, settle) {
   const check = (condition, message) => { if (!condition) throw Error(message); };
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -15,7 +16,8 @@ export async function checkPageState(page, documentJson, settle) {
     check(!("expectedVersion" in params), "unknown version should be omitted");
     return new Promise((resolve, reject) => calls.push({ resolve, reject, abortSignal }));
   } };
-  const reply = version => ({ uri, version, documentJson, sourceMapJson: '{"entries":[]}',
+  const fields = payload(doc);
+  const reply = version => ({ uri, version, ...fields,
     hasErrors: true, snapshotRef: {}, timing: [null, { nanos: -1 }] });
   function Panel({ state: result }) {
     React.useLayoutEffect(() => { state = result; });
@@ -35,14 +37,14 @@ export async function checkPageState(page, documentJson, settle) {
     await settle(() => calls[0].resolve(reply(18)));
     check(!state.lastGood, "canceled setup published");
     let reads = 0;
-    await deliver({ ...reply(17), get documentJson() { reads++; return documentJson; } });
+    await deliver({ ...reply(17), get document() { reads++; return doc; } });
     check(!reads && state.status.kind === "error", "reject older versions before decode");
     await replace();
     await deliver(reply(18));
     const first = state.lastGood;
     check(state.matchesSelection && first.hasErrors && first.selection === selection, "advisory diagnostics and provenance");
     await replace();
-    await deliver({ ...reply(19), get documentJson() { minimum = 20; return documentJson; } });
+    await deliver({ ...reply(19), get document() { minimum = 20; return doc; } });
     check(!state.matchesSelection && state.lastGood === first, "a changed floor during decode wins");
     await replace();
     await deliver(reply(20));
@@ -83,7 +85,7 @@ export async function checkPageState(page, documentJson, settle) {
       "an exception processing an RPC rejection fails visibly too");
     await replace();
     let atAbort;
-    await deliver({ ...reply(23), get documentJson() {
+    await deliver({ ...reply(23), get document() {
       controller.abort();
       atAbort = window.manualPreview.entries;
       throw Error("retired while decoding");
@@ -107,7 +109,7 @@ export async function checkPageState(page, documentJson, settle) {
       React.useLayoutEffect(() => {
         if (delivered) return;
         check(!signal.aborted, "replacement layout precedes passive cleanup");
-        answer({ ...reply(24), get documentJson() { reads++; return documentJson; } });
+        answer({ ...reply(24), get document() { reads++; return doc; } });
         delivered = true;
       }, []);
       return null;

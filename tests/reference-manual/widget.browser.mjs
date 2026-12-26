@@ -18,7 +18,7 @@ export async function checkEditorOwner(createPage, replacementPage) {
     const reply = previewReply(uri, version);
     const call = { signal: options.abortSignal, expected: params.expectedVersion, read: false,
       resolve: (version = reply.version) => resolve({ ...reply, version,
-        get documentJson() { call.read = true; return reply.documentJson; } }) };
+        get document() { call.read = true; return reply.document; } }) };
     calls.push(call);
     return promise;
   } };

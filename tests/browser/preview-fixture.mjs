@@ -11,11 +11,25 @@ export async function withPreviewRuntime(check) {
   }
 }
 
+// Small synthetic fixtures mirror the generated VIR representation. The
+// reference manual uses real server output from the same native writer.
+export function part(title, content = [], subParts = []) {
+  return { title: [{ kind: "text", value: title }], titleString: title,
+    metadata: { kind: "none" }, content, subParts };
+}
+
+export const paragraph = text => ({ kind: "para", value: [{ kind: "text", value: text }] });
+
+export function sourceEntry(path, line) {
+  const point = n => ({ line: String(n), character: "0" });
+  return { path, range: { start: point(line), end: point(line + 1) } };
+}
+
+export function payload(document, entries = []) {
+  return { document, sourceMap: { entries },
+    documentBytes: new TextEncoder().encode(JSON.stringify(document)).length };
+}
+
 export function previewReply(uri, version) {
-  const title = `page ${version}`;
-  return {
-    uri, version, snapshotRef: {}, hasErrors: false, sourceMapJson: '{"entries":[]}',
-    documentJson: JSON.stringify({ title: [{ text: title }], titleString: title,
-      metadata: null, content: [], subParts: [] }),
-  };
+  return { uri, version, snapshotRef: {}, hasErrors: false, ...payload(part(`page ${version}`)) };
 }
