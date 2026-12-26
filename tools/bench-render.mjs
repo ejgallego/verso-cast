@@ -21,6 +21,7 @@ import { parseArgs } from "node:util";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openTestRuntime, root } from "../tests/runtime.mjs";
 import { pages } from "../tests/reference-manual/pages.mjs";
+import { summarize } from "./bench-stats.mjs";
 import { manualRevision } from "./setup-reference-manual.mjs";
 
 const { values: options } = parseArgs({ options: {
@@ -79,14 +80,6 @@ function measure(json, typed) {
   if (runtime.call("CastManualPreview.renderHeld", rpcHeld) === null) throw Error("RpcJson path failed to decode");
   return { decode, rpcjson, typed: typedDecode, render, ssr };
 }
-const quantile = (sorted, q) => {
-  const index = (sorted.length - 1) * q, low = Math.floor(index);
-  return sorted[low] + (sorted[Math.ceil(index)] - sorted[low]) * (index - low);
-};
-const summarize = samples => {
-  const sorted = [...samples].sort((a, b) => a - b);
-  return { median: quantile(sorted, 0.5), p25: quantile(sorted, 0.25), p75: quantile(sorted, 0.75), min: sorted[0] };
-};
 const phases = ["decode", "rpcjson", "typed", "render", "ssr"];
 
 // One page's content repeated k times: same blocks, growing size.
