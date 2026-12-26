@@ -27,7 +27,6 @@ const output = resolve(root, "_out/reference-manual");
 await stageProgram("CastManualPreview", output, { cwd: manual });
 // The retained Infoview package still arrives through a separate RPC. This
 // fixture tests that exact package; only the static program uses site loading.
-await copyFile(resolve(manual, ".vir/runtime.wasm"), resolve(output, "widget-runtime.wasm"));
 await copyFile(resolve(manual, ".cast-preview/widget.irpkg"), resolve(output, "widget.irpkg"));
 for (const { name } of pages)
   for (const suffix of ["json", "typed.json"])
@@ -40,6 +39,7 @@ for (const name of ["do-return-hl-1.png", "do-return-hl-2.png"])
 const { runtime } = await openTestRuntime("+CastManualPreview:vir", { cwd: manual });
 const staticPages = [], inventory = [], documents = [];
 try {
+  await copyFile(resolve(root, ".vir/runtime.wasm"), resolve(output, "widget-runtime.wasm"));
   for (const { name, module } of pages) {
     const input = await readFile(resolve(output, `${name}.json`), "utf8");
     const html = renderToStaticMarkup(runtime.call("CastManualPreview.renderDocument", input));

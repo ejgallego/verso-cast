@@ -238,7 +238,10 @@ export default createInfoviewWidget(VirShell);
 The [reference build](../tools/setup-reference-manual.mjs) keeps `react`,
 `@leanprover/infoview` and `__VIR_SHELL__` external. Its
 [Lean widget module](../tests/reference-manual/CastManualPreview.lean)
-resolves the shell placeholder to the registered VIR widget by hash. Cast
+resolves the shell placeholder to the registered VIR widget by hash. The manual
+uses `CastManualPreview.previewWidget` with the generated `widgetProps` because
+its custom wrapper supplies the live page host. Importing `Vir.Infoview`
+makes the matching Wasm available from the Lean server. Cast
 passes the original widget props and a stable `pageHost` component to that
 shell. In your Lean entry point, render `pageHost` with `page := bridge.page`.
 Pass `locate := bridge.locate` to enable double-click navigation to source.
@@ -608,11 +611,11 @@ let highlighter ← Highlighting.Highlighter.create {
   - Enter or Space runs the focused token's action once per press, preferring
     `activateAt?` over `activate?`. For a token without an action, either
     key reopens its description.
-  - VIR's `Hooks.useRovingFocus` manages the Tab stop and arrow navigation.
+  - VIR's `UI.React.useRovingFocus` manages the Tab stop and arrow navigation.
     Cast assigns button roles to eligible actionable tokens after mount.
     Static output, `Highlighter.plain` and code inside a link, button or
     editable region add neither.
-  - VIR's `Hooks.useDismiss` handles outside presses, focus changes and
+  - VIR's `UI.React.useDismiss` handles outside presses, focus changes and
     Escape. Cast also clears a keyboard hover when focus leaves the document
     and preserves selections inside the popup. Keys used to compose text
     stay with the input method.
@@ -634,7 +637,7 @@ let highlighter ← Highlighting.Highlighter.create {
   - When the code changes under an open hover, the hover closes unless the
     same token, kind and target included, is still at its place.
 - **Placement.**
-  - In portal mode, VIR's `Hooks.useFloating` tracks the token on scroll
+  - In portal mode, VIR's `UI.React.useFloating` tracks the token on scroll
     and resize and allows pointer travel across the gap. A pointer preview
     closes on exit even if its token retains focus. Activating a token by
     keyboard or pointer closes its portal preview. Set `--verso-hover-delay`

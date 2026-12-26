@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, writeFile, access, readdir, unlink } from "node:fs/promises";
+import { mkdir, readFile, writeFile, access, readdir, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
@@ -20,6 +20,8 @@ const run = (cwd, command, args, capture = false) => execFileSync(command, args,
 });
 async function exists(path) { try { await access(path); return true; } catch { return false; } }
 
+const registration = "show_panel_widgets [local CastManualPreview.previewWidget with CastManualPreview.widgetProps]";
+
 // #doc consumes the rest of a Verso page: imports and widget registration must
 // precede it. Non-page helper modules are deliberately untouched.
 export function patchPage(source) {
@@ -28,7 +30,7 @@ export function patchPage(source) {
   if (source.includes("import CastManualPreview")) throw Error("page already has Cast preview support");
   if (!/^import\s/m.test(source)) throw Error("manual page has no import header");
   return source.replace(/^import\s/m, "import CastManualPreview\nimport ").replace(doc,
-    "show_panel_widgets [local CastManualPreview.widget with CastManualPreview.preparedWidgetProps]\n\n#doc (Manual)");
+    `${registration}\n\n#doc (Manual)`);
 }
 
 // Managed files live under `cast-preview/`, except example pages under `Manual/`.
@@ -62,9 +64,9 @@ export async function refreshPreview(directory, state, helpers) {
   if (config !== previousConfig) writes.push([configPath, config]);
   for (const path of await pages(resolve(directory, "Manual"))) {
     const content = await readFile(path, "utf8");
-    const updated = content.replace(
-      "show_panel_widgets [local Lean.Vir.Infoview.widget with CastManualPreview.preparedWidgetProps]",
-      "show_panel_widgets [local CastManualPreview.widget with CastManualPreview.preparedWidgetProps]");
+    const updated = content
+      .replace("show_panel_widgets [local Lean.Vir.Infoview.widget with CastManualPreview.preparedWidgetProps]", registration)
+      .replace("show_panel_widgets [local CastManualPreview.widget with CastManualPreview.preparedWidgetProps]", registration);
     if (updated !== content) writes.push([path, updated]);
   }
   const next = { ...state, lakefile: hash(config), sources: { ...state.sources } };
@@ -170,10 +172,6 @@ async function setup() {
 
   state.dependencies = dependencies;
   state = await refreshPreview(destination, state, helpers);
-  run(root, "lake", ["exe", "cast-assets"]);
-  await mkdir(resolve(destination, ".vir"), { recursive: true });
-  for (const name of ["runtime.wasm", "runtime.json"])
-    await copyFile(resolve(root, ".vir", name), resolve(destination, ".vir", name));
   console.log(`Prepared ${state.pages} Manual pages at ${manualRevision}.`);
   console.log(`Reference copy: ${destination}`);
   if (process.argv.includes("--build"))

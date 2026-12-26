@@ -2,8 +2,7 @@
 Author: Emilio J. Gallego Arias -/
 module
 public import VersoCast
-public import Vir.Infoview.Widget
-public meta import Vir.Infoview.Widget
+public import Vir.Infoview
 meta import Vir.Attributes
 
 public section
@@ -74,14 +73,9 @@ private def document (showNote : Bool) : Doc.Part genre :=
 
 vir_proof_widget View
 
-def preparedWidgetProps : WidgetProps :=
-  { widgetProps with
-    wasmPath := ".vir/runtime.wasm"
-    setupHint := "Run lake exe cast-assets, then restart the Lean server or reopen this file." }
-
 end VersoCastShowcase
 
-show_panel_widgets [local Lean.Vir.Infoview.widget with VersoCastShowcase.preparedWidgetProps]
+show_panel_widgets [local VersoCastShowcase.widget]
 
 -- Place the cursor here to keep the widget visible while editing the document.
 theorem showcase_ready : True := by

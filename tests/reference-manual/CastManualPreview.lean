@@ -6,8 +6,6 @@ public import VersoCast.Manual.Codec
 public import VersoCast.Debug
 public import CastManualPreview.Extensions
 public import Vir.Infoview
-public import Vir.Infoview.Widget
-public meta import Vir.Infoview.Widget
 -- Widget elaboration snapshots the imported runtime implementations. Ordinary
 -- opaque imports alone do not invalidate that snapshot when bodies change.
 meta import all CastManualPreview.Extensions
@@ -159,13 +157,9 @@ def View : RuntimeM (FunctionComponent Infoview.PanelWidgetProps) := do
 
 vir_proof_widget View
 
-@[widget_module] def widget : Lean.Widget.Module where
+-- The generated widget renders the shell alone. Live preview also needs pageHost.
+@[widget_module] def previewWidget : Lean.Widget.Module where
   javascript := (include_str "Widget.mjs").replace "__VIR_SHELL__"
     ("widget_module:hash," ++ toString Lean.Vir.Infoview.widget.javascriptHash.val)
-
-def preparedWidgetProps : Infoview.WidgetProps :=
-  { widgetProps with
-    wasmPath := ".vir/runtime.wasm"
-    setupHint := "Run node tools/setup-reference-manual.mjs --build from Verso Cast, then restart the Lean server." }
 
 end CastManualPreview

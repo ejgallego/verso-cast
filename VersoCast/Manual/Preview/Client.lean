@@ -108,11 +108,8 @@ def prepareRequest (method : Js.String) (session : Infoview.RpcSession)
     let options ← Infoview.ClientRequestOptions.empty
     Infoview.ClientRequestOptions.setAbortSignal options signal
     let pending : Js.Promise Js.Object ← Infoview.RpcSession.callWithOptions session method params options
-    let succeed ← Js.Function.ofLeanVoid resolve
-    let fail ← Js.Function.ofLeanVoid reject
-    let handled ← Js.Promise.thenVoidWithRejection pending
-      (← Browser.AbortSignal.unlessAborted signal succeed)
-      (← Browser.AbortSignal.unlessAborted signal fail)
+    let handled ← Browser.DomM.onSettled pending
+      (fun value => resolve value) (fun error => do reject (← error.toJs)) (signal := signal)
     -- A throw in either handler rejects the chained Promise. Never inspect
     -- that exception here: even reading a foreign property can throw again.
     let recover ← Js.Function.ofLeanVoid fun (_ : Js.Any) => onException

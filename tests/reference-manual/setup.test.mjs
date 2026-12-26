@@ -11,7 +11,7 @@ test("widget registration precedes #doc, and its import stays in the header", ()
   const page = "/- license -/\nimport Manual.Meta\nopen Verso Genre\n\n#doc (Manual) \"Intro\" =>\nHello\n";
   const result = patchPage(page);
   assert.match(result, /import CastManualPreview\nimport Manual.Meta/);
-  assert.match(result, /show_panel_widgets[^\n]*\n\n#doc \(Manual\) "Intro" =>\nHello\n$/);
+  assert.match(result, /show_panel_widgets \[local CastManualPreview\.previewWidget with CastManualPreview\.widgetProps\]\n\n#doc \(Manual\) "Intro" =>\nHello\n$/);
   assert.throws(() => patchPage(result), /already has/);
 });
 
@@ -29,6 +29,7 @@ test("managed updates preflight edits before any writes, then recover and remain
   const files = {
     "lakefile.lean": config,
     "Manual/Page.lean": page,
+    "Manual/Recent.lean": page.replace("Lean.Vir.Infoview.widget", "CastManualPreview.widget"),
     "cast-preview/CastManualPreview.lean": "old host",
     "cast-preview/CastManualPreview/Extensions.lean": "my helper edit",
     "cast-preview/CastManualPreview/Server.lean": "old server",
@@ -54,7 +55,9 @@ test("managed updates preflight edits before any writes, then recover and remain
     await writeFile(resolve(directory, "cast-preview/CastManualPreview/Extensions.lean"), "old extension");
     const next = await refreshPreview(directory, state, helpers);
     assert.match(await readFile(resolve(directory, "lakefile.lean"), "utf8"), /needs := #\[castPreviewWidget\]/);
-    assert.match(await readFile(resolve(directory, "Manual/Page.lean"), "utf8"), /local CastManualPreview.widget[^]*my page edit/);
+    for (const name of ["Page", "Recent"])
+      assert.equal(await readFile(resolve(directory, `Manual/${name}.lean`), "utf8"),
+        "show_panel_widgets [local CastManualPreview.previewWidget with CastManualPreview.widgetProps]\n-- my page edit\n");
     assert.equal(next.lakefile, hash(await readFile(resolve(directory, "lakefile.lean"))));
     assert.equal(next.sources["CastManualPreview/Server.lean"], undefined);
     await assert.rejects(access(resolve(directory, "cast-preview/CastManualPreview/Server.lean")), { code: "ENOENT" });
