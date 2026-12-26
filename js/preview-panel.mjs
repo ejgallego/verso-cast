@@ -25,27 +25,6 @@ export function PreviewContent({ state, debug = false, cursor = null, highlightC
 const headerStyle = { display: "grid", gap: ".25em", position: "sticky",
   top: 0, zIndex: 1, colorScheme: "light dark",
   background: "var(--vscode-editor-background, light-dark(#ffffff, #0d1117))", padding: ".5em 0" };
-const controlsStyle = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: ".25em 1em" };
-const statusStyle = { margin: 0, minWidth: 0, height: "1.4em", lineHeight: "1.4em",
-  whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
-
-const toggle = (label, checked, set, title) => createElement("label", { style: { whiteSpace: "nowrap" }, title },
-  createElement("input", { type: "checkbox", checked, onChange: event => set(event.target.checked) }), ` ${label}`);
-
-/** The cursor to follow. While the displayed page is current it is the editor's;
- * during an edit it stays where it was, since newer positions address a version
- * the page does not show. Held in state with React's adjust-during-render pattern. */
-function useFollowedCursor(position, current) {
-  const [held, setHeld] = React.useState(null);
-  const line = position?.line, character = position?.character;
-  if (current && Number.isInteger(line) && Number.isInteger(character) &&
-      (held?.line !== line || held?.character !== character)) {
-    const cursor = { line, character };
-    setHeld(cursor);
-    return cursor;
-  }
-  return held;
-}
 
 // Followed blocks scroll clear of the sticky header, whose height the panel measures.
 const followStyle = `[data-cast-preview] .vir-verso-block-focused {
@@ -69,14 +48,19 @@ function revealOnDoubleClick(locate, state, reveal) {
   };
 }
 
-/** Default preview controls. Hosts can customize recovery and diagnostics
- * while sharing cursor tracking, timing and navigation to source. */
-export function PreviewPanel({ bridge, state, position, reveal, retry,
-  retryLabel = "Retry", pageErrorTitle = "Page has Lean errors" }) {
-  const [debug, setDebug] = React.useState(false);
-  const [followCursor, setFollowCursor] = React.useState(true);
-  const [highlightChanges, setHighlightChanges] = React.useState(false);
-  const cursor = useFollowedCursor(position, state.matchesSelection);
+/** Each runtime supplies its own controls. Hosts may override retryLabel and
+ * pageErrorTitle or compose PreviewTiming and PreviewContent independently. */
+export function PreviewPanel(host) {
+  const { panel, panelData } = host.state;
+  if (panel == null)
+    throw new TypeError("Missing Lean preview panel. Rebuild the Lean widget and JS bundle together.");
+  return createElement(panel, { data: panelData, host, frame: PreviewFrame });
+}
+
+// Keep the DOM refs with the scroll effect. The Lean controls render this
+// frame on preference changes too, including re-enabling cursor tracking.
+function PreviewFrame({ host, debug, cursor, highlightChanges, pageHasErrors, children }) {
+  const { bridge, state, reveal } = host;
   const section = React.useRef(null), header = React.useRef(null), followed = React.useRef(null);
   // After each commit, bring a newly outlined block into view without moving focus.
   React.useEffect(() => {
@@ -87,12 +71,6 @@ export function PreviewPanel({ bridge, state, position, reveal, retry,
     section.current.style.setProperty("--cast-shell-height", `${header.current?.offsetHeight ?? 0}px`);
     node.scrollIntoView({ block: "nearest" });
   });
-  const pageHasErrors = state.matchesSelection && state.lastGood.hasErrors;
-  const message = retry ? "Lean could not finish checking this file." :
-    state.status.kind === "loading" ? "Loading page…" :
-    state.status.kind === "error" ? state.status.message :
-    state.status.kind === "idle" ? "Waiting for a page…" :
-    pageHasErrors ? "Page has Lean errors" : "";
   return createElement("section", { ref: section, "data-cast-preview": true,
     "data-cast-preview-current": state.matchesSelection,
     "data-cast-page-errors": pageHasErrors ? "true" : undefined,
@@ -100,13 +78,6 @@ export function PreviewPanel({ bridge, state, position, reveal, retry,
     createElement("style", null, followStyle),
     // Debug stays pinned with the controls, so the document scrolls beneath it.
     createElement("header", { ref: header, "data-cast-preview-shell": true, style: headerStyle },
-      createElement("div", { style: controlsStyle },
-        retry && createElement("button", { type: "button", onClick: retry }, retryLabel),
-        toggle("Debug", debug, setDebug, "Timing of the whole checked page, decoded from the raw document without website traversal"),
-        toggle("Follow cursor", followCursor, setFollowCursor),
-        debug && toggle("Highlight changes", highlightChanges, setHighlightChanges)),
-      createElement("p", { role: "status", title: pageHasErrors ? pageErrorTitle : message, style: statusStyle }, message),
-      createElement(PreviewTiming, { state, visible: debug })),
-    createElement(PreviewContent, { state, debug, cursor: followCursor ? cursor : null,
-      highlightChanges: debug && highlightChanges }));
+      children, createElement(PreviewTiming, { state, visible: debug })),
+    createElement(PreviewContent, { state, debug, cursor, highlightChanges }));
 }

@@ -16,6 +16,8 @@ assert.ok(selected.signal.aborted);
 for (const component of [Preview, PreviewContent, PreviewPanel, PreviewTiming])
   assert.equal(typeof component, "function");
 assert.equal(renderToStaticMarkup(createElement(PreviewContent, { state: { lastGood: null } })), "");
+assert.throws(() => renderToStaticMarkup(createElement(PreviewPanel, { state: { lastGood: null } })),
+  /Rebuild the Lean widget and JS bundle together/);
 
 const MathFormula = createMathComponent(katex);
 const html = renderToStaticMarkup(createElement(MathFormula, {

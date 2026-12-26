@@ -251,6 +251,15 @@ panel includes Debug, cursor following, change highlighting and retry after
 fatal progress. Page errors are advisory. Each executable block still needs
 its own server admission check.
 
+The [Lean panel](../VersoCast/Manual/Preview/Panel.lean) keeps settings across
+refreshes and retries. A new document or runtime gets fresh settings. The
+native frame measures the sticky header, scrolls the focused block into view
+and forwards double-clicks to the editor. Rebuild the Lean widget and the
+JavaScript host together when adopting this panel. If your widget lists
+runtime dependencies with `meta import all`, add
+`meta import all VersoCast.Manual.Preview.Panel` alongside the State and
+Timing imports so panel edits invalidate the embedded program.
+
 For custom controls use `createInfoviewWidget(VirShell, Panel)`. The panel
 receives `state`, `position`, `processing`, `reveal(range)` and a `retry`
 callback when processing has failed. Other props from the Lean page host,

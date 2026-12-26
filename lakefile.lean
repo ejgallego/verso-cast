@@ -62,7 +62,8 @@ lean_lib VersoCast where
 /-- Optional Infoview preview client bridge (depends on `Vir.Infoview.Client.Types`). -/
 lean_lib VersoCastPreview where
   roots := #[]
-  globs := #[.one `VersoCast.Manual.Preview.Client, .one `VersoCast.Manual.Preview.State,
+  globs := #[.one `VersoCast.Manual.Preview.Client, .one `VersoCast.Manual.Preview.Panel,
+    .one `VersoCast.Manual.Preview.State,
     .one `VersoCast.Manual.Preview]
   requiresModuleSystem := true
 
