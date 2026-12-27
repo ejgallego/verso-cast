@@ -136,10 +136,18 @@ An uncaught browser error fails the run before it writes a new report.
 edit and regenerated command IDs in inline and block examples. Only the prose
 should be marked as changed. The test quadruples sibling count, tokens per
 code sample and wrapper depth separately. Each comparison must stay within
-7× the smaller case's heartbeats.
-This allows for resizing and catches large increases in allocation. The depth
-case wraps one fixed-size example. A chain that adds more payload at every
-level can still take quadratic work because parents compare their children.
+7× the smaller case's heartbeats. This allows for resizing and catches large
+increases in allocation. The depth case wraps one fixed-size example. A chain
+that adds more payload at every level can still take quadratic work because
+parents compare their children.
+
+Heartbeats count allocations and can miss a quadratic scan that allocates
+nothing. A second check times the same comparison with 512 and 4,096 sibling
+blocks, then with 512 and 4,096 tokens in one block. It takes the fastest of
+three trials per size in one Lean process, excluding page construction. The
+limit is 24× for 8× input, leaving room for machine load while catching a
+linear search per block or token. This guards against large regressions in
+these two cases. It does not measure editor latency.
 
 Run `npm run bench:incremental -- --runs 7` to measure the tradeoff in Chromium.
 Two mounted React roots share each decoded Manual snapshot. The preview finds
