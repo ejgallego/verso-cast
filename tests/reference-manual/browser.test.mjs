@@ -563,6 +563,8 @@ try {
     assert.deepEqual(comparison.live, comparison.ssr, `${sample.module}: generated codec live/SSR`);
     console.log(`${sample.module}: generated writer → typed Part → live React/SSR PASS`);
   }
+  await page.evaluate(() => window.manualPreview.checkRenderParity());
+  console.log("Intro full and incremental DOM after edits and cursor moves, highlighting off and on PASS");
   await page.evaluate(() => window.manualPreview.renderTyped(0, true));
   await page.getByRole("alert").waitFor();
   await page.evaluate(() => window.manualPreview.renderTyped(0));

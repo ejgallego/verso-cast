@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createVirRuntime } from "lean-vir";
 import { createBrowserHostBindings } from "lean-vir/host-bindings";
 import { createBrowserReactHostBindings } from "lean-vir/react-host-bindings";
+import { compareRenders } from "../../tools/compare-renders.mjs";
 import { openReactRuntime } from "../../tools/browser-runtime.mjs";
 import { payload, sourceEntry } from "../browser/preview-fixture.mjs";
 import { pages } from "./pages.mjs";
@@ -168,6 +169,12 @@ window.manualPreview = {
     typedRuntime ??= await openReactRuntime();
     await settle(() => root.render(typedRuntime.call("CastManualPreview.renderStructured",
       malformed ? null : typedDocuments[index])));
+  },
+  async checkRenderParity() {
+    typedRuntime ??= await openReactRuntime();
+    const index = pages.findIndex(page => page.name === "intro");
+    for (const highlightChanges of [false, true])
+      compareRenders(typedRuntime, "intro", typedDocuments[index], { highlightChanges });
   },
   get calls() { return calls; },
   get revealed() { return [...revealed]; },
