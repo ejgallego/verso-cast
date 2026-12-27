@@ -199,6 +199,21 @@ private def Status.toObject : Status → RuntimeM Js.Object
   | .ready => do js%{ "kind" := (← js#"ready") }
   | .error message => do js%{ "kind" := (← js#"error"), "message" := (← message.toJs) }
 
+/-- A hidden page may receive a reply. Acknowledge its validated version only
+when React commits the visible page, independently of the custom panel. -/
+private def usePageCommit (owner : Js.Any) (selection : Option Selection)
+    (version? : Option Nat) (status : Status) : ReactM Unit := do
+  let source ← Js.Nullable.ofOption (selection.map (·.source))
+  let version ← Js.Nullable.ofOption (← version?.mapM fun v => JsValue.ofFloat v.toFloat)
+  let retry := selection.any (·.request.retryOnIdle status)
+  UI.React.useBrowserLayoutEffect (deps := ← deps#[owner, source, version, (← JsValue.ofBool retry)]) do
+    if ← missing owner then return none
+    if version?.isSome then
+      discard <| Js.Object.callMethod owner (← js#"commit") (← js#[Js.erase source, Js.erase version])
+    else if retry then
+      discard <| Js.Object.callMethod owner (← js#"retryOnIdle") (← js#[Js.erase source])
+    return none
+
 /-- One component type per bridge. Replacing the runtime unmounts the old
 component, so its Lean refs can never be read by the new runtime. -/
 def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snapshot)) :
@@ -225,7 +240,8 @@ def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snap
     let current ← match status, prepared.selection, state.latest with
       | .ready, some selected, some page => selected.eligible page.version
       | _, _, _ => pure false
-    let retryOnIdle := prepared.selection.any (·.request.retryOnIdle status)
+    usePageCommit (← Js.Object.get props (← js#"owner")) prepared.selection
+      (if current then state.latest.map (·.version) else none) status
     let update := if current || status matches .error _ then state.update else none
     let info : Panel.Info := { status, current, hasErrors := current && state.latest.any (·.hasErrors) }
     let result ← js%{ "panel" := panel, "panelData" := (← LeanRef.toJSL info),
@@ -233,9 +249,8 @@ def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snap
       "previousGood" := (← Js.Nullable.ofOption (state.previous.map (·.props))),
       "status" := (← status.toObject), "matchesSelection" := (← JsValue.ofBool current),
       "timing" := timing, "update" := (← Js.Nullable.ofOption update) }
-    let display : FunctionComponent Props := JsHandleView.unsafeCast (← Js.Object.get props (← js#"display"))
-    let input ← js%{ "host" := (← Js.Object.get props (← js#"host")), "state" := result,
-      "retryOnIdle" := (← JsValue.ofBool retryOnIdle) }
-    Node.functionComponent display input (← Js.Array.empty)
+    let render : Js.Function1 Js.Object Node :=
+      JsHandleView.unsafeCast (← Js.Object.get props (← js#"renderPanel"))
+    Js.Function.call render result
 
 end VersoCast.Manual.Preview

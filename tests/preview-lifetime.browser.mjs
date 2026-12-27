@@ -29,6 +29,10 @@ function exerciseLifetime(createPage) {
   } };
   const selection = { uri: "file:///Page.lean", session, signal: new AbortController().signal };
   const reply = previewReply(selection.uri, 1);
+  const owner = {
+    commits: [],
+    commit(source, version) { this.commits.push({ source, version }); },
+  };
   const page = createPage(() => { decodes++; });
   const waiting = new Promise(() => {});
   const div = document.body.appendChild(document.createElement("div"));
@@ -48,7 +52,7 @@ function exerciseLifetime(createPage) {
   }
   function show(hidden, source = selection, component = page) {
     flushSync(() => root.render(React.createElement(React.Suspense, { fallback: "waiting" },
-      React.createElement(Preview, { page: component, selection: source, panel: Panel }), React.createElement(Gate, { hidden }))));
+      React.createElement(Preview, { page: component, selection: source, owner, panel: Panel }), React.createElement(Gate, { hidden }))));
   }
   try {
     for (const hidden of [false, true]) {
@@ -64,7 +68,10 @@ function exerciseLifetime(createPage) {
     show(true);
     check(div.textContent.includes("waiting") && !requests.at(-1).abortSignal.aborted, "hidden request remains live");
     flushSync(() => requests.at(-1).resolve(reply));
+    check(owner.commits.length === 0, "a hidden reply cannot advance the displayed version");
     show(false);
+    check(owner.commits.length === 1 && owner.commits[0].source === selection &&
+      owner.commits[0].version === 1, "reveal acknowledges the validated version on its original selection");
     check(div.textContent === "ready" && requests.length === 3 && decodes === 1,
       "a hidden page must reveal its reply without restarting or decoding twice");
 

@@ -324,7 +324,8 @@ A server restart preserves the edit and
 its timestamp if available. Explicit shutdown drops both and keeps the
 version.
 
-`Preview` acknowledges the displayed version in a layout effect. The owner
+The Lean page acknowledges its validated version in a layout effect. A reply
+received under Suspense waits for reveal before acknowledgement. The owner
 checks that the selection still belongs to this request and epoch and that
 the version still matches. Only then does it advance the minimum version
 and consume the pending edit.
