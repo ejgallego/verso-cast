@@ -2,6 +2,7 @@
 Author: Emilio J. Gallego Arias -/
 module
 public import Vir.React
+import Vir.UI.React
 
 /-! Delegated keyboard navigation for live highlighted code. -/
 public section
@@ -15,7 +16,7 @@ abbrev ElementRef := Ref (Js.Nullable Browser.Element)
 moving a hover only renders its child, so VIR need not revisit every token. -/
 def useNavigation : ReactM ElementRef := do
   let ref ← Hooks.useRef (← Js.Nullable.null (α := Browser.Element))
-  Hooks.useRovingFocus ref (← js#":scope > [data-verso-token-index]")
+  UI.React.useRovingFocus ref (← js#":scope > [data-verso-token-index]")
   Hooks.useEffect do
     let some code := Js.Nullable.toOption (← Ref.get ref) | return none
     -- VIR marks eligible tokens with tabindex, leaving interactive ancestors alone.

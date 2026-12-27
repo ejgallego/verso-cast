@@ -16,7 +16,7 @@ set_option pp.rawOnError true
 -- The last block is wide on purpose.
 set_option verso.code.warnLineLength 0
 
-show_panel_widgets [local CastManualPreview.widget with CastManualPreview.preparedWidgetProps]
+show_panel_widgets [local CastManualPreview.previewWidget with CastManualPreview.widgetProps]
 
 #doc (Manual) "A Tour of Token Hovers" =>
 %%%

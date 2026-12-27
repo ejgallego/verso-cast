@@ -29,7 +29,6 @@ Open the printed URL to try a small document with a React checkbox. No browser
 test installation is needed. To see the custom-genre showcase in VS Code instead:
 
 ```sh
-lake exe cast-assets
 code examples/VersoCastShowcase.lean
 ```
 

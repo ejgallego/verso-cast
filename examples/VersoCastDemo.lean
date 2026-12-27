@@ -4,8 +4,7 @@ module
 
 public import VersoCast
 public import VersoCast.Manual
-public import Vir.Infoview.Widget
-public meta import Vir.Infoview.Widget
+public import Vir.Infoview
 meta import Vir.Attributes
 
 public section
@@ -48,14 +47,9 @@ def View : RuntimeM (FunctionComponent PanelWidgetProps) := do
 
 vir_proof_widget View
 
-def preparedWidgetProps : WidgetProps :=
-  { widgetProps with
-    wasmPath := ".vir/runtime.wasm"
-    setupHint := "Run lake exe cast-assets, then restart the Lean server or reopen this file." }
-
 end VersoCastDemo
 
-show_panel_widgets [local Lean.Vir.Infoview.widget with VersoCastDemo.preparedWidgetProps]
+show_panel_widgets [local VersoCastDemo.widget]
 
 theorem castDemo_and_comm (p q : Prop) : p ∧ q → q ∧ p := by
   intro h

@@ -4,6 +4,7 @@ module
 public import VersoCast.Manual.Preview.Client
 public import VersoCast.Manual.Preview.Timing
 public import VersoCast.Debug
+import Vir.UI.React
 import VersoCast.Manual.Preview.Panel
 
 public section
@@ -175,7 +176,7 @@ private def createTiming : RuntimeM (FunctionComponent Props) := do
     js#let (report, setReport) ← Hooks.useState init
     let last ← Hooks.useRef (← Js.Nullable.null (α := JSL Update))
     let raw ← Js.Object.get props (← js#"update")
-    Hooks.useBrowserLayoutEffect (deps := ← deps#[raw]) do
+    UI.React.useBrowserLayoutEffect (deps := ← deps#[raw]) do
       if (← missing raw) || (← Js.strictEqual raw (← Ref.get last)) then return none
       let clock : Clock := JsHandleView.unsafeCast (← Js.Object.get props (← js#"clock"))
       let committed? ← readClock clock

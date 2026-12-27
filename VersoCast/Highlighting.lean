@@ -2,6 +2,7 @@
 Author: Emilio J. Gallego Arias -/
 module
 public import Vir.React
+import Vir.UI.React
 public import Vir.ProofWidgets.Jsx
 public import SubVerso.Highlighting
 public import SubVerso.Highlighting.Export
@@ -271,7 +272,7 @@ private structure PopoverProps where
 /-- Mark the actual occurrence, even for a repeated export token. The marker
 also lets a containing panel defer Escape when the popup lives elsewhere. -/
 private def usePortalAnchor (anchor : Keyboard.ElementRef) (enabled : Bool) : ReactM Unit := do
-  Hooks.useBrowserLayoutEffect (deps := ← deps#[← JsValue.ofBool enabled]) do
+  UI.React.useBrowserLayoutEffect (deps := ← deps#[← JsValue.ofBool enabled]) do
     unless enabled do return none
     let some token := Js.Nullable.toOption (← Ref.get anchor) | return none
     let marker ← js#"data-verso-hover-anchor"
@@ -290,13 +291,13 @@ private def createPopover (hooks : TokenHooks) (portalTarget? : Option Browser.E
     let ⟨index, token, keyboard, anchor, popup, popupPressed, dismiss⟩ ← LeanRef.fromJSL (← Props.WithData.data props)
     let content? ← hooks.hover token
     -- Only a rendered tooltip may claim Escape from a surrounding host.
-    Hooks.useDismiss anchor popup content?.isSome dismiss (consumeEscape := portalTarget?.isSome)
+    UI.React.useDismiss anchor popup content?.isSome dismiss (consumeEscape := portalTarget?.isSome)
       (pressState := some popupPressed)
     Keyboard.useDescription anchor popup (keyboard && content?.isSome)
     -- The destination is fixed for the lifetime of this component factory.
     if let some target := portalTarget? then
       usePortalAnchor anchor content?.isSome
-      Hooks.useFloating anchor popup content?.isSome dismiss (pointerOpened := !keyboard)
+      UI.React.useFloating anchor popup content?.isSome dismiss (pointerOpened := !keyboard)
       let some content := content? | return ← Node.text (← js#"")
       let mode ← if keyboard then js#"keyboard" else js#"pointer"
       let hover ← jsx%{<div ref={popup} role="tooltip" data-verso-hover-popover="true"
@@ -348,7 +349,7 @@ def Highlighter.create (hooks : TokenHooks := {})
     -- whose token changed, even with the same text, no longer counts as open.
     js#let (active, setActive) ← Hooks.useState (α := Js.String) empty
     -- Handlers retain the cell, which owns a setter only while mounted.
-    let dispatch ← Hooks.useLeanRef (none : Option (StateSetter Js.String))
+    let dispatch ← UI.React.useLeanRef (none : Option (StateSetter Js.String))
     Hooks.useEffect (deps := ← deps#[]) do
       dispatch.set (some setActive)
       -- Activity can restore open state after cleanup released the anchor.
