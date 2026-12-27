@@ -12,16 +12,11 @@ They can exceed JavaScript's safe integer range in long-lived webviews.
 Server phases are durations on the server's own clock. -/
 structure Timing where
   version : Nat
-  bytes : Nat
   server : Array Phase
   notified? : Option Nat
   requested? : Option Nat
   received? : Option Nat
   decoded? : Option Nat
-
-private def kilobytes (bytes : Nat) : String :=
-  let tenths := (bytes + 50) / 100
-  s!"{tenths / 10}.{tenths % 10} kB"
 
 /-- Only a successful, displayed page contributes a sample. A failed refresh
 keeps the previous measurement and history. -/
@@ -64,7 +59,6 @@ def Timing.record (t : Timing) (committed? : Option Nat) (report : Report) : Rep
     let samples := report.history.push { label, total := measurement.total }
     samples.extract (samples.size - 30) samples.size
   return { measurement? := some measurement, history
-           details := #[("payload", kilobytes t.bytes)]
            notes := if browser?.isSome then #[] else #["Browser timings were missing or inconsistent. Only server phases are shown."] }
 
 end VersoCast.Manual.Preview

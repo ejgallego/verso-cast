@@ -6,14 +6,15 @@ meta import VersoCast.Manual.Preview.Timing
 open VersoCast.Manual.Preview
 
 private meta def sample : Timing :=
-  { version := 18, bytes := 1250, server := #[⟨"snapshot", "Snapshot", 3⟩]
+  { version := 18, server := #[⟨"snapshot", "Snapshot", 3⟩]
     notified? := some 1, requested? := some 11, received? := some 16, decoded? := some 20 }
 private meta def measured := sample.record (some 26) {}
 #guard (measured.measurement?.map (·.phases.map (·.nanos))) == some #[10, 3, 2, 4, 6]
 #guard measured.history.map (·.total) == #[25]
-#guard measured.details == #[("payload", "1.3 kB")]
+#guard measured.details.isEmpty
 #guard (recordFailure (recordFailure measured "invalid") "failed").details ==
-  #[("payload", "1.3 kB"), ("last update", "failed")]
+  #[("last update", "failed")]
+#guard (sample.record (some 26) (recordFailure measured "failed")).details.isEmpty
 #guard (sample.record (some 19) measured).notes.size == 1
 private meta def serverOnly (t : Timing) (committed? : Option Nat := some 26) : Bool :=
   let report := t.record committed? measured

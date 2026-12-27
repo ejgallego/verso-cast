@@ -71,7 +71,7 @@ try {
   assert.equal(first.version, 1);
   assert.equal(first.document.titleString, "Preview original");
   assert.equal(first.document.title[0].kind, "text");
-  assert.equal(first.documentBytes, Buffer.byteLength(JSON.stringify(first.document)));
+  assert.ok(!("documentBytes" in first), "preview replies omit the debug byte count");
   assert.ok(!("documentJson" in first || "sourceMapJson" in first));
   assert.ok(Object.hasOwn(first.snapshotRef, "__rpcref"), "native RPC reference, not a stringified handle");
   assert.deepEqual(first.timing.map(phase => phase.key), ["snapshot-wait", "checked-wait", "evaluate", "encode"],

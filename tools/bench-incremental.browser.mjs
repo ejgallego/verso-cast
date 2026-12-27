@@ -32,7 +32,7 @@ window.measure = async (name, runs) => {
     const title = name + " edit " + version;
     const document = { ...doc, titleString: title, title: [{ kind: "text", value: title }] };
     const data = views.decode(session, signal, { uri: "file:///" + name, version, snapshotRef: {},
-      hasErrors: false, sourceMap, document, documentBytes: 0 });
+      hasErrors: false, sourceMap, document });
     if (!data) throw Error("Cannot decode " + name);
 
     const order = version % 2 ? ["full", "incremental"] : ["incremental", "full"];

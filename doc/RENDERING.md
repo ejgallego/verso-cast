@@ -419,11 +419,12 @@ The optional server module is `VersoCast.Manual.Preview.Server`.
   and evaluated `Part Manual`. It waits for checking and diagnostic reporting;
   `hasErrors` is a fact, not a decision about whether an entry may execute.
 - The `document` RPC returns `{uri, version, snapshotRef, document, sourceMap,
-  documentBytes, hasErrors, timing}`. The ordinary RPC envelope keeps the opaque
+  hasErrors, timing}`. The ordinary RPC envelope keeps the opaque
   `snapshotRef : WithRpcRef Page`. The generated VIR codecs carry `document`
   and `sourceMap` as structured values. The client checks the URI and version
-  before decoding either field. `documentBytes` counts the compact document
-  alone for the Debug panel.
+  before decoding either field. The preview no longer serializes the document
+  a second time for Debug. Older clients that require `documentBytes` must
+  upgrade with the server. New clients ignore that field in older replies.
 - Rebuild the server and widget together and restart the Lean server. Hosts
   forwarding the RPC result untouched need no adapter. Test transports that
   previously supplied `documentJson` and `sourceMapJson` should use
@@ -435,8 +436,7 @@ The optional server module is `VersoCast.Manual.Preview.Server`.
   in extension data as strings.
 - For a browser fixture, write `(VersoCast.Manual.Codec.documentValue part).compress`
   to disk in Lean. Read that file as UTF-8 text and pass
-  `document: JSON.parse(text)`, `sourceMap: { entries: [] }` and
-  `documentBytes: new TextEncoder().encode(text).length` in the reply.
+  `document: JSON.parse(text)` and `sourceMap: { entries: [] }` in the reply.
   [The browser helpers](../tests/browser/preview-fixture.mjs) show nonempty
   source ranges and small synthetic documents.
 - Consumer RPCs call `requireMatchingVersion ref.val` before and after costly

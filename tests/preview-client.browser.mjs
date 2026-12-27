@@ -173,7 +173,7 @@ async function checkReplies(createPage) {
         content() === "page 1", message + " must keep the previous page visible and stale");
     }
     for (const [field, value] of [
-      ["document", 42], ["sourceMap", null], ["documentBytes", -1], ["uri", undefined], ["snapshotRef", null],
+      ["document", 42], ["sourceMap", null], ["uri", undefined], ["snapshotRef", null],
       ["hasErrors", "false"], ["version", 1.5], ["version", -1],
       ["version", Number.MAX_SAFE_INTEGER + 1], ["version", NaN], ["version", "1"],
     ]) {

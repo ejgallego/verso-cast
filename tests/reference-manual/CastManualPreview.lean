@@ -118,7 +118,7 @@ changed heading supplied for free. Both receive the same decoded snapshot. -/
   let decode ← Js.Function.ofLean3 fun session signal reply => do
     match ← decoder session signal reply (fun _ _ => pure true) with
     | .error _ => Js.Nullable.null
-    | .ok (snapshot, _) => return Js.Nullable.ofJs (← LeanRef.toJSL snapshot)
+    | .ok snapshot => return Js.Nullable.ofJs (← LeanRef.toJSL snapshot)
   let styles ← VersoCast.Renderer.Styles.create
   let renderers ← Extensions.create styles
   let full ← FunctionComponent.ofLean fun (props : Props.WithData VersoCast.Manual.Preview.Snapshot) => do
