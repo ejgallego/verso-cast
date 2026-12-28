@@ -149,25 +149,35 @@ limit is 24× for 8× input, leaving room for machine load while catching a
 linear search per block or token. This guards against large regressions in
 these two cases. It does not measure editor latency.
 
-Run `npm run bench:incremental -- --runs 7` to measure the tradeoff in Chromium.
-Two mounted React roots share each decoded Manual snapshot. The preview finds
-the edited page title and caches nodes for cursor tracking. The full renderer
-gets the changed heading for free and rebuilds on every update. Both must show
-the new title, the same change marker and the expected focus after each commit.
-For each version both roots render the edit, then both move the cursor to
-the first section. After **each phase** the benchmark compares the full DOM
-subtrees outside the timed commits. This checks structure, attributes and text.
-Event handlers, browser focus and paint require separate checks.
+Run `npm run bench:incremental` to measure eight pairs per page in Chromium
+with change highlighting off, the editor default. Run
+`npm run bench:incremental -- --highlight-changes` to include comparison with
+the previous snapshot. Pass `--runs N` after the npm separator to change the
+sample count. Even counts balance which renderer goes first.
+
+Two mounted React roots share each decoded Manual snapshot. The preview
+caches nodes for cursor tracking and, when highlighting is on, finds the
+edited page title. The full renderer gets the changed heading for free and
+rebuilds on every update. Both roots render the edit, then both move the
+cursor to the first section. After **each phase** we check the title, focus
+marker and presence or absence of change markers, then compare the DOM
+subtrees outside the timed commits. This checks structure, attributes and
+text. Event handlers, browser focus and paint require separate checks.
+
+In CI, `npm run test:reference-manual` runs the same checks on the Introduction
+in both modes, with a mount, one edit and their cursor moves. It collects no
+timings.
 
 To see whether one move pays for setup, subtract the preview's combined edit
 and cursor time from the full renderer's combined time **for the same version**.
 The `paired` section of `_out/bench/incremental/samples.json` reports the median
 of these differences in milliseconds and the number of strictly positive
 differences (wins). Positive savings favor reuse. Subtracting the two separate
-medians can give a different answer. Raw samples remain in `results`.
+medians can give a different answer. Raw samples remain in `results`. The
+highlighted run uses `_out/bench/incremental-highlighted/samples.json` so
+both measurements can coexist.
 
-This scenario enables change highlighting, which is off by default in the editor.
-It uses a two-entry source map and a known heading edit. Timing covers rendering
+The benchmark uses a two-entry source map and a known heading edit. Timing covers rendering
 through React commit and excludes decoding, editor transport and paint. Root
 order alternates by version. The mount and two warmup versions are discarded.
 These timings are local evidence and have no CI threshold.

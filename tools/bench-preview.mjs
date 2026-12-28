@@ -10,13 +10,17 @@ import { serveDemo, stageProgram } from "./demo.mjs";
 import { pages } from "../tests/reference-manual/pages.mjs";
 
 const { values } = parseArgs({ options: {
-  runs: { type: "string", default: "7" }, incremental: { type: "boolean" },
+  runs: { type: "string" }, incremental: { type: "boolean" },
+  "highlight-changes": { type: "boolean", default: false },
 } });
 const mode = values.incremental ? "incremental" : "preview";
-const runs = Number(values.runs);
+const highlightChanges = values["highlight-changes"];
+if (highlightChanges && !values.incremental) throw Error("--highlight-changes requires --incremental");
+const runs = Number(values.runs ?? (values.incremental ? 8 : 7));
 if (!Number.isSafeInteger(runs) || runs < 1) throw Error("Expected a positive integer for --runs");
 const cwd = resolve(".local/reference-manual");
-const site = resolve("_out/bench", mode);
+const site = resolve("_out/bench", highlightChanges ? "incremental-highlighted" : mode);
+if (values.incremental) console.log("Change highlighting", highlightChanges ? "on" : "off");
 const run = args => execFileSync("lake", args, { cwd, stdio: "inherit" });
 execFileSync("node", ["tools/setup-reference-manual.mjs"], { stdio: "inherit" });
 run(["build", "CastManualPreview", ...pages.map(p => "+" + p.module + ":olean")]);
@@ -43,7 +47,7 @@ let chromiumVersion;
   page.on("pageerror", error => errors.push(error));
   await page.goto(url);
   for (const { name } of pages) {
-    results[name] = await page.evaluate(([name, runs]) => window.measure(name, runs), [name, runs]);
+    results[name] = await page.evaluate(args => window.measure(...args), [name, runs, highlightChanges]);
     if (errors.length) break;
   }
 }
@@ -65,4 +69,5 @@ for (const [name, samples] of Object.entries(results)) {
     console.log(name, "median paired savings", medianSavedMs.toFixed(1), "ms, incremental wins", `${wins}/${runs}`);
   }
 }
-await writeFile(resolve(site, "samples.json"), JSON.stringify({ chromium: chromiumVersion, results, paired }, null, 2));
+await writeFile(resolve(site, "samples.json"), JSON.stringify({ chromium: chromiumVersion,
+  highlightChanges: values.incremental ? highlightChanges : undefined, results, paired }, null, 2));
