@@ -267,6 +267,21 @@ async function checkReplies(createPage) {
     check(state.lastGood === first && state.status.kind === "loading",
       "a queued version below the live floor cannot displace the displayed page");
 
+    // A standalone host can replace the selection without aborting it.
+    // Batch the reply and render together, before effect cleanup retires it.
+    await settle(() => replace(2));
+    const prior = selection;
+    decoded = false;
+    await settle(async () => {
+      calls.at(-1).resolve(previewReply(uri, 2));
+      await Promise.resolve();
+      check(decoded && state.lastGood === first, "swap selections after decode and before commit");
+      selection = { ...prior, expectedVersion: 3 };
+      render();
+    });
+    check(!prior.signal.aborted && state.status.kind === "loading" && state.lastGood === first,
+      "the new selection rejects a queued reply even when both share a live signal");
+
     // A foreign callback can replace the selection before the decoder returns.
     await settle(() => replace(2));
     const superseded = calls.at(-1);

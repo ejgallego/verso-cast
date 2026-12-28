@@ -132,16 +132,33 @@ async function checkHistory(createPage) {
     owner.change(version);
     owner.progress(version, false);
   });
+  function reconnect() {
+    const count = calls.length;
+    flushSync(() => { mode = "hidden"; render(); });
+    flushSync(() => { mode = "visible"; render(); });
+    check(calls.length === count + 1, "reveal starts one new request");
+  }
+  async function waitForCommit(ready, description) {
+    for (let i = 0; i < 120; i++) {
+      if (ready()) return;
+      await new Promise(requestAnimationFrame);
+    }
+    throw Error("No commit for " + description);
+  }
+  async function queueReply(version) {
+    const request = calls.at(-1), before = decodes, displayedPage = state.lastGood;
+    request.resolve(previewReply(uri, version));
+    await Promise.resolve();
+    check(decodes === before + 1 && state.lastGood === displayedPage, "interrupt after decode and before commit");
+    return request;
+  }
   async function deliver(version) {
     const reply = previewReply(uri, version);
     reply.document.content = [paragraph("text")];
     const before = state;
     calls.at(-1).resolve(reply);
-    for (let i = 0; i < 120; i++) {
-      if (state !== before && state.matchesSelection && state.lastGood.version === version) return;
-      await new Promise(requestAnimationFrame);
-    }
-    throw Error("No commit for version " + version);
+    await waitForCommit(() => state !== before && state.matchesSelection && state.lastGood.version === version,
+      "version " + version);
   }
   let detach;
   try {
@@ -150,30 +167,40 @@ async function checkHistory(createPage) {
     });
     await deliver(1);
     edit(2);
-    const queued = calls.at(-1);
-    queued.resolve(previewReply(uri, 2));
-    await Promise.resolve();
-    check(decodes === 2 && state.lastGood.version === 1, "replace after decode and before commit");
+    const queued = await queueReply(2);
     edit(3);
     await deliver(3);
     check(queued.abortSignal.aborted && !displayed.includes(2) && state.previousGood?.version === 1,
       "a superseded candidate cannot be displayed or become the comparison page");
 
+    // Restart a setup after decode on the same live selection. A normal
+    // priority render drains the queued reply before we answer the new RPC.
+    edit(4);
+    const retired = await queueReply(4);
+    reconnect();
+    const before = state;
+    render();
+    await waitForCommit(() => state !== before, "the reconnected request");
+    check(retired.abortSignal.aborted && !selection.signal.aborted &&
+      !displayed.includes(4) && selection.notifiedAt !== undefined,
+      "a retired setup cannot publish or consume the edit on reconnect");
+    await deliver(4);
+    check(state.previousGood?.version === 3, "only the live reply advances history");
+
     // Activity restarts the request on the same selection after it consumed the edit.
     check(selection.notifiedAt === undefined, "committing the edit clears its timestamp");
-    const count = calls.length;
-    flushSync(() => { mode = "hidden"; render(); });
-    flushSync(() => { mode = "visible"; render(); });
-    check(calls.length === count + 1, "reveal starts one new request");
-    await deliver(3);
+    reconnect();
+    await deliver(4);
+    check(state.previousGood?.version === 3, "a v4 refresh still compares against v3");
     const samples = Array.from(div.querySelectorAll("[data-verso-sample-nanos]"), tick => tick.title);
-    check(samples.length === 3 && samples[1].startsWith("Last edit · v3") &&
-      samples[2].startsWith("Refresh · v3"), "one measurement per edit, got " + samples);
+    check(samples.length === 4 && samples[1].startsWith("Last edit · v3") &&
+      samples[2].startsWith("Last edit · v4") && samples[3].startsWith("Refresh · v4"), "one measurement per edit, got " + samples);
 
     const block = div.querySelector("article [data-verso-block]");
     const reveal = () => block.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     reveal();
-    owner.change(4);
+    check(reveals.length === 1, "a double-click on the current page reveals its source");
+    owner.change(5);
     reveal();
     check(reveals.length === 1, "an edit disables navigation before React replaces the panel");
   } finally {

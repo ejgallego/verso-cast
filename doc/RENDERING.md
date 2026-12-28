@@ -380,6 +380,12 @@ inside queued updates. A hidden Suspense tree keeps its request. Replacing
 or removing the page invalidates the request before the next layout effects
 run, even while passive cleanup is still pending.
 
+Custom RPC adapters should return ordinary Promises, as Infoview does.
+Do not wrap reply delivery in `React.startTransition`. When React replays a
+low-priority update after a later edit has retired the selection, the preview
+can fall back to an older comparison page. This limitation affects displayed
+history and change highlighting. The selection signal still gates live actions.
+
 A new `page` component type remounts the entire page state,
 so a replacement runtime cannot receive the old runtime's snapshot. Unmount
 before disposing the runtime. Non-blank RPC `invalidParams` messages reach
