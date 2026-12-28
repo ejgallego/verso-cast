@@ -14,11 +14,19 @@ const { Boundary, useBoundarySignal } = createBoundary(React, {
     caught.push({ errorName: error.name, message: error.message, name, resetKey }),
 });
 
-// A Verso Run placement: starts work for its source, cancelled by the boundary's signal.
+// A page can change while the individual placement keeps its reset key.
+const RunPage = React.createContext(null);
 const runs = [];
 function RunPlacement({ id, source, attributes }) {
-  const signal = useBoundarySignal();
-  React.useEffect(() => { runs.push({ id, source, signal }); }, [signal, id, source]);
+  const parent = useBoundarySignal();
+  const page = React.useContext(RunPage);
+  React.useEffect(() => {
+    if (page === null || parent.aborted) return;
+    const task = new AbortController();
+    const signal = AbortSignal.any([parent, task.signal]);
+    runs.push({ source, page, parent, signal });
+    return () => task.abort();
+  }, [parent, id, source, page]);
   return h("section", { ...attributes, "data-run": id }, `run ${id}: ${source}`);
 }
 
@@ -181,13 +189,17 @@ function hydrate(serverHtml) {
 window.castHost = Object.freeze({
   runtime: document.documentElement.dataset.runtime,
   version: React.version,
-  render(version, focus = "") {
+  render(version, focus = "", page = 1) {
     root.render(h(React.StrictMode, null,
-      h(Commit, { revision: ++revision }, h(View, { version, focus }))));
+      h(RunPage.Provider, { value: page },
+        h(Commit, { revision: ++revision }, h(View, { version, focus })))));
     return revision;
   },
   committed: () => committed,
-  runs: () => runs.map(({ id, source, signal }) => ({ id, source, aborted: signal?.aborted ?? null })),
+  runs: () => runs.map(({ source, page, parent, signal }) => ({
+    source, page, aborted: signal.aborted, parentAborted: parent.aborted,
+    sameParent: parent === runs.at(-1).parent,
+  })),
   layouts: () => layouts,
   graphRenders: () => graphRenders,
   caught: () => caught.slice(),

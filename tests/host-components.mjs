@@ -178,9 +178,8 @@ async function check(name) {
   await page.waitForFunction(() => window.castHost);
   const version = await page.evaluate(() => window.castHost.version);
   const label = name === "preact" ? "preact/compat" : `${name} (${version})`;
-  const show = async (version, focus = "") => {
-    const revision = await page.evaluate(([version, focus]) => window.castHost.render(version, focus),
-      [version, focus]);
+  const show = async (...args) => {
+    const revision = await page.evaluate(args => window.castHost.render(...args), args);
     await page.waitForFunction(revision => window.castHost.committed() >= revision, revision);
   };
   const runs = () => page.evaluate(() => window.castHost.runs());
@@ -213,7 +212,7 @@ async function check(name) {
     `${label}: a memoized component wraps the extension's rendered children`);
   assert.match(await page.locator("#app").textContent(), /\[block extension: absent\][^]*\[block extension: toString\]/);
   assert.deepEqual((await liveRun("#eval 1")).map(run => run.source), ["#eval 1"],
-    `${label}: one live run; StrictMode's simulated unmount aborted the others`);
+    `${label}: one live run after setup, including Strict Mode replay`);
 
   await settle();
   const started = (await runs()).length;
@@ -260,7 +259,9 @@ async function check(name) {
   assert.equal(await note.locator("small").textContent(), "Note 1", "reset keeps a healthy child mounted");
   await page.waitForFunction(() => document.querySelector("section[data-run=p1]")?.textContent === "run p1: #eval 2");
   assert.deepEqual((await liveRun("#eval 2")).map(run => run.source), ["#eval 2"],
-    `${label}: a new source key aborts the old signal and starts one run`);
+    `${label}: a new source key starts one run`);
+  assert.ok((await runs()).filter(run => run.source === "#eval 1").every(run => run.parentAborted),
+    `${label}: resetting the source aborts the old boundary signal`);
 
   const noteError = page.locator('[role=alert][data-verso-host=lean-note]');
   await show(4, notePath);
@@ -286,9 +287,20 @@ async function check(name) {
   await show(9);
   await note.locator("strong", { hasText: "Note 9" }).waitFor();
 
-  await page.evaluate(() => window.castHost.unmount());
-  assert.deepEqual((await runs()).filter(run => !run.aborted), [],
-    `${label}: unmounting aborts the live signal, at once`);
+  await show(9, "", 2);
+  await page.waitForFunction(() => window.castHost.runs().some(run => run.page === 2));
+  const updated = await runs();
+  assert.ok(updated.at(-2).sameParent && !updated.at(-2).parentAborted,
+    `${label}: changing the page keeps the placement's boundary alive`);
+  assert.deepEqual(updated.filter(run => !run.aborted).map(run => run.page), [2],
+    `${label}: effect cleanup stops work for the previous page`);
+
+  const removed = await page.evaluate(() => {
+    window.castHost.unmount();
+    return window.castHost.runs();
+  });
+  assert.ok(removed.every(run => run.aborted && run.parentAborted),
+    `${label}: unmount aborts both task and boundary signals before returning`);
 
   await page.evaluate(() => window.castHost.checkInvalidProps());
   for (const name of ["legacy", "array"]) {

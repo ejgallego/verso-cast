@@ -976,18 +976,36 @@ Loading a component's code (dynamic `import`, asset URLs, CSP) and the services
 a component needs stay with the host: register the loaded component, and close
 over services when creating it, or provide them through the host's own React
 context around the rendered document. Per-page values, such as a Verso Run
-page and whether it matches the editor, belong in that context. An edit can
-update all placements without changing their individual reset keys.
+page and whether it matches the editor, belong in that context.
+
+An edit invalidates the displayed selection before React renders the new
+page. A placement with the same reset key keeps its boundary, and a change
+to its description can restart the effect on the same page. Stop work on
+the first of these three events. Here `page` is `state.lastGood`, and the
+host supplies `startTask`, which stops work when its signal aborts.
 
 ```js
 const RunPageContext = React.createContext(null);
 root.render(<RunPageContext.Provider value={{ page, matchesSelection }}>{document}</RunPageContext.Provider>);
 function RunPlacement({ description, attributes }) {
-  const { page } = React.useContext(RunPageContext);
-  const signal = useBoundarySignal();
-  // ...
+  const { page, matchesSelection } = React.useContext(RunPageContext);
+  const parent = useBoundarySignal();
+  React.useEffect(() => {
+    if (!matchesSelection || !page || !parent) return;
+    const task = new AbortController();
+    const signal = AbortSignal.any([parent, page.selection.signal, task.signal]);
+    if (signal.aborted) return;
+    startTask(page, description, signal);
+    return () => task.abort();
+  }, [page, matchesSelection, description, parent]);
+  return <section {...attributes} />;
 }
 ```
+
+Check the combined signal again immediately before publishing an asynchronous
+result. For a live user action, check both `matchesSelection` and the displayed
+page's selection signal. An event handler can still see the previous render's
+flag after the editor has aborted the selection.
 
 ## Identities and retained state
 
