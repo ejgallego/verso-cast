@@ -16,6 +16,7 @@ meta import all VersoCast.Manual.Preview.Panel
 meta import all VersoCast.Manual.Preview.Policy
 meta import all VersoCast.Manual.Preview.State
 meta import all VersoCast.Manual.Preview.Timing
+meta import all VersoCast.Manual.Preview.TimingView
 meta import all VersoCast.Highlighting
 meta import all VersoCast.Renderer
 meta import all VersoCast.Renderer.Style
