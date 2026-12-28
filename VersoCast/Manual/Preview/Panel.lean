@@ -65,9 +65,7 @@ def create : RuntimeM (FunctionComponent (Props.WithData Info)) := do
     | .loading => return loading
     | .error text => text.toJs
     | .idle => return waiting
-    | .ready =>
-      if !info.current then return waiting
-      return if info.hasErrors then errors else empty
+    | .ready => return if info.hasErrors then errors else empty
   let retryLabel ← js#"Retry"
   let debugLabel ← js#" Debug"
   let followLabel ← js#" Follow cursor"

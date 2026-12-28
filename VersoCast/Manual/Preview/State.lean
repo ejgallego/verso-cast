@@ -248,7 +248,16 @@ def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snap
     usePageCommit (← Js.Object.get props (← js#"owner")) selection
       (if current then state.latest.map (·.version) else none) status
     let update := if current || status matches .error _ then state.update else none
-    let info : Panel.Info := { status, current, hasErrors := current && state.latest.any (·.hasErrors) }
+    -- A cursor render can still pass a retired selection. Hide its message
+    -- without changing the request outcome used by custom panels and retry.
+    let panelStatus ← match status, selection with
+      | .ready, _ => pure (if current then status else .idle)
+      | _, some selected => do
+        if ← Browser.DomM.toRuntime (Browser.AbortSignal.aborted selected.signal) then
+          pure Status.idle
+        else pure status
+      | _, none => pure Status.idle
+    let info : Panel.Info := { status := panelStatus, current, hasErrors := current && state.latest.any (·.hasErrors) }
     let result ← js%{ "panel" := panel, "panelData" := (← LeanRef.toJSL info),
       "view" := view, "lastGood" := (← Js.Nullable.ofOption (state.latest.map (·.props))),
       "previousGood" := (← Js.Nullable.ofOption (state.previous.map (·.props))),

@@ -111,7 +111,7 @@ async function checkHistory(createPage) {
   let decodes = 0, selection, state, mode = "visible";
   const page = createPage(() => { decodes++; });
   const session = { call(_method, _params, { abortSignal }) {
-    return new Promise(resolve => calls.push({ resolve, abortSignal }));
+    return new Promise((resolve, reject) => calls.push({ resolve, reject, abortSignal }));
   } };
   const div = document.body.appendChild(document.createElement("div"));
   const root = createRoot(div);
@@ -200,17 +200,29 @@ async function checkHistory(createPage) {
     const reveal = () => block.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     reveal();
     check(reveals.length === 1, "a double-click on the current page reveals its source");
-    const displayedSelection = selection;
-    owner.change(5);
-    reveal();
-    check(reveals.length === 1, "an edit disables navigation before React replaces the panel");
-
-    // An urgent cursor render may still have the retired selection as a prop.
-    // Keep the request outcome but tell the reader why the page is disabled.
-    flushSync(() => render(displayedSelection));
-    check(state.status.kind === "ready" && !state.matchesSelection &&
-      div.querySelector('header [role="status"]').textContent === "Waiting for a page…",
-      "a retained page shows a waiting status immediately after invalidation");
+    // An urgent cursor render may still pass the previous selection. Retain
+    // the request outcome for custom panels, but retire its header message.
+    const message = () => div.querySelector('header [role="status"]').textContent;
+    function retire(version, kind, liveText, beforeRender) {
+      const previous = selection, count = calls.length;
+      check(state.status.kind === kind && message() === liveText, "live header for " + kind);
+      owner.change(version);
+      beforeRender?.();
+      flushSync(() => render(previous));
+      check(previous.signal.aborted && state.status.kind === kind && !state.matchesSelection &&
+        state.lastGood.version === 4 && message() === "Waiting for a page…" && calls.length === count,
+        "retiring a " + kind + " request clears its header without starting a request");
+    }
+    retire(5, "ready", "", () => {
+      reveal();
+      check(reveals.length === 1, "an edit disables navigation before React replaces the panel");
+    });
+    flushSync(() => owner.progress(5, false));
+    retire(6, "loading", "Loading page…");
+    flushSync(() => owner.progress(6, false));
+    calls.at(-1).reject({ code: -32602, message: "Bad version" });
+    await waitForCommit(() => state.status.kind === "error", "failed request");
+    retire(7, "error", "Bad version");
   } finally {
     detach?.();
     root.unmount();

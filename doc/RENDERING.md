@@ -282,9 +282,14 @@ import { useEffect, useState } from "react";
 import { createPreviewDocument, Preview, PreviewContent, PreviewTiming } from "verso-cast/preview";
 
 function Panel({ state, debug, cursor, highlightChanges }) {
+  // Keep the last cursor for the displayed page during a refresh.
+  const [held, setHeld] = useState(null);
+  const current = state.matchesSelection && cursor != null;
+  if (current && (held?.line !== cursor.line || held?.character !== cursor.character))
+    setHeld({ line: cursor.line, character: cursor.character });
   return <>
     <PreviewTiming state={state} visible={debug} />
-    <PreviewContent state={state} debug={debug} cursor={cursor}
+    <PreviewContent state={state} debug={debug} cursor={current ? cursor : held}
       highlightChanges={highlightChanges} />
   </>;
 }
@@ -348,8 +353,10 @@ carries the accepted `value`, `version`, advisory `hasErrors` and originating
 `selection`. Use its session and signal with the displayed snapshot. Require
 both `state.matchesSelection` and a live `state.lastGood.selection.signal`
 for live actions. After an edit, the last request can still be `ready`
-while `matchesSelection` is already false. The default panel shows
-“Waiting for a page…” during that gap. A hidden Suspense subtree can
+while `matchesSelection` is already false. If React renders with a retired
+selection, the default panel shows “Waiting for a page…” even if that
+request was loading or failed. A live request still shows its loading
+message or error. A hidden Suspense subtree can
 receive a reply while its layout effects are disconnected.
 
 `bridge.locate(data, path)` returns `{found, range}`: the LSP range of the
