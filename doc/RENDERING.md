@@ -368,12 +368,15 @@ module. The owner aborts the selection synchronously on replacement. Stop
 execution owners at the same boundary. When the exact version is unknown,
 the live `minVersion` still applies before decoding and publishing.
 
-Lean uses a separate abortable passive effect for each request. Native guards
-on both Promise branches prevent entry into a retired runtime. A small React
-insertion effect maintains the committed attempt identity. This is a tested
-React 19 assumption. A layout cleanup would lose replies while hidden and a
-passive cleanup alone could permit decoding after removal. Abort stays in
-passive cleanup. A new `page` component type remounts the entire page state,
+The Lean page uses VIR's `UI.React.useCommittedEffect` for each request.
+VIR gives each setup a fresh signal linked to the selection. Native guards
+prevent both Promise handlers and their recovery callback from entering a
+retired runtime. Cast checks `isCurrent` before decoding, after decoding and
+inside queued updates. A hidden Suspense tree keeps its request. Replacing
+or removing the page invalidates the request before the next layout effects
+run, even while passive cleanup is still pending.
+
+A new `page` component type remounts the entire page state,
 so a replacement runtime cannot receive the old runtime's snapshot. Unmount
 before disposing the runtime. Non-blank RPC `invalidParams` messages reach
 the panel. Other request failures use a generic message. If processing a

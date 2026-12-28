@@ -204,21 +204,14 @@ async function checkReplies(createPage) {
     }
 
     // Abort inside the first handler, before its rejected promise runs catch.
-    // Even a stale recovery that never publishes would read selection.signal
-    // through attempt.current() if it reentered Lean.
     await settle(replace);
     const { signal } = controller;
-    let recoveredAfterAbort = false;
     await deliver({ ...good, get uri() {
       controller.abort();
-      Object.defineProperty(selection, "signal", { get() {
-        recoveredAfterAbort = true;
-        return signal;
-      } });
       throw Error("retired during reply");
     } });
-    check(signal.aborted && !recoveredAfterAbort && state.lastGood === first,
-      "aborted recovery must not reenter the preview");
+    check(signal.aborted && state.lastGood === first && state.status.kind !== "error",
+      "aborted recovery must preserve the previous page without reporting an error");
 
     const fallback = "Could not load this page. Showing the last successful preview, if any.";
     for (const [error, message] of [

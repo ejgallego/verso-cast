@@ -91,27 +91,21 @@ def createDecoder : RuntimeM Decoder := do
 
 def documentMethod : RuntimeM Js.String := js#"VersoCast.Manual.Preview.Server.document"
 
-abbrev Setup := EffectCallback
-
-/-- A fresh signal per passive setup, including StrictMode replays. Native
-cleanup and all pre-entry guards remain usable after runtime retirement. -/
-def prepareRequest (method : Js.String) (session : Infoview.RpcSession)
-    (owner : Browser.AbortSignal) (params : Js.Any)
+def runRequest (method : Js.String) (session : Infoview.RpcSession)
+    (signal : Browser.AbortSignal) (params : Js.Any)
     (resolve : Js.Object → RuntimeM Unit) (reject : Js.Any → RuntimeM Unit)
-    (onException : RuntimeM Unit) : RuntimeM Setup :=
-  EffectCallback.ofLean fun attempt => do
-    let signal ← Browser.AbortSignal.any (← js#[owner, attempt])
-    if ← Browser.AbortSignal.aborted signal then return
-    let options ← Infoview.ClientRequestOptions.empty
-    Infoview.ClientRequestOptions.setAbortSignal options signal
-    let pending : Js.Promise Js.Object ← Infoview.RpcSession.callWithOptions session method params options
-    let handled ← Browser.DomM.onSettled pending
-      (fun value => resolve value) (fun error => do reject (← error.toJs)) (signal := signal)
-    -- A throw in either handler rejects the chained Promise. Never inspect
-    -- that exception here: even reading a foreign property can throw again.
-    let recover ← Js.Function.ofLeanVoid fun (_ : Js.Any) => onException
-    let guarded ← Browser.AbortSignal.unlessAborted signal recover
-    -- The native void guard returns undefined, including after abort.
-    discard <| Js.Promise.catchValue handled (JsHandleView.unsafeCast guarded)
+    (onException : RuntimeM Unit) : Browser.DomM Unit := do
+  if ← Browser.AbortSignal.aborted signal then return
+  let options ← Infoview.ClientRequestOptions.empty
+  Infoview.ClientRequestOptions.setAbortSignal options signal
+  let pending : Js.Promise Js.Object ← Infoview.RpcSession.callWithOptions session method params options
+  let handled ← Browser.DomM.onSettled pending
+    (fun value => resolve value) (fun error => do reject (← error.toJs)) (signal := signal)
+  -- A throw in either handler rejects the chained Promise. Never inspect
+  -- that exception here: even reading a foreign property can throw again.
+  let recover ← Js.Function.ofLeanVoid fun (_ : Js.Any) => onException
+  let guarded ← Browser.AbortSignal.unlessAborted signal recover
+  -- The native void guard returns undefined, including after abort.
+  discard <| Js.Promise.catchValue handled (JsHandleView.unsafeCast guarded)
 
 end VersoCast.Manual.Preview

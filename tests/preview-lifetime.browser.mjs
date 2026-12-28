@@ -9,10 +9,11 @@ const check = (condition, message) => { if (!condition) throw Error(message); };
 
 export async function checkLifetime() {
   const { replaced, removed, reply } = await withPreviewRuntime(exerciseLifetime);
-  // Invoke both native handlers after disposal. Any entry into the retired
+  // Invoke all three native handlers after disposal. Any entry into the retired
   // interpreter throws here, without a chained catch hiding the failure.
   replaced.resolve(reply);
   removed.reject(Error("late failure"));
+  removed.recover(Error("late handler failure"));
   return "React " + React.version + " production: removal, Suspense reveal and disposal PASS";
 }
 
@@ -23,8 +24,9 @@ function exerciseLifetime(createPage) {
   // in this interval when React yields before passive cleanup.
   const session = { call(_method, _params, { abortSignal }) {
     return { then(resolve, reject) {
-      requests.push({ resolve, reject, abortSignal });
-      return Promise.resolve();
+      const request = { resolve, reject, abortSignal };
+      requests.push(request);
+      return { catch(recover) { request.recover = recover; return Promise.resolve(); } };
     } };
   } };
   const selection = { uri: "file:///Page.lean", session, signal: new AbortController().signal };
@@ -78,6 +80,8 @@ function exerciseLifetime(createPage) {
     show(false, { ...selection });
     replaced = requests.at(-1);
     show(false);
+    check(div.textContent === "loading" && owner.commits.length === 1,
+      "returning to the original selection starts a new request without recommitting the old page");
     // A different page implementation can reuse the live selection. Deliver
     // the outgoing reply during the new page's layout, before passive cleanup.
     const old = requests.at(-1);
