@@ -31,7 +31,6 @@ private structure Selection where
   signal : Browser.AbortSignal
   uri : Js.String
   request : Request
-  notified? : Option Nat
 
 /-- The memoized selection snapshot doubles as the request identity. -/
 private abbrev Attempt := JSL (Option Selection)
@@ -88,7 +87,7 @@ private def readTrigger (cause : Js.Any) : RuntimeM Trigger := do
 
 /-- Read one snapshot per attempt. Standalone Preview callers can also
 supply a selection directly, without an editor owner. -/
-private def Selection.read (source notified : Js.Any) : RuntimeM (Option Selection) := do
+private def Selection.read (source : Js.Any) : RuntimeM (Option Selection) := do
   if ← missing source then return none
   let signal : Browser.AbortSignal := JsHandleView.unsafeCast (← Js.Object.get source (← js#"signal"))
   if ← Browser.DomM.toRuntime (Browser.AbortSignal.aborted signal) then return none
@@ -103,7 +102,7 @@ private def Selection.read (source notified : Js.Any) : RuntimeM (Option Selecti
   return some {
     source, uri, request := { expectedVersion?, trigger, pendingEdit }
     session := JsHandleView.unsafeCast (← Js.Object.get source (← js#"session"))
-    signal, notified? := ← natField? notified }
+    signal }
 
 /-- A display commit can raise the floor without changing the selection.
 Read it live, including during render when the attempt has yet to commit. -/
@@ -114,23 +113,34 @@ private def Selection.eligible (s : Selection) (version : Nat) : RuntimeM Bool :
   if ← Browser.DomM.toRuntime (Browser.AbortSignal.aborted s.signal) then return false
   return s.request.accepts minimum version
 
-/-- Check again inside the updater. A replacement can commit while the update
-is waiting in React. -/
-private def publish (setter : StateSetter (JSL State)) (valid : RuntimeM Bool)
-    (change : State → State) : RuntimeM Unit := do
-  unless ← valid do return
-  let update ← Js.Function.ofLean fun previous => do
-    unless ← valid do return previous
-    LeanRef.toJSL (change (← LeanRef.fromJSL previous))
-  Js.Function.callVoid setter (SetStateAction.ofUpdater update)
+/-- A decoded response is only a candidate. React may process it during
+a later render, after the host has retired the selection or raised its floor. -/
+private structure Candidate where
+  attempt : Attempt
+  valid : RuntimeM Bool
+  result : Except String Loaded
+  update : JSL Update
 
-private def failure (setter : StateSetter (JSL State)) (attempt : Attempt)
-    (current : RuntimeM Bool) (kind message : String) : RuntimeM Unit := do
-  let update ← LeanRef.toJSL (Update.failure kind)
-  publish setter current fun old => { old with attempt, error := some message, update := some update }
+private def State.applyCandidate (old : State) (candidate : Candidate) : State :=
+  match candidate.result with
+  | .ok page => old.accept candidate.attempt page candidate.update
+  | .error message =>
+    { old with attempt := candidate.attempt, error := some message, update := some candidate.update }
+
+private abbrev Publish := ReducerDispatch (JSL State) (JSL Candidate)
+
+private def publish (dispatch : Publish) (attempt : Attempt) (valid : RuntimeM Bool)
+    (result : Except String Loaded) (measurement : Update) : RuntimeM Unit := do
+  unless ← valid do return
+  let candidate : Candidate := { attempt, valid, result, update := ← LeanRef.toJSL measurement }
+  Js.Function.callVoid dispatch (← LeanRef.toJSL candidate)
+
+private def failure (dispatch : Publish) (attempt : Attempt)
+    (current : RuntimeM Bool) (kind message : String) : RuntimeM Unit :=
+  publish dispatch attempt current (.error message) (.failure kind)
 
 private def startRequest (decode : Decoder) (method : Js.String) (attempt : Attempt)
-    (clock : Clock) (setter : StateSetter (JSL State)) (selected : Selection)
+    (notified? : Option Nat) (clock : Clock) (dispatch : Publish) (selected : Selection)
     (signal : Browser.AbortSignal) (isCurrent : Browser.DomM Bool) : Browser.DomM Unit := do
   let current := isCurrent.toRuntime
   unless ← isCurrent do return
@@ -138,7 +148,7 @@ private def startRequest (decode : Decoder) (method : Js.String) (attempt : Atte
   let params ← Js.Object.empty
   if let some expected := selected.request.expectedVersion? then
     Js.Object.set params (← js#"expectedVersion") (← JsValue.ofFloat expected.toFloat)
-  let fail := failure setter attempt current
+  let fail := failure dispatch attempt current
   let receive (reply : Js.Object) : RuntimeM Unit := do
     unless ← current do return
     let received? ← readClock clock
@@ -155,13 +165,12 @@ private def startRequest (decode : Decoder) (method : Js.String) (attempt : Atte
       unless ← selected.eligible page.version do return
       let timing : Timing := {
         version := page.version, server := ← serverPhases reply
-        notified? := selected.notified?, requested?, received?, decoded? }
-      let update ← LeanRef.toJSL (Update.success timing)
+        notified?, requested?, received?, decoded? }
       let props ← js%{ "value" := (← LeanRef.toJSL snapshot), "selection" := selected.source,
         "version" := (← JsValue.ofFloat page.version.toFloat), "hasErrors" := (← JsValue.ofBool page.hasErrors) }
       let loaded : Loaded := ⟨page.uri, page.version, page.hasErrors, props⟩
       let valid := do return (← selected.eligible page.version) && (← current)
-      publish setter valid fun old => old.accept attempt loaded update
+      publish dispatch attempt valid (.ok loaded) (.success timing)
   runRequest method selected.session signal (Js.erase params) receive
     (fun error => do if ← current then fail "failed" (← rejection error))
     (fail "failed" "Could not process the preview response.")
@@ -220,27 +229,38 @@ def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snap
   let method ← documentMethod
   let timing ← createTiming
   let panel ← Panel.create
-  let init ← Js.Function.ofLean0 do
-    LeanRef.toJSL ({ attempt := ← LeanRef.toJSL (none : Option Selection) } : State)
+  let initial ← LeanRef.toJSL ({ attempt := ← LeanRef.toJSL (none : Option Selection) } : State)
   FunctionComponent.ofLean fun props => do
     let source ← Js.Object.get props (← js#"selection")
     let clock : Clock := JsHandleView.unsafeCast (← Js.Object.get props (← js#"clock"))
-    js#let (saved, setter) ← Hooks.useState init
-    let state : State ← LeanRef.fromJSL saved
     -- Returning to the same selection after a gap still starts a fresh request.
     let make ← Js.Function.ofLean0 do
-      LeanRef.toJSL (← Selection.read source (← Js.Object.get props (← js#"notified")))
+      LeanRef.toJSL (← Selection.read source)
     let attempt : Attempt ← Hooks.useMemo make (← deps#[source])
     let selection ← LeanRef.fromJSL attempt
+    -- A state updater can run eagerly on dispatch, before a synchronous edit
+    -- overtakes the reply. Reconcile against the attempt of this render.
+    let reduce ← Js.Function.ofLean2 fun (previous : JSL State) (raw : JSL Candidate) => do
+      let action : Candidate ← LeanRef.fromJSL raw
+      unless ← Js.strictEqual action.attempt attempt do return previous
+      unless ← action.valid do return previous
+      LeanRef.toJSL (State.applyCandidate (← LeanRef.fromJSL previous) action)
+    js#let (saved, dispatch) ← Hooks.useReducer reduce initial
+    let state : State ← LeanRef.fromJSL saved
     UI.React.useCommittedEffect (deps := ← deps#[attempt]) (signal := selection.map (·.signal))
       (onSetupError := some fun _ => do
         if let some selected := selection then
           let current : RuntimeM Bool := do
             return !(← Browser.DomM.toRuntime (Browser.AbortSignal.aborted selected.signal))
-          failure setter attempt current "failed" "Could not start the preview request")
+          failure dispatch attempt current "failed" "Could not start the preview request")
       fun signal isCurrent => do
         if let some selected := selection then
-          startRequest decode method attempt clock setter selected signal isCurrent
+          -- Activity can restart the effect on the same selection after
+          -- commit has consumed the edit. Read once per setup, never per render.
+          let read : Js.Function1 Js.Any Js.Any :=
+            JsHandleView.unsafeCast (← Js.Object.get props (← js#"readNotified"))
+          let notified? ← natField? (← Js.Function.call read selected.source)
+          startRequest decode method attempt notified? clock dispatch selected signal isCurrent
     let same ← Js.strictEqual attempt state.attempt
     let status : Status := match selection, same, state.error with
       | none, _, _ => .idle

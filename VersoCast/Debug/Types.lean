@@ -55,7 +55,7 @@ structure Sample where
 /-- What the panel displays: the last completed update, plus context. -/
 structure Report where
   measurement? : Option Measurement := none
-  /-- Short facts, such as the update's payload size: values beside the total,
+  /-- Short facts about the update. Values appear beside the total and
   keys on hover. -/
   details : Array (String × String) := #[]
   /-- Warnings about the measurement, always shown. Explanations belong in

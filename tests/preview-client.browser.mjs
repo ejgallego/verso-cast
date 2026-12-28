@@ -253,6 +253,20 @@ async function checkReplies(createPage) {
     check(!selection.signal.aborted && !state.matchesSelection && state.lastGood === first,
       "a higher live floor prevents a decoded page entering history");
 
+    // Queue the update without replacing the selection. Only a live check
+    // when React processes the action can see this higher floor.
+    await settle(() => replace(2));
+    let decoded = false;
+    duringDecode = () => { decoded = true; };
+    await settle(async () => {
+      calls.at(-1).resolve(previewReply(uri, 2));
+      await Promise.resolve();
+      check(decoded && state.lastGood === first, "raise the floor between decode and render");
+      selection.minVersion = 3;
+    });
+    check(state.lastGood === first && state.status.kind === "loading",
+      "a queued version below the live floor cannot displace the displayed page");
+
     // A foreign callback can replace the selection before the decoder returns.
     await settle(() => replace(2));
     const superseded = calls.at(-1);

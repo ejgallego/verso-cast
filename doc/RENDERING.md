@@ -328,7 +328,10 @@ The Lean page acknowledges its validated version in a layout effect. A reply
 received under Suspense waits for reveal before acknowledgement. The owner
 checks that the selection still belongs to this request and epoch and that
 the version still matches. Only then does it advance the minimum version
-and consume the pending edit.
+and consume the pending edit. A response overtaken by a new selection before
+commit cannot replace the displayed page or become the basis for highlighting
+changes. A new request after React Activity reconnects reads the pending edit
+again, so an already measured edit becomes a refresh.
 
 Mount `PreviewTiming` once in the header, even when hidden. Its layout effect
 records one measurement per displayed update, from the edit notification
@@ -342,14 +345,15 @@ resets it. Omitting the component skips the report.
 `state.status.kind` is `idle`, `loading`, `ready` or `error`. `state.lastGood`
 carries the accepted `value`, `version`, advisory `hasErrors` and originating
 `selection`. Use its session and signal with the displayed snapshot. Require
-`state.matchesSelection` for live actions. A hidden Suspense subtree can receive
+both `state.matchesSelection` and a live `state.lastGood.selection.signal`
+for live actions. A hidden Suspense subtree can receive
 a reply while its layout effects are disconnected.
 
 `bridge.locate(data, path)` returns `{found, range}`: the LSP range of the
 top-level block or heading at a render path in a decoded snapshot, for
 revealing it with the editor's `revealLocation`. Nested paths resolve to their
-nearest mapped ancestor. Use it only while `matchesSelection` holds, since an
-older page's ranges address an older version.
+nearest mapped ancestor. Check the displayed selection before navigating.
+An edit aborts its signal before React updates the panel.
 
 `cursor` is an LSP `{line, character}` in the displayed page's version, or
 `null`; the view outlines the block or heading there through the page's source
@@ -414,6 +418,12 @@ state in their panel. Remove the `bridge.request` and `bridge.decode` props.
 Replace `renderPage` with `PreviewContent` and pass the panel's `state`
 to `PreviewTiming` to display measurements. If the host runs workers,
 stop them when the selection signal aborts.
+
+In Lean, `createPage` now delegates request lifetime to VIR's
+`UI.React.useCommittedEffect`. The old `Setup` and `prepareRequest` declarations
+are gone. Use `createPage` with a decoder returning the checked snapshot.
+A custom effect that calls `runRequest` directly must pass its setup signal
+and check freshness before publishing either outcome.
 
 #### Server API
 

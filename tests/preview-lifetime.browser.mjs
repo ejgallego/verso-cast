@@ -2,19 +2,20 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { Preview } from "verso-cast/preview";
-import { previewReply, withPreviewRuntime } from "./browser/preview-fixture.mjs";
+import { createPreviewDocument, Preview, PreviewPanel, PreviewTiming } from "verso-cast/preview";
+import { paragraph, previewReply, withPreviewRuntime } from "./browser/preview-fixture.mjs";
 
 const check = (condition, message) => { if (!condition) throw Error(message); };
 
 export async function checkLifetime() {
+  await withPreviewRuntime(checkHistory);
   const { replaced, removed, reply } = await withPreviewRuntime(exerciseLifetime);
   // Invoke all three native handlers after disposal. Any entry into the retired
   // interpreter throws here, without a chained catch hiding the failure.
   replaced.resolve(reply);
   removed.reject(Error("late failure"));
   removed.recover(Error("late handler failure"));
-  return "React " + React.version + " production: removal, Suspense reveal and disposal PASS";
+  return "React " + React.version + " production: queued replies, Activity, navigation, removal, Suspense reveal and disposal PASS";
 }
 
 function exerciseLifetime(createPage) {
@@ -99,4 +100,85 @@ function exerciseLifetime(createPage) {
   check(requests.length === 6 && requests.every(request => request.abortSignal.aborted) &&
     !selection.signal.aborted, "replacement and unmount cancel only the individual attempts");
   return { replaced, removed: requests.at(-1), reply };
+}
+
+// Use a native Promise and the normal React scheduler. A flushSync edit can
+// overtake a decoded response whose state update has not yet been rendered.
+async function checkHistory(createPage) {
+  const uri = "file:///History.lean";
+  const owner = createPreviewDocument(uri);
+  const calls = [], displayed = [], reveals = [];
+  let decodes = 0, selection, state, mode = "visible";
+  const page = createPage(() => { decodes++; });
+  const session = { call(_method, _params, { abortSignal }) {
+    return new Promise(resolve => calls.push({ resolve, abortSignal }));
+  } };
+  const div = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(div);
+  function Panel(props) {
+    React.useLayoutEffect(() => {
+      state = props.state;
+      displayed.push(state.lastGood?.version);
+    });
+    return React.createElement(React.Fragment, null,
+      React.createElement(PreviewTiming, { state: props.state, visible: true }),
+      React.createElement(PreviewPanel, { ...props,
+        bridge: { locate: () => ({ found: true, range: {} }) },
+        reveal: range => reveals.push(range) }));
+  }
+  const render = () => root.render(React.createElement(React.Activity, { mode },
+    React.createElement(Preview, { page, owner, selection, panel: Panel })));
+  const edit = version => flushSync(() => {
+    owner.change(version);
+    owner.progress(version, false);
+  });
+  async function deliver(version) {
+    const reply = previewReply(uri, version);
+    reply.document.content = [paragraph("text")];
+    const before = state;
+    calls.at(-1).resolve(reply);
+    for (let i = 0; i < 120; i++) {
+      if (state !== before && state.matchesSelection && state.lastGood.version === version) return;
+      await new Promise(requestAnimationFrame);
+    }
+    throw Error("No commit for version " + version);
+  }
+  let detach;
+  try {
+    flushSync(() => {
+      detach = owner.connect(session, update => { selection = update.selection; render(); });
+    });
+    await deliver(1);
+    edit(2);
+    const queued = calls.at(-1);
+    queued.resolve(previewReply(uri, 2));
+    await Promise.resolve();
+    check(decodes === 2 && state.lastGood.version === 1, "replace after decode and before commit");
+    edit(3);
+    await deliver(3);
+    check(queued.abortSignal.aborted && !displayed.includes(2) && state.previousGood?.version === 1,
+      "a superseded candidate cannot be displayed or become the comparison page");
+
+    // Activity restarts the request on the same selection after it consumed the edit.
+    check(selection.notifiedAt === undefined, "committing the edit clears its timestamp");
+    const count = calls.length;
+    flushSync(() => { mode = "hidden"; render(); });
+    flushSync(() => { mode = "visible"; render(); });
+    check(calls.length === count + 1, "reveal starts one new request");
+    await deliver(3);
+    const samples = Array.from(div.querySelectorAll("[data-verso-sample-nanos]"), tick => tick.title);
+    check(samples.length === 3 && samples[1].startsWith("Last edit · v3") &&
+      samples[2].startsWith("Refresh · v3"), "one measurement per edit, got " + samples);
+
+    const block = div.querySelector("article [data-verso-block]");
+    const reveal = () => block.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    reveal();
+    owner.change(4);
+    reveal();
+    check(reveals.length === 1, "an edit disables navigation before React replaces the panel");
+  } finally {
+    detach?.();
+    root.unmount();
+    div.remove();
+  }
 }

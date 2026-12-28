@@ -36,6 +36,8 @@ const followStyle = `[data-cast-preview] .vir-verso-block-focused {
 function revealOnDoubleClick(locate, state, reveal) {
   return event => {
     if (!reveal || !locate || !state.lastGood || !state.matchesSelection) return;
+    // The host can retire the page before React replaces this handler.
+    if (state.lastGood.selection.signal.aborted) return;
     if (!(event.target instanceof Element)) return;
     if (event.target.closest("a, button, input, select, textarea, summary")) return;
     // The bridge resolves fragments. If an embedded renderer uses an unmapped
