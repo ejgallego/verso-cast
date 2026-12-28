@@ -126,8 +126,8 @@ async function checkHistory(createPage) {
         bridge: { locate: () => ({ found: true, range: {} }) },
         reveal: range => reveals.push(range) }));
   }
-  const render = () => root.render(React.createElement(React.Activity, { mode },
-    React.createElement(Preview, { page, owner, selection, panel: Panel })));
+  const render = (source = selection) => root.render(React.createElement(React.Activity, { mode },
+    React.createElement(Preview, { page, owner, selection: source, panel: Panel })));
   const edit = version => flushSync(() => {
     owner.change(version);
     owner.progress(version, false);
@@ -200,9 +200,17 @@ async function checkHistory(createPage) {
     const reveal = () => block.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     reveal();
     check(reveals.length === 1, "a double-click on the current page reveals its source");
+    const displayedSelection = selection;
     owner.change(5);
     reveal();
     check(reveals.length === 1, "an edit disables navigation before React replaces the panel");
+
+    // An urgent cursor render may still have the retired selection as a prop.
+    // Keep the request outcome but tell the reader why the page is disabled.
+    flushSync(() => render(displayedSelection));
+    check(state.status.kind === "ready" && !state.matchesSelection &&
+      div.querySelector('header [role="status"]').textContent === "Waiting for a page…",
+      "a retained page shows a waiting status immediately after invalidation");
   } finally {
     detach?.();
     root.unmount();
