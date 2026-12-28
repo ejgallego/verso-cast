@@ -259,9 +259,10 @@ refreshes and retries. A new document or runtime gets fresh settings. The
 native frame measures the sticky header, scrolls the focused block into view
 and forwards double-clicks to the editor. Rebuild the Lean widget and the
 JavaScript host together when adopting this panel. If your widget lists
-runtime dependencies with `meta import all`, add
-`meta import all VersoCast.Manual.Preview.Panel` alongside the State and
-Timing imports so panel edits invalidate the embedded program.
+runtime dependencies with `meta import all`, include
+`VersoCast.Manual.Preview.Panel` and `VersoCast.Manual.Preview.TimingView`
+alongside State and Timing so edits to either component invalidate the
+embedded program. See the [reference widget](../tests/reference-manual/CastManualPreview.lean).
 
 For custom controls use `createInfoviewWidget(VirShell, Panel)`. The panel
 receives `state`, `position`, `processing`, `reveal(range)` and a `retry`
@@ -281,9 +282,14 @@ import { useEffect, useState } from "react";
 import { createPreviewDocument, Preview, PreviewContent, PreviewTiming } from "verso-cast/preview";
 
 function Panel({ state, debug, cursor, highlightChanges }) {
+  // Keep the last cursor for the displayed page during a refresh.
+  const [held, setHeld] = useState(null);
+  const current = state.matchesSelection && cursor != null;
+  if (current && (held?.line !== cursor.line || held?.character !== cursor.character))
+    setHeld({ line: cursor.line, character: cursor.character });
   return <>
     <PreviewTiming state={state} visible={debug} />
-    <PreviewContent state={state} debug={debug} cursor={cursor}
+    <PreviewContent state={state} debug={debug} cursor={current ? cursor : held}
       highlightChanges={highlightChanges} />
   </>;
 }
@@ -355,8 +361,12 @@ resets it. Omitting the component skips the report.
 carries the accepted `value`, `version`, advisory `hasErrors` and originating
 `selection`. Use its session and signal with the displayed snapshot. Require
 both `state.matchesSelection` and a live `state.lastGood.selection.signal`
-for live actions. A hidden Suspense subtree can receive
-a reply while its layout effects are disconnected.
+for live actions. After an edit, the last request can still be `ready`
+while `matchesSelection` is already false. If React renders with a retired
+selection, the default panel shows “Waiting for a page…” even if that
+request was loading or failed. A live request still shows its loading
+message or error. A hidden Suspense subtree can
+receive a reply while its layout effects are disconnected.
 
 `bridge.locate(data, path)` returns `{found, range}`: the LSP range of the
 top-level block or heading at a render path in a decoded snapshot, for
@@ -392,8 +402,9 @@ run, even while passive cleanup is still pending.
 Custom RPC adapters should return ordinary Promises, as Infoview does.
 Do not wrap reply delivery in `React.startTransition`. When React replays a
 low-priority update after a later edit has retired the selection, the preview
-can fall back to an older comparison page. This limitation affects displayed
-history and change highlighting. The selection signal still gates live actions.
+can briefly return to an earlier page while the next request loads. This
+can also change the baseline for highlighting. The selection signal still
+gates live actions.
 
 A new `page` component type remounts the entire page state,
 so a replacement runtime cannot receive the old runtime's snapshot. Unmount
@@ -434,11 +445,11 @@ Replace `renderPage` with `PreviewContent` and pass the panel's `state`
 to `PreviewTiming` to display measurements. If the host runs workers,
 stop them when the selection signal aborts.
 
-In Lean, `createPage` now delegates request lifetime to VIR's
-`UI.React.useCommittedEffect`. The old `Setup` and `prepareRequest` declarations
-are gone. Use `createPage` with a decoder returning the checked snapshot.
-A custom effect that calls `runRequest` directly must pass its setup signal
-and check freshness before publishing either outcome.
+In Lean, use `VersoCast.Manual.Preview.create` to build the bridge.
+For a custom view, pass the decoder from `createDecoder` and your view to
+`createPage`. It owns the request through VIR's `UI.React.useCommittedEffect`
+and checks freshness again when React processes the result. This replaces
+the old `Setup` and `prepareRequest` API. The RPC helper is private.
 
 #### Server API
 

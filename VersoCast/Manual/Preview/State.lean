@@ -4,17 +4,15 @@ module
 public import VersoCast.Manual.Preview.Client
 public import VersoCast.Manual.Preview.Timing
 public import VersoCast.Debug
+import VersoCast.Manual.Preview.TimingView
 import Vir.UI.React
 import VersoCast.Manual.Preview.Panel
 
 public section
 namespace VersoCast.Manual.Preview
 open Lean.Vir Lean.Vir.React
-open scoped Lean.Vir.Js Lean.Vir.ProofWidgets.Jsx
-
-private inductive Update where
-  | success (timing : Timing)
-  | failure (kind : String)
+open scoped Lean.Vir.Js
+open TimingView (Clock readClock Update)
 
 /-- Stable handle to a decoded page and its original selection. Never retain
 the raw RPC envelope or put a new session next to a previous snapshot. -/
@@ -51,25 +49,6 @@ private def State.accept (old : State) (attempt : Attempt) (page : Loaded)
       else some prior
     | none => none
   { attempt, latest := some page, previous, update := some update }
-
-private abbrev Clock := Js.Function0 (Js.UndefinedOr (Js Float))
-
-private def readClock (clock : Clock) : RuntimeM (Option Nat) := do
-  natField? (Js.erase (← Js.Function.call0 clock))
-
-private def serverPhases (reply : Js.Object) : RuntimeM (Array Debug.Phase) := do
-  let raw ← Js.Object.get reply (← js#"timing")
-  unless ← Js.Array.isArray raw do return #[]
-  let entries : Js.Array Js.Any := JsHandleView.unsafeCast raw
-  let mut phases := #[]
-  for i in [:(← Js.Array.length entries).toUInt64.toNat] do
-    let item ← Js.Array.get entries i.toFloat
-    if ← missing item then continue
-    let some key ← Js.cast? (target := Js.String) (← Js.Object.get item (← js#"key")) | continue
-    let some label ← Js.cast? (target := Js.String) (← Js.Object.get item (← js#"label")) | continue
-    let some nanos ← natField? (← Js.Object.get item (← js#"nanos")) | continue
-    phases := phases.push ⟨← JsValue.toString key, ← JsValue.toString label, nanos⟩
-  return phases
 
 private def rejection (error : Js.Any) : RuntimeM String := do
   unless ← missing error do
@@ -113,31 +92,53 @@ private def Selection.eligible (s : Selection) (version : Nat) : RuntimeM Bool :
   if ← Browser.DomM.toRuntime (Browser.AbortSignal.aborted s.signal) then return false
   return s.request.accepts minimum version
 
-/-- A decoded response is only a candidate. React may process it during
-a later render, after the host has retired the selection or raised its floor. -/
+private inductive Outcome where
+  | success (page : Loaded) (timing : Timing)
+  | failure (kind message : String)
+
+/-- Prepare the timing token once per response. Replaying a queued action
+reuses that token, so the timing panel can recognize an existing sample. -/
+private def Outcome.prepare (attempt : Attempt) : Outcome → RuntimeM (State → State)
+  | .success page timing => do
+    let update ← LeanRef.toJSL (Update.success timing)
+    return fun old => old.accept attempt page update
+  | .failure kind message => do
+    let update ← LeanRef.toJSL (Update.failure kind)
+    return fun old => { old with attempt, error := some message, update := some update }
+
+/-- React can process a queued reply after a selection change, or after
+Activity restarted the setup on the very same selection. Check both. -/
 private structure Candidate where
   attempt : Attempt
   valid : RuntimeM Bool
-  result : Except String Loaded
-  update : JSL Update
-
-private def State.applyCandidate (old : State) (candidate : Candidate) : State :=
-  match candidate.result with
-  | .ok page => old.accept candidate.attempt page candidate.update
-  | .error message =>
-    { old with attempt := candidate.attempt, error := some message, update := some candidate.update }
+  apply : State → State
 
 private abbrev Publish := ReducerDispatch (JSL State) (JSL Candidate)
 
 private def publish (dispatch : Publish) (attempt : Attempt) (valid : RuntimeM Bool)
-    (result : Except String Loaded) (measurement : Update) : RuntimeM Unit := do
+    (outcome : Outcome) : RuntimeM Unit := do
   unless ← valid do return
-  let candidate : Candidate := { attempt, valid, result, update := ← LeanRef.toJSL measurement }
+  let candidate : Candidate := { attempt, valid, apply := ← outcome.prepare attempt }
   Js.Function.callVoid dispatch (← LeanRef.toJSL candidate)
 
-private def failure (dispatch : Publish) (attempt : Attempt)
-    (current : RuntimeM Bool) (kind message : String) : RuntimeM Unit :=
-  publish dispatch attempt current (.error message) (.failure kind)
+/-- The caller owns the setup signal and validates the selection separately.
+The settlement guards must remain native even after interpreter retirement. -/
+private def runRequest (method : Js.String) (session : Infoview.RpcSession)
+    (signal : Browser.AbortSignal) (params : Js.Any)
+    (resolve : Js.Object → RuntimeM Unit) (reject : Js.Any → RuntimeM Unit)
+    (onException : RuntimeM Unit) : Browser.DomM Unit := do
+  if ← Browser.AbortSignal.aborted signal then return
+  let options ← Infoview.ClientRequestOptions.empty
+  Infoview.ClientRequestOptions.setAbortSignal options signal
+  let pending : Js.Promise Js.Object ← Infoview.RpcSession.callWithOptions session method params options
+  let handled ← Browser.DomM.onSettled pending
+    (fun value => resolve value) (fun error => do reject (← error.toJs)) (signal := signal)
+  -- A throw in either handler rejects the chained Promise. Never inspect
+  -- that exception here: even reading a foreign property can throw again.
+  let recover ← Js.Function.ofLeanVoid fun (_ : Js.Any) => onException
+  let guarded ← Browser.AbortSignal.unlessAborted signal recover
+  -- The native void guard returns undefined, including after abort.
+  discard <| Js.Promise.catchValue handled (JsHandleView.unsafeCast guarded)
 
 private def startRequest (decode : Decoder) (method : Js.String) (attempt : Attempt)
     (notified? : Option Nat) (clock : Clock) (dispatch : Publish) (selected : Selection)
@@ -148,7 +149,7 @@ private def startRequest (decode : Decoder) (method : Js.String) (attempt : Atte
   let params ← Js.Object.empty
   if let some expected := selected.request.expectedVersion? then
     Js.Object.set params (← js#"expectedVersion") (← JsValue.ofFloat expected.toFloat)
-  let fail := failure dispatch attempt current
+  let fail := fun kind message => publish dispatch attempt current (.failure kind message)
   let receive (reply : Js.Object) : RuntimeM Unit := do
     unless ← current do return
     let received? ← readClock clock
@@ -164,42 +165,16 @@ private def startRequest (decode : Decoder) (method : Js.String) (attempt : Atte
       let page := snapshot.page
       unless ← selected.eligible page.version do return
       let timing : Timing := {
-        version := page.version, server := ← serverPhases reply
+        version := page.version, server := ← TimingView.serverPhases reply
         notified?, requested?, received?, decoded? }
       let props ← js%{ "value" := (← LeanRef.toJSL snapshot), "selection" := selected.source,
         "version" := (← JsValue.ofFloat page.version.toFloat), "hasErrors" := (← JsValue.ofBool page.hasErrors) }
       let loaded : Loaded := ⟨page.uri, page.version, page.hasErrors, props⟩
       let valid := do return (← selected.eligible page.version) && (← current)
-      publish dispatch attempt valid (.ok loaded) (.success timing)
+      publish dispatch attempt valid (.success loaded timing)
   runRequest method selected.session signal (Js.erase params) receive
     (fun error => do if ← current then fail "failed" (← rejection error))
     (fail "failed" "Could not process the preview response.")
-
-/-- Always mounted, including while Debug is off. Recording a commit rerenders
-only this component. React can replay layout effects on reveal. -/
-private def createTiming : RuntimeM (FunctionComponent Props) := do
-  let panel ← Debug.Panel
-  let init ← Js.Function.ofLean0 (LeanRef.toJSL ({} : Debug.Report))
-  FunctionComponent.ofLean fun props => do
-    js#let (report, setReport) ← Hooks.useState init
-    let last ← Hooks.useRef (← Js.Nullable.null (α := JSL Update))
-    let raw ← Js.Object.get props (← js#"update")
-    UI.React.useBrowserLayoutEffect (deps := ← deps#[raw]) do
-      if (← missing raw) || (← Js.strictEqual raw (← Ref.get last)) then return none
-      let clock : Clock := JsHandleView.unsafeCast (← Js.Object.get props (← js#"clock"))
-      let committed? ← readClock clock
-      let update : JSL Update := JsHandleView.unsafeCast raw
-      Ref.set last (Js.Nullable.ofJs update)
-      let previous : Debug.Report ← LeanRef.fromJSL report
-      let next := match ← LeanRef.fromJSL update with
-        | .success timing => timing.record committed? previous
-        | .failure kind => recordFailure previous kind
-      Js.Function.callVoid setReport (SetStateAction.ofValue (← LeanRef.toJSL next))
-      return none
-    let visible : Js Bool := JsHandleView.unsafeCast (← Js.Object.get props (← js#"visible"))
-    unless ← JsValue.toBool visible do return ← Node.text (← js#"")
-    let node ← Node.functionComponent panel (← Props.WithData.make report) (← Js.Array.empty)
-    jsx%{<div data-cast-debug="true">{pure node}</div>}
 
 private def Status.toObject : Status → RuntimeM Js.Object
   | .idle => do js%{ "kind" := (← js#"idle") }
@@ -227,7 +202,7 @@ component, so its Lean refs can never be read by the new runtime. -/
 def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snapshot)) :
     RuntimeM (FunctionComponent Props) := do
   let method ← documentMethod
-  let timing ← createTiming
+  let timing ← TimingView.create
   let panel ← Panel.create
   let initial ← LeanRef.toJSL ({ attempt := ← LeanRef.toJSL (none : Option Selection) } : State)
   FunctionComponent.ofLean fun props => do
@@ -244,7 +219,7 @@ def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snap
       let action : Candidate ← LeanRef.fromJSL raw
       unless ← Js.strictEqual action.attempt attempt do return previous
       unless ← action.valid do return previous
-      LeanRef.toJSL (State.applyCandidate (← LeanRef.fromJSL previous) action)
+      LeanRef.toJSL (action.apply (← LeanRef.fromJSL previous))
     js#let (saved, dispatch) ← Hooks.useReducer reduce initial
     let state : State ← LeanRef.fromJSL saved
     UI.React.useCommittedEffect (deps := ← deps#[attempt]) (signal := selection.map (·.signal))
@@ -252,7 +227,7 @@ def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snap
         if let some selected := selection then
           let current : RuntimeM Bool := do
             return !(← Browser.DomM.toRuntime (Browser.AbortSignal.aborted selected.signal))
-          failure dispatch attempt current "failed" "Could not start the preview request")
+          publish dispatch attempt current (.failure "failed" "Could not start the preview request"))
       fun signal isCurrent => do
         if let some selected := selection then
           -- Activity can restart the effect on the same selection after
@@ -273,7 +248,16 @@ def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snap
     usePageCommit (← Js.Object.get props (← js#"owner")) selection
       (if current then state.latest.map (·.version) else none) status
     let update := if current || status matches .error _ then state.update else none
-    let info : Panel.Info := { status, current, hasErrors := current && state.latest.any (·.hasErrors) }
+    -- A cursor render can still pass a retired selection. Hide its message
+    -- without changing the request outcome used by custom panels and retry.
+    let panelStatus ← match status, selection with
+      | .ready, _ => pure (if current then status else .idle)
+      | _, some selected => do
+        if ← Browser.DomM.toRuntime (Browser.AbortSignal.aborted selected.signal) then
+          pure Status.idle
+        else pure status
+      | _, none => pure Status.idle
+    let info : Panel.Info := { status := panelStatus, current, hasErrors := current && state.latest.any (·.hasErrors) }
     let result ← js%{ "panel" := panel, "panelData" := (← LeanRef.toJSL info),
       "view" := view, "lastGood" := (← Js.Nullable.ofOption (state.latest.map (·.props))),
       "previousGood" := (← Js.Nullable.ofOption (state.previous.map (·.props))),
