@@ -976,18 +976,33 @@ Loading a component's code (dynamic `import`, asset URLs, CSP) and the services
 a component needs stay with the host: register the loaded component, and close
 over services when creating it, or provide them through the host's own React
 context around the rendered document. Per-page values, such as a Verso Run
-page and whether it matches the editor, belong in that context. An edit can
-update all placements without changing their individual reset keys.
+page and whether it matches the editor, belong in that context.
+
+An edit can replace the page while a placement keeps the same reset key.
+The boundary signal then stays live. Give each effect its own cleanup so
+the previous page's task stops when React replaces the effect. Here the
+host supplies `startTask`, which stops work when its signal aborts.
 
 ```js
 const RunPageContext = React.createContext(null);
 root.render(<RunPageContext.Provider value={{ page, matchesSelection }}>{document}</RunPageContext.Provider>);
 function RunPlacement({ description, attributes }) {
-  const { page } = React.useContext(RunPageContext);
-  const signal = useBoundarySignal();
-  // ...
+  const { page, matchesSelection } = React.useContext(RunPageContext);
+  const parent = useBoundarySignal();
+  React.useEffect(() => {
+    if (!matchesSelection || !page || !parent || parent.aborted) return;
+    const task = new AbortController();
+    const signal = AbortSignal.any([parent, task.signal]);
+    startTask(page, description, signal);
+    return () => task.abort();
+  }, [page, matchesSelection, description, parent]);
+  return <section {...attributes} />;
 }
 ```
+
+For asynchronous results, check that the request still belongs to the
+current page before publishing it. A reply can already be queued when
+React begins replacing the effect.
 
 ## Identities and retained state
 

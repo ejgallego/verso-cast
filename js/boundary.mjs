@@ -20,7 +20,8 @@
  *   fails, and when `resetKey` changes. A changed signal is a new value, so
  *   effects that list it re-run. Under StrictMode an effect may first see an
  *   aborted signal, replaced at once: check `signal.aborted` before starting
- *   work. Outside a boundary the hook returns `null`.
+ *   work. Clean up each effect's own work too. Its inputs can change while
+ *   the boundary stays live. Outside a boundary the hook returns `null`.
  * - **Server rendering.** On the server the boundary renders `staticFallback`
  *   (an element, or a function returning one), or nothing, so client-only
  *   components never run there. While hydrating server markup, the boundary
