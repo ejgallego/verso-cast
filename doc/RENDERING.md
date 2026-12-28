@@ -400,6 +400,12 @@ or removing the page invalidates the request before the next layout effects
 run, even while passive cleanup is still pending.
 
 Custom RPC adapters should return ordinary Promises, as Infoview does.
+If the RPC call throws before returning a Promise, Cast handles the thrown
+value as a rejection of that request. A replayed effect can therefore retire
+the failure before it reaches the panel or triggers a retry. The request
+signal stays live until cleanup, as it does for an asynchronous rejection.
+Other setup errors propagate to React.
+
 Do not wrap reply delivery in `React.startTransition`. When React replays a
 low-priority update after a later edit has retired the selection, the preview
 can briefly return to an earlier page while the next request loads. This
