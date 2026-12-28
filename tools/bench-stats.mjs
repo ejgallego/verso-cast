@@ -9,8 +9,9 @@ export const summarize = samples => {
 };
 
 // Compare the same version in each root before sorting. Positive values favor reuse.
-export function pairedSavings({ full, incremental }) {
+export function pairedSavings({ full, incremental }, phase = "total") {
   if (!full.length || full.length !== incremental.length) throw Error("Expected matched preview samples");
-  const saved = full.map((row, i) => row.total - incremental[i].total);
+  const saved = full.map((row, i) => row[phase] - incremental[i][phase]);
+  if (!saved.every(Number.isFinite)) throw Error("Missing or invalid preview samples for " + phase);
   return { medianSavedMs: summarize(saved).median, wins: saved.filter(ms => ms > 0).length, runs: saved.length };
 }
