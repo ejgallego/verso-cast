@@ -2,7 +2,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { Preview, PreviewContent, PreviewPanel, PreviewTiming } from "verso-cast/preview";
+import { createPreviewDocument, Preview, PreviewContent, PreviewPanel, PreviewTiming } from "verso-cast/preview";
 import { createInfoviewWidget } from "verso-cast/infoview";
 import Shell, { EditorContext, EnvPosContext, peer } from "./reference-manual/infoview-peer.mjs";
 import { paragraph, payload, previewReply, sourceEntry, withPreviewRuntime } from "./browser/preview-fixture.mjs";
@@ -14,10 +14,54 @@ window.checkEditorOwner = () => withPreviewRuntime(async first => {
   await checkCustomPanel(first);
   return result + " / shared host with custom panel PASS";
 });
-window.checkPreview = () => withPreviewRuntime(checkReplies);
+window.checkPreview = () => withPreviewRuntime(async createPage => {
+  await checkVersionContract(createPage);
+  return (await checkReplies(createPage)) + " / shared version contract PASS";
+});
 
 const check = (value, message) => { if (!value) throw Error(message); };
 const settle = action => React.act(async () => { await action(); });
+
+// The page checks the reply before decode. The editor owner independently
+// checks display acknowledgements, including ones from other panel hosts.
+async function checkVersionContract(createPage) {
+  const uri = "file:///Versions.lean";
+  const root = createRoot(document.getElementById("app"));
+  let state, decoded;
+  const page = createPage(() => { decoded = true; });
+  function Panel(props) {
+    React.useLayoutEffect(() => { state = props.state; });
+    return null;
+  }
+  try {
+    for (const [source, version, accept] of [
+      ["unknown", 0, true],
+      ["progress", 17, false], ["progress", 18, true], ["progress", 19, true],
+      ["edit", 17, false], ["edit", 18, true], ["edit", 19, false],
+    ]) {
+      const owner = createPreviewDocument(uri);
+      if (source === "edit") owner.change(18);
+      if (source !== "unknown") owner.progress(18, false);
+      const session = { async call() { return previewReply(uri, version); } };
+      let active;
+      const detach = owner.connect(session, update => { active = update.selection; });
+      const selection = active;
+      const label = source + " at v" + version;
+      try {
+        decoded = false;
+        // Withhold automatic acknowledgement so we can exercise the host
+        // with exactly the same input even when the page rejects it.
+        await settle(() => root.render(React.createElement(Preview, { page, selection, panel: Panel })));
+        check(decoded === accept && state.matchesSelection === accept, "Lean admission for " + label);
+        // Only a valid commit disarms the retry on the next idle event.
+        owner.retryOnIdle(selection);
+        owner.commit(selection, version);
+        owner.progress(undefined, false);
+        check((active === selection) === accept, "owner admission for " + label);
+      } finally { detach(); }
+    }
+  } finally { await settle(() => root.unmount()); }
+}
 
 // A second consumer supplies its renderers and panel without owning an editor subscription.
 async function checkCustomPanel(createPage) {
