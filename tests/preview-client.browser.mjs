@@ -204,21 +204,14 @@ async function checkReplies(createPage) {
     }
 
     // Abort inside the first handler, before its rejected promise runs catch.
-    // Even a stale recovery that never publishes would read selection.signal
-    // through attempt.current() if it reentered Lean.
     await settle(replace);
     const { signal } = controller;
-    let recoveredAfterAbort = false;
     await deliver({ ...good, get uri() {
       controller.abort();
-      Object.defineProperty(selection, "signal", { get() {
-        recoveredAfterAbort = true;
-        return signal;
-      } });
       throw Error("retired during reply");
     } });
-    check(signal.aborted && !recoveredAfterAbort && state.lastGood === first,
-      "aborted recovery must not reenter the preview");
+    check(signal.aborted && state.lastGood === first && state.status.kind !== "error",
+      "aborted recovery must preserve the previous page without reporting an error");
 
     const fallback = "Could not load this page. Showing the last successful preview, if any.";
     for (const [error, message] of [
@@ -259,6 +252,35 @@ async function checkReplies(createPage) {
     await deliver(previewReply(uri, 2));
     check(!selection.signal.aborted && !state.matchesSelection && state.lastGood === first,
       "a higher live floor prevents a decoded page entering history");
+
+    // Queue the update without replacing the selection. Only a live check
+    // when React processes the action can see this higher floor.
+    await settle(() => replace(2));
+    let decoded = false;
+    duringDecode = () => { decoded = true; };
+    await settle(async () => {
+      calls.at(-1).resolve(previewReply(uri, 2));
+      await Promise.resolve();
+      check(decoded && state.lastGood === first, "raise the floor between decode and render");
+      selection.minVersion = 3;
+    });
+    check(state.lastGood === first && state.status.kind === "loading",
+      "a queued version below the live floor cannot displace the displayed page");
+
+    // A standalone host can replace the selection without aborting it.
+    // Batch the reply and render together, before effect cleanup retires it.
+    await settle(() => replace(2));
+    const prior = selection;
+    decoded = false;
+    await settle(async () => {
+      calls.at(-1).resolve(previewReply(uri, 2));
+      await Promise.resolve();
+      check(decoded && state.lastGood === first, "swap selections after decode and before commit");
+      selection = { ...prior, expectedVersion: 3 };
+      render();
+    });
+    check(!prior.signal.aborted && state.status.kind === "loading" && state.lastGood === first,
+      "the new selection rejects a queued reply even when both share a live signal");
 
     // A foreign callback can replace the selection before the decoder returns.
     await settle(() => replace(2));

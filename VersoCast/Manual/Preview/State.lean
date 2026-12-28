@@ -24,14 +24,25 @@ private structure Loaded where
   hasErrors : Bool
   props : Js.Object
 
+/-- Only this generation holds the RPC session and signal. -/
+private structure Selection where
+  source : Js.Any
+  session : Infoview.RpcSession
+  signal : Browser.AbortSignal
+  uri : Js.String
+  request : Request
+
+/-- The memoized selection snapshot doubles as the request identity. -/
+private abbrev Attempt := JSL (Option Selection)
+
 private structure State where
-  attempt : Js.Object
+  attempt : Attempt
   latest : Option Loaded := none
   previous : Option Loaded := none
   error : Option String := none
   update : Option (JSL Update) := none
 
-private def State.accept (old : State) (attempt : Js.Object) (page : Loaded)
+private def State.accept (old : State) (attempt : Attempt) (page : Loaded)
     (update : JSL Update) : State :=
   let previous := match old.latest with
     | some prior =>
@@ -69,14 +80,6 @@ private def rejection (error : Js.Any) : RuntimeM String := do
         unless text.isEmpty do return text
   return "Could not load this page. Showing the last successful preview, if any."
 
-/-- Only this generation holds the RPC session and signal. -/
-private structure Selection where
-  source : Js.Any
-  session : Infoview.RpcSession
-  signal : Browser.AbortSignal
-  uri : Js.String
-  request : Request
-
 private def readTrigger (cause : Js.Any) : RuntimeM Trigger := do
   if ← Js.strictEqual cause (← js#"resume") then return .resume
   if ← Js.strictEqual cause (← js#"retry") then return .retry
@@ -86,6 +89,8 @@ private def readTrigger (cause : Js.Any) : RuntimeM Trigger := do
 supply a selection directly, without an editor owner. -/
 private def Selection.read (source : Js.Any) : RuntimeM (Option Selection) := do
   if ← missing source then return none
+  let signal : Browser.AbortSignal := JsHandleView.unsafeCast (← Js.Object.get source (← js#"signal"))
+  if ← Browser.DomM.toRuntime (Browser.AbortSignal.aborted signal) then return none
   let some uri ← Js.cast? (target := Js.String) (← Js.Object.get source (← js#"uri")) | return none
   let document ← Js.Object.get source (← js#"document")
   let facts := if ← missing document then source else document
@@ -97,7 +102,7 @@ private def Selection.read (source : Js.Any) : RuntimeM (Option Selection) := do
   return some {
     source, uri, request := { expectedVersion?, trigger, pendingEdit }
     session := JsHandleView.unsafeCast (← Js.Object.get source (← js#"session"))
-    signal := JsHandleView.unsafeCast (← Js.Object.get source (← js#"signal")) }
+    signal }
 
 /-- A display commit can raise the floor without changing the selection.
 Read it live, including during render when the attempt has yet to commit. -/
@@ -108,33 +113,42 @@ private def Selection.eligible (s : Selection) (version : Nat) : RuntimeM Bool :
   if ← Browser.DomM.toRuntime (Browser.AbortSignal.aborted s.signal) then return false
   return s.request.accepts minimum version
 
-private structure Prepared where
-  selection : Option Selection
-  setup : Setup
+/-- A decoded response is only a candidate. React may process it during
+a later render, after the host has retired the selection or raised its floor. -/
+private structure Candidate where
+  attempt : Attempt
+  valid : RuntimeM Bool
+  result : Except String Loaded
+  update : JSL Update
 
-private def prepare (decode : Decoder) (method : Js.String) (attempt : Js.Object)
-    (clock : Clock) (setter : StateSetter (JSL State)) : RuntimeM Prepared := do
-  let some selected ← Selection.read (← Js.Object.get attempt (← js#"selection")) |
-    return ⟨none, ← Js.Function.ofLean0 (Js.UndefinedOr.undefined (α := Js.Function0 Unit))⟩
+private def State.applyCandidate (old : State) (candidate : Candidate) : State :=
+  match candidate.result with
+  | .ok page => old.accept candidate.attempt page candidate.update
+  | .error message =>
+    { old with attempt := candidate.attempt, error := some message, update := some candidate.update }
+
+private abbrev Publish := ReducerDispatch (JSL State) (JSL Candidate)
+
+private def publish (dispatch : Publish) (attempt : Attempt) (valid : RuntimeM Bool)
+    (result : Except String Loaded) (measurement : Update) : RuntimeM Unit := do
+  unless ← valid do return
+  let candidate : Candidate := { attempt, valid, result, update := ← LeanRef.toJSL measurement }
+  Js.Function.callVoid dispatch (← LeanRef.toJSL candidate)
+
+private def failure (dispatch : Publish) (attempt : Attempt)
+    (current : RuntimeM Bool) (kind message : String) : RuntimeM Unit :=
+  publish dispatch attempt current (.error message) (.failure kind)
+
+private def startRequest (decode : Decoder) (method : Js.String) (attempt : Attempt)
+    (notified? : Option Nat) (clock : Clock) (dispatch : Publish) (selected : Selection)
+    (signal : Browser.AbortSignal) (isCurrent : Browser.DomM Bool) : Browser.DomM Unit := do
+  let current := isCurrent.toRuntime
+  unless ← isCurrent do return
+  let requested? ← readClock clock
   let params ← Js.Object.empty
   if let some expected := selected.request.expectedVersion? then
     Js.Object.set params (← js#"expectedVersion") (← JsValue.ofFloat expected.toFloat)
-  let live : Js.Function0 (Js Bool) := JsHandleView.unsafeCast (← Js.Object.get attempt (← js#"current"))
-  let current : RuntimeM Bool := do JsValue.toBool (← Js.Function.call0 live)
-  let publish (version : Option Nat) (change : State → State) : RuntimeM Unit := do
-    let valid : RuntimeM Bool := do
-      if let some v := version then
-        unless ← selected.eligible v do return false
-      current
-    unless ← valid do return
-    -- A replacement can commit while the update is waiting in React.
-    let update ← Js.Function.ofLean fun previous => do
-      unless ← valid do return previous
-      LeanRef.toJSL (change (← LeanRef.fromJSL previous))
-    Js.Function.callVoid setter (SetStateAction.ofUpdater update)
-  let fail (kind message : String) : RuntimeM Unit := do
-    let update ← LeanRef.toJSL (Update.failure kind)
-    publish none fun old => { old with attempt, error := some message, update := some update }
+  let fail := failure dispatch attempt current
   let receive (reply : Js.Object) : RuntimeM Unit := do
     unless ← current do return
     let received? ← readClock clock
@@ -151,21 +165,15 @@ private def prepare (decode : Decoder) (method : Js.String) (attempt : Js.Object
       unless ← selected.eligible page.version do return
       let timing : Timing := {
         version := page.version, server := ← serverPhases reply
-        notified? := ← natField? (← Js.Object.get attempt (← js#"notified"))
-        requested? := ← natField? (← Js.Object.get attempt (← js#"requested"))
-        received?, decoded? }
-      let update ← LeanRef.toJSL (Update.success timing)
+        notified?, requested?, received?, decoded? }
       let props ← js%{ "value" := (← LeanRef.toJSL snapshot), "selection" := selected.source,
         "version" := (← JsValue.ofFloat page.version.toFloat), "hasErrors" := (← JsValue.ofBool page.hasErrors) }
       let loaded : Loaded := ⟨page.uri, page.version, page.hasErrors, props⟩
-      publish (some page.version) fun old => old.accept attempt loaded update
-  let setup ← prepareRequest method selected.session selected.signal (Js.erase params) receive
+      let valid := do return (← selected.eligible page.version) && (← current)
+      publish dispatch attempt valid (.ok loaded) (.success timing)
+  runRequest method selected.session signal (Js.erase params) receive
     (fun error => do if ← current then fail "failed" (← rejection error))
     (fail "failed" "Could not process the preview response.")
-  let start : Js.Function2 Setup (Js.Function0 Unit) Setup :=
-    JsHandleView.unsafeCast (← Js.Object.get attempt (← js#"start"))
-  let failed ← Js.Function.ofLean0Void (fail "failed" "Could not start the preview request")
-  return ⟨some selected, ← Js.Function.call2 start setup failed⟩
 
 /-- Always mounted, including while Debug is off. Recording a commit rerenders
 only this component. React can replay layout effects on reveal. -/
@@ -199,6 +207,21 @@ private def Status.toObject : Status → RuntimeM Js.Object
   | .ready => do js%{ "kind" := (← js#"ready") }
   | .error message => do js%{ "kind" := (← js#"error"), "message" := (← message.toJs) }
 
+/-- A hidden page may receive a reply. Acknowledge its validated version only
+when React commits the visible page, independently of the custom panel. -/
+private def usePageCommit (owner : Js.Any) (selection : Option Selection)
+    (version? : Option Nat) (status : Status) : ReactM Unit := do
+  let source ← Js.Nullable.ofOption (selection.map (·.source))
+  let version ← Js.Nullable.ofOption (← version?.mapM fun v => JsValue.ofFloat v.toFloat)
+  let retry := selection.any (·.request.retryOnIdle status)
+  UI.React.useBrowserLayoutEffect (deps := ← deps#[owner, source, version, (← JsValue.ofBool retry)]) do
+    if ← missing owner then return none
+    if version?.isSome then
+      discard <| Js.Object.callMethod owner (← js#"commit") (← js#[Js.erase source, Js.erase version])
+    else if retry then
+      discard <| Js.Object.callMethod owner (← js#"retryOnIdle") (← js#[Js.erase source])
+    return none
+
 /-- One component type per bridge. Replacing the runtime unmounts the old
 component, so its Lean refs can never be read by the new runtime. -/
 def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snapshot)) :
@@ -206,26 +229,49 @@ def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snap
   let method ← documentMethod
   let timing ← createTiming
   let panel ← Panel.create
-  let init ← Js.Function.ofLean0 do LeanRef.toJSL ({ attempt := ← Js.Object.empty } : State)
+  let initial ← LeanRef.toJSL ({ attempt := ← LeanRef.toJSL (none : Option Selection) } : State)
   FunctionComponent.ofLean fun props => do
-    let attempt : Js.Object := JsHandleView.unsafeCast (← Js.Object.get props (← js#"attempt"))
+    let source ← Js.Object.get props (← js#"selection")
     let clock : Clock := JsHandleView.unsafeCast (← Js.Object.get props (← js#"clock"))
-    js#let (saved, setter) ← Hooks.useState init
+    -- Returning to the same selection after a gap still starts a fresh request.
+    let make ← Js.Function.ofLean0 do
+      LeanRef.toJSL (← Selection.read source)
+    let attempt : Attempt ← Hooks.useMemo make (← deps#[source])
+    let selection ← LeanRef.fromJSL attempt
+    -- A state updater can run eagerly on dispatch, before a synchronous edit
+    -- overtakes the reply. Reconcile against the attempt of this render.
+    let reduce ← Js.Function.ofLean2 fun (previous : JSL State) (raw : JSL Candidate) => do
+      let action : Candidate ← LeanRef.fromJSL raw
+      unless ← Js.strictEqual action.attempt attempt do return previous
+      unless ← action.valid do return previous
+      LeanRef.toJSL (State.applyCandidate (← LeanRef.fromJSL previous) action)
+    js#let (saved, dispatch) ← Hooks.useReducer reduce initial
     let state : State ← LeanRef.fromJSL saved
-    let deps ← deps#[attempt]
-    let make ← Js.Function.ofLean0 do LeanRef.toJSL (← prepare decode method attempt clock setter)
-    let prepared : Prepared ← LeanRef.fromJSL (← Hooks.useMemo make deps)
-    Hooks.useEffect prepared.setup (Js.UndefinedOr.ofJs deps)
+    UI.React.useCommittedEffect (deps := ← deps#[attempt]) (signal := selection.map (·.signal))
+      (onSetupError := some fun _ => do
+        if let some selected := selection then
+          let current : RuntimeM Bool := do
+            return !(← Browser.DomM.toRuntime (Browser.AbortSignal.aborted selected.signal))
+          failure dispatch attempt current "failed" "Could not start the preview request")
+      fun signal isCurrent => do
+        if let some selected := selection then
+          -- Activity can restart the effect on the same selection after
+          -- commit has consumed the edit. Read once per setup, never per render.
+          let read : Js.Function1 Js.Any Js.Any :=
+            JsHandleView.unsafeCast (← Js.Object.get props (← js#"readNotified"))
+          let notified? ← natField? (← Js.Function.call read selected.source)
+          startRequest decode method attempt notified? clock dispatch selected signal isCurrent
     let same ← Js.strictEqual attempt state.attempt
-    let status : Status := match prepared.selection, same, state.error with
+    let status : Status := match selection, same, state.error with
       | none, _, _ => .idle
       | _, false, _ => .loading
       | _, true, some message => .error message
       | _, true, none => .ready
-    let current ← match status, prepared.selection, state.latest with
+    let current ← match status, selection, state.latest with
       | .ready, some selected, some page => selected.eligible page.version
       | _, _, _ => pure false
-    let retryOnIdle := prepared.selection.any (·.request.retryOnIdle status)
+    usePageCommit (← Js.Object.get props (← js#"owner")) selection
+      (if current then state.latest.map (·.version) else none) status
     let update := if current || status matches .error _ then state.update else none
     let info : Panel.Info := { status, current, hasErrors := current && state.latest.any (·.hasErrors) }
     let result ← js%{ "panel" := panel, "panelData" := (← LeanRef.toJSL info),
@@ -233,9 +279,8 @@ def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snap
       "previousGood" := (← Js.Nullable.ofOption (state.previous.map (·.props))),
       "status" := (← status.toObject), "matchesSelection" := (← JsValue.ofBool current),
       "timing" := timing, "update" := (← Js.Nullable.ofOption update) }
-    let display : FunctionComponent Props := JsHandleView.unsafeCast (← Js.Object.get props (← js#"display"))
-    let input ← js%{ "host" := (← Js.Object.get props (← js#"host")), "state" := result,
-      "retryOnIdle" := (← JsValue.ofBool retryOnIdle) }
-    Node.functionComponent display input (← Js.Array.empty)
+    let render : Js.Function1 Js.Object Node :=
+      JsHandleView.unsafeCast (← Js.Object.get props (← js#"renderPanel"))
+    Js.Function.call render result
 
 end VersoCast.Manual.Preview
