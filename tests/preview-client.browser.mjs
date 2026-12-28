@@ -161,9 +161,47 @@ async function checkCustomPanel(createPage) {
   check(peer.subscriptions === 0 && calls.at(-1).aborted, "custom panel unmount releases the host");
 }
 
+// A synchronous RPC failure belongs to the individual setup. Strict Mode
+// starts another request with the very same selection before settlement.
+async function checkStartReplay(createPage) {
+  const uri = "file:///Replay.lean";
+  const owner = createPreviewDocument(uri);
+  const page = createPage(() => {});
+  const root = createRoot(document.getElementById("app"));
+  const signals = [], commits = [];
+  let finish, disconnect;
+  const session = { call(_method, _params, { abortSignal }) {
+    signals.push(abortSignal);
+    if (signals.length === 1) throw Error("session unavailable");
+    return new Promise(resolve => { finish = resolve; });
+  } };
+  function Panel({ state }) {
+    React.useLayoutEffect(() => { commits.push(state.status.kind); });
+    return null;
+  }
+  try {
+    await settle(() => {
+      disconnect = owner.connect(session, ({ selection }) => {
+        root.render(React.createElement(React.StrictMode, null,
+          React.createElement(Preview, { page, owner, selection, panel: Panel })));
+      });
+    });
+    check(signals.length === 2 && signals[0].aborted, "Strict Mode replaced the failed setup");
+    await settle(() => owner.progress(undefined, false));
+    check(signals.length === 2 && !signals[1].aborted, "idle must not retry a superseded failure");
+    await settle(() => finish(previewReply(uri, 1)));
+    check(!commits.includes("error") && commits.at(-1) === "ready",
+      "the replayed request succeeds without showing the earlier error");
+  } finally {
+    await settle(() => root.unmount());
+    disconnect?.();
+  }
+}
+
 // Only the editor transport is controlled. Observe the state committed by
 // the compiled page and render its last successful snapshot through Cast.
 async function checkReplies(createPage) {
+  await checkStartReplay(createPage);
   const uri = "file:///Page.lean";
   const calls = [];
   let controller, selection, state, duringDecode, fatal, caught;
@@ -272,15 +310,17 @@ async function checkReplies(createPage) {
     let failedSignal;
     session.call = (_method, _params, { abortSignal }) => {
       failedSignal = abortSignal;
-      throw Error("session unavailable");
+      throw { code: -32602, message: "Invalid preview request" };
     };
     await settle(replace);
     session.call = request;
-    checkFailure("synchronous setup failure");
-    check(failedSignal.aborted && !selection.signal.aborted, "failed setup rolls back only the request signal");
+    checkFailure("synchronous RPC failure");
+    check(state.status.message === "Invalid preview request" && !selection.signal.aborted,
+      "a thrown RPC reason follows the same policy as a rejection");
 
     // The host can retire a selection before React replaces the panel.
     await settle(() => replace(2));
+    check(failedSignal.aborted, "replacement releases the failed request");
     const pending = calls.at(-1);
     check(!pending.abortSignal.aborted, "the pending request starts live");
     controller.abort();

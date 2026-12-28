@@ -130,7 +130,14 @@ private def runRequest (method : Js.String) (session : Infoview.RpcSession)
   if ← Browser.AbortSignal.aborted signal then return
   let options ← Infoview.ClientRequestOptions.empty
   Infoview.ClientRequestOptions.setAbortSignal options signal
-  let pending : Js.Promise Js.Object ← Infoview.RpcSession.callWithOptions session method params options
+  -- A replay can supersede this setup before its failure reaches the panel.
+  -- Route a synchronous RPC throw through the same guarded settlement.
+  let pending : Js.Promise Js.Object ←
+    try
+      Infoview.RpcSession.callWithOptions session method params options
+    catch
+      | .js reason => Js.Promise.reject reason
+      | err => throw err
   let handled ← Browser.DomM.onSettled pending
     (fun value => resolve value) (fun error => do reject (← error.toJs)) (signal := signal)
   -- A throw in either handler rejects the chained Promise. Never inspect
@@ -223,11 +230,6 @@ def createPage (decode : Decoder) (view : FunctionComponent (Props.WithData Snap
     js#let (saved, dispatch) ← Hooks.useReducer reduce initial
     let state : State ← LeanRef.fromJSL saved
     UI.React.useCommittedEffect (deps := ← deps#[attempt]) (signal := selection.map (·.signal))
-      (onSetupError := some fun _ => do
-        if let some selected := selection then
-          let current : RuntimeM Bool := do
-            return !(← Browser.DomM.toRuntime (Browser.AbortSignal.aborted selected.signal))
-          publish dispatch attempt current (.failure "failed" "Could not start the preview request"))
       fun signal isCurrent => do
         if let some selected := selection then
           -- Activity can restart the effect on the same selection after
