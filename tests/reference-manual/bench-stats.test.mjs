@@ -20,4 +20,11 @@ test("paired savings compare the same versions before taking the median", () => 
   assert.deepEqual(pairedSavings({ full: rows(8, 5), incremental: rows(8, 2) }),
     { medianSavedMs: 1.5, wins: 1, runs: 2 });
   assert.throws(() => pairedSavings({ full, incremental: rows(2) }), /matched/);
+  assert.throws(() => pairedSavings({ full, incremental }, "edit"), /edit/);
+});
+
+test("report edit cost even when a cursor move pays for it", () => {
+  const samples = { full: [{ edit: 4, total: 8 }], incremental: [{ edit: 6, total: 7 }] };
+  assert.deepEqual(pairedSavings(samples, "edit"), { medianSavedMs: -2, wins: 0, runs: 1 });
+  assert.deepEqual(pairedSavings(samples), { medianSavedMs: 1, wins: 1, runs: 1 });
 });

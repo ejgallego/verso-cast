@@ -173,8 +173,14 @@ window.manualPreview = {
   async checkRenderParity() {
     typedRuntime ??= await openReactRuntime();
     const index = pages.findIndex(page => page.name === "intro");
-    for (const highlightChanges of [false, true])
+    // The local body benchmark supplies the complete map from the Lean server.
+    const paragraph = sourceEntry("part-root-block-0", 1);
+    paragraph.range.start.character = "3";
+    const sourceMap = { entries: [paragraph, sourceEntry("part-root-part-3-heading", 2)] };
+    for (const highlightChanges of [false, true]) {
       compareRenders(typedRuntime, "intro", typedDocuments[index], { highlightChanges });
+      compareRenders(typedRuntime, "intro", typedDocuments[index], { highlightChanges, sourceMap });
+    }
   },
   get calls() { return calls; },
   get revealed() { return [...revealed]; },

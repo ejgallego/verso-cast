@@ -313,10 +313,19 @@ editor facts across that gap. The document epoch changes on close. The
 request revision advances even when React batches busy and idle together.
 A full host remount starts with an unknown version.
 
-The [Lean policy](../VersoCast/Manual/Preview/Policy.lean) checks the exact
-edit version and the live minimum version. After an error it can ask the
-host for one retry on matching idle progress. When reconnecting with a
-pending edit it can also replace an in-flight request this way. The retry
+The [Lean page](../VersoCast/Manual/Preview/Policy.lean) checks versions before
+decoding and again when applying a queued result. The [editor owner](../js/preview-document.mjs)
+checks the same rule on display acknowledgement. Both use the current floor.
+
+| Evidence for the open file | Acceptable reply version |
+|---|---|
+| No version yet | Any nonnegative safe integer, including zero |
+| Worker progress or an accepted page | At least the minimum known version |
+| Local edit | Exactly the edited version, subject to the same minimum |
+
+After an error the page can ask the host for one retry on matching idle
+progress. When reconnecting with a pending edit it can also replace an
+in-flight request this way. The retry
 itself cannot schedule another. If the editor misses an edit, busy or fatal
 progress at a newer version replaces the old exact version with a lower
 bound and drops the earlier edit's timing. Idle alone cannot do this.

@@ -155,32 +155,43 @@ with change highlighting off, the editor default. Run
 the previous snapshot. Pass `--runs N` after the npm separator to change the
 sample count. Even counts balance which renderer goes first.
 
-Two mounted React roots share each decoded Manual snapshot. The preview
-caches nodes for cursor tracking and, when highlighting is on, finds the
-edited page title. The full renderer gets the changed heading for free and
-rebuilds on every update. Both roots render the edit, then both move the
-cursor to the first section. After **each phase** we check the title, focus
-marker and presence or absence of change markers, then compare the DOM
+Choose the edit and map together.
+
+| Command | Edit | Cursor move | Source map |
+|---|---|---|---|
+| `npm run bench:incremental` | Page title | First section | Two synthetic entries |
+| `npm run bench:incremental -- --body-edit` | First root paragraph | Last mapped heading | Full checked page from Lean RPC |
+
+Both accept `--highlight-changes`. The body run opens each pinned file in
+Lean, requests its checked document and map together, and shuts down Lean
+before timing. It appends a different text marker to the paragraph in each
+decoded input. Paths and the two sampled start positions stay fixed. These
+are synthetic edits to real documents. The benchmark does not measure
+re-elaboration or simulate shifts in later source ranges.
+
+Two mounted React roots share each decoded snapshot. The preview caches
+nodes for cursor tracking and finds changes when highlighting is on. The
+full renderer receives the expected changed path and rebuilds on every
+update. Both roots render the edit and then move the cursor. After **each
+phase** we check the text, focus and change markers, then compare the DOM
 subtrees outside the timed commits. This checks structure, attributes and
 text. Event handlers, browser focus and paint require separate checks.
 
-In CI, `npm run test:reference-manual` runs the same checks on the Introduction
-in both modes, with a mount, one edit and their cursor moves. It collects no
-timings.
+In CI, `npm run test:reference-manual` checks both edit types on the Introduction
+with highlighting off and on. It uses short fixture maps and collects no timings.
 
-To see whether one move pays for setup, subtract the preview's combined edit
-and cursor time from the full renderer's combined time **for the same version**.
-The `paired` section of `_out/bench/incremental/samples.json` reports the median
-of these differences in milliseconds and the number of strictly positive
-differences (wins). Positive savings favor reuse. Subtracting the two separate
-medians can give a different answer. Raw samples remain in `results`. The
-highlighted run uses `_out/bench/incremental-highlighted/samples.json` so
-both measurements can coexist.
+Compare the preview and full renderer **for the same version**. In
+`_out/bench/incremental/samples.json`, `editOnly` reports savings on the edit,
+and `paired` reports savings across the edit and one cursor move. Both report
+the median of full minus preview milliseconds and the count of strictly
+positive differences. Positive savings favor reuse. Subtracting separate
+medians can give a different answer. Raw samples remain in `results`.
+Directory names append `-body` and then `-highlighted` when selected. The
+body runs record per-page range counts in `mapSizes`.
 
-The benchmark uses a two-entry source map and a known heading edit. Timing covers rendering
-through React commit and excludes decoding, editor transport and paint. Root
-order alternates by version. The mount and two warmup versions are discarded.
-These timings are local evidence and have no CI threshold.
+Timing covers rendering through React commit and excludes decoding, editor
+transport and paint. Root order alternates by version. The mount and two
+warmup versions are discarded. These local timings have no CI threshold.
 
 ### Renderer benchmark
 

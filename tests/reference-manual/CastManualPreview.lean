@@ -111,7 +111,7 @@ partial def RpcJson.toJson : RpcJson → Lean.Json
       pure fun _ _ => handlers }
 
 /-- Benchmark the production view against rebuilding the same tree with the
-changed heading supplied for free. Both receive the same decoded snapshot. -/
+changed path supplied by the fixture. Both receive the same decoded snapshot. -/
 @[vir_export] def benchmarkViews : RuntimeM Js.Object := do
   let bridge ← previewFactory
   let decoder ← VersoCast.Manual.Preview.createDecoder
@@ -124,9 +124,10 @@ changed heading supplied for free. Both receive the same decoded snapshot. -/
   let full ← FunctionComponent.ofLean fun (props : Props.WithData VersoCast.Manual.Preview.Snapshot) => do
     let snapshot ← LeanRef.fromJSL (← Props.WithData.data props)
     let line ← VersoCast.Manual.Preview.natField? (← Js.Object.get props (← js#"cursorLine"))
-    let focus := line.bind fun line => snapshot.sourceMap.find? { line, character := 0 }
-    let initial ← VersoCast.Manual.Preview.missing (← Js.Object.get props (← js#"previous"))
-    let changedIds := if initial then #[] else #["part-root-heading"]
+    let character ← VersoCast.Manual.Preview.natField? (← Js.Object.get props (← js#"cursorCharacter"))
+    let focus := line.bind fun line => snapshot.sourceMap.find? { line, character := character.getD 0 }
+    let path ← Js.cast? (target := Js.String) (← Js.Object.get props (← js#"changedPath"))
+    let changedIds := (← path.mapM JsValue.toString).toArray
     VersoCast.Renderer.render styles snapshot.document { focus, changedIds } renderers
   js%{ "decode" := decode, "full" := full, "incremental" := bridge.view }
 

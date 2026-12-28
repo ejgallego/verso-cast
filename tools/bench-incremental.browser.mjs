@@ -2,10 +2,11 @@
 import { openReactRuntime } from "./browser-runtime.mjs";
 import { compareRenders } from "./compare-renders.mjs";
 
-window.measure = async (name, runs, highlightChanges) => {
+window.measure = async (name, runs, highlightChanges, bodyEdit) => {
   using cleanup = new DisposableStack();
   const runtime = await openReactRuntime();
   cleanup.defer(() => runtime.dispose());
-  const doc = await (await fetch(name + ".typed.json")).json();
-  return compareRenders(runtime, name, doc, { runs, highlightChanges });
+  const input = await (await fetch(name + (bodyEdit ? ".page.json" : ".typed.json"))).json();
+  return compareRenders(runtime, name, bodyEdit ? input.document : input,
+    { runs, highlightChanges, sourceMap: bodyEdit ? input.sourceMap : undefined });
 };
