@@ -7,8 +7,9 @@ import { createMessageConnection, StreamMessageReader, StreamMessageWriter } fro
 
 // Scope the worker and its RPC sessions to one test or fixture capture.
 export async function withLeanServer(root, run, timeoutMs = 120000) {
+  const ownGroup = process.platform !== "win32";
   const child = spawn("lake", ["serve", "--", "-DstderrAsMessages=false"], {
-    cwd: root, stdio: ["pipe", "pipe", "pipe"],
+    cwd: root, stdio: ["pipe", "pipe", "pipe"], detached: ownGroup,
   });
   await once(child, "spawn");
   let stderr = "";
@@ -18,7 +19,7 @@ export async function withLeanServer(root, run, timeoutMs = 120000) {
   const input = new PassThrough();
   input.pipe(child.stdin);
   child.stdin.on("error", error => {
-    if (error.code !== "EPIPE") fail(error);
+    if (error.code !== "EPIPE" && !(stopping && error.code === "ERR_STREAM_DESTROYED")) fail(error);
   });
   const connection = createMessageConnection(new StreamMessageReader(child.stdout), new StreamMessageWriter(input));
   connection.onNotification(() => {});
@@ -38,9 +39,23 @@ export async function withLeanServer(root, run, timeoutMs = 120000) {
       resolve();
     });
   });
-  const deadline = setTimeout(() => {
-    fail(Error(`Lean server timed out after ${timeoutMs} ms\n${stderr}`));
+  function terminate() {
+    // Dispose even during a stuck shutdown. A worker can inherit the pipes
+    // and delay "close" after lake exits, so stop waiting for EOF as well.
+    connection.dispose();
+    child.stdin.destroy();
+    child.stdout.destroy();
+    child.stderr.destroy();
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    if (ownGroup) {
+      try { process.kill(-child.pid, "SIGKILL"); return; }
+      catch { /* Fall back to the immediate child. */ }
+    }
     child.kill("SIGKILL");
+  }
+  const deadline = setTimeout(() => {
+    failure ??= Error(`Lean server timed out after ${timeoutMs} ms\n${stderr}`);
+    terminate();
   }, timeoutMs);
 
   async function openDocument(uri, text, version) {
@@ -66,7 +81,7 @@ export async function withLeanServer(root, run, timeoutMs = 120000) {
   } finally {
     clearTimeout(deadline);
     stopping = true;
-    const kill = setTimeout(() => child.kill("SIGKILL"), 3000);
+    const kill = setTimeout(terminate, 3000);
     try {
       if (!failure) {
         await connection.sendRequest("shutdown");

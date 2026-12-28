@@ -7,7 +7,7 @@ import test from "node:test";
 import { withLeanServer } from "../../tools/lean-server.mjs";
 
 // A real child process exercises JSON-RPC's pending request and stream cleanup.
-test("a missing initialize response rejects on worker exit or deadline", async () => {
+test("a missing initialize response rejects on worker exit or deadline", { timeout: 5000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "cast-server-"));
   const path = process.env.PATH;
   try {
@@ -19,6 +19,9 @@ test("a missing initialize response rejects on worker exit or deadline", async (
     await writeFile(lake, '#!/bin/sh\necho "cannot start" >&2\nexit 23\n', { mode: 0o755 });
     await assert.rejects(withLeanServer(root, run, 5000), /exited.*23.*cannot start/s);
     await writeFile(lake, "#!/bin/sh\nexec sleep 30\n");
+    await assert.rejects(withLeanServer(root, run, 150), /timed out.*150 ms/);
+    // Killing just the shell leaves the worker holding both output pipes.
+    await writeFile(lake, "#!/bin/sh\nsleep 8\nexit 0\n");
     await assert.rejects(withLeanServer(root, run, 150), /timed out.*150 ms/);
   } finally {
     process.env.PATH = path;
