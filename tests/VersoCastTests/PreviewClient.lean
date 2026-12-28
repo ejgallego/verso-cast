@@ -26,7 +26,7 @@ the decoded snapshot even when Suspense has disconnected layout effects. -/
           return some (← jsx%{<input @props={props}/>}) } }
   createPage (fun session signal reply accept => do
     let result ← decode session signal reply accept
-    if let .ok (snapshot, _) := result then
+    if let .ok snapshot := result then
       Js.Function.callVoid onDecoded snapshot.page.signal
     return result) bridge.view
 

@@ -26,8 +26,7 @@ export function sourceEntry(path, line) {
 }
 
 export function payload(document, entries = []) {
-  return { document, sourceMap: { entries },
-    documentBytes: new TextEncoder().encode(JSON.stringify(document)).length };
+  return { document, sourceMap: { entries } };
 }
 
 export function previewReply(uri, version) {

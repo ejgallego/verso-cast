@@ -53,12 +53,11 @@ run_elab do
 /-- Pass the already checked version to the request policy before reading
 the structured payload. A foreign getter must only be read once. -/
 abbrev Decoder := Infoview.RpcSession → Browser.AbortSignal → Js.Object →
-  (Js.String → Nat → RuntimeM Bool) → RuntimeM (Except String (Snapshot × Nat))
+  (Js.String → Nat → RuntimeM Bool) → RuntimeM (Except String Snapshot)
 
 def createDecoder : RuntimeM Decoder := do
   let documentKey ← js#"document"
   let sourceMapKey ← js#"sourceMap"
-  let bytesKey ← js#"documentBytes"
   let uriKey ← js#"uri"
   let versionKey ← js#"version"
   let hasErrorsKey ← js#"hasErrors"
@@ -79,8 +78,6 @@ def createDecoder : RuntimeM Decoder := do
     let ref ← get snapshotRefKey
     if (← missing ref) || !(← Js.String.equal (← Js.typeof ref) (← js#"object")) then
       return .error "Expected snapshotRef to be an object"
-    let some bytes ← natField? (← get bytesKey) |
-      return .error "Expected documentBytes to be a non-negative safe integer"
     match ← decodeDocument (← get documentKey) with
     | .error error => return .error s!"Invalid document: {error}"
     | .ok document =>
@@ -90,7 +87,7 @@ def createDecoder : RuntimeM Decoder := do
         let page : PageInfo := {
           session, signal, version, uri := ← JsValue.toString uri
           snapshotRef := ref, hasErrors := ← JsValue.toBool hasErrors }
-        return .ok (⟨document, sourceMap, page⟩, bytes)
+        return .ok ⟨document, sourceMap, page⟩
 
 def documentMethod : RuntimeM Js.String := js#"VersoCast.Manual.Preview.Server.document"
 

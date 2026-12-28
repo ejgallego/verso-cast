@@ -119,8 +119,6 @@ structure DocumentReply where
   snapshotRef : WithRpcRef Page
   document : Json
   sourceMap : Json
-  /-- Size of the compact document alone, for the Debug panel. -/
-  documentBytes : Nat
   hasErrors : Bool
   timing : Array VersoCast.Debug.Phase := #[]
   deriving RpcEncodable
@@ -133,7 +131,6 @@ def document (params : DocumentParams) : RequestM (RequestTask DocumentReply) :=
   withPageTimed (expectedVersion? := params.expectedVersion?) fun page phases => do
     let encodeStart ← IO.monoNanosNow
     let document := Codec.documentValue page.document
-    let documentBytes := document.compress.utf8ByteSize
     let sourceMap := Codec.sourceMapValue (SourceMap.Concrete.ofEnvironment page.env page.meta.text)
     let encodeEnd ← IO.monoNanosNow
     let timing := phases.push { key := "encode", label := "Encode", nanos := encodeEnd - encodeStart }
@@ -142,7 +139,6 @@ def document (params : DocumentParams) : RequestM (RequestTask DocumentReply) :=
       version := page.meta.version
       snapshotRef := ← WithRpcRef.mk page
       document
-      documentBytes
       sourceMap
       hasErrors := page.hasErrors
       timing }

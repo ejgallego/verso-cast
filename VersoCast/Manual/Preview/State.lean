@@ -144,13 +144,13 @@ private def prepare (decode : Decoder) (method : Js.String) (attempt : Js.Object
     unless ← current do return
     match result with
     | .error message => fail "invalid" s!"Invalid manual preview: {message}"
-    | .ok (snapshot, bytes) =>
+    | .ok snapshot =>
       -- The selection's minimum can advance while decoding. Use the version
       -- from the validated snapshot, never read a foreign getter twice.
       let page := snapshot.page
       unless ← selected.eligible page.version do return
       let timing : Timing := {
-        version := page.version, bytes, server := ← serverPhases reply
+        version := page.version, server := ← serverPhases reply
         notified? := ← natField? (← Js.Object.get attempt (← js#"notified"))
         requested? := ← natField? (← Js.Object.get attempt (← js#"requested"))
         received?, decoded? }

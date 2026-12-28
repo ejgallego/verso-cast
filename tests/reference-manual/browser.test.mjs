@@ -148,8 +148,7 @@ try {
   assert.equal(await bar.locator('[data-verso-phase="snapshot-wait"]').getAttribute("data-verso-nanos"),
     String(callsBeforeDebug * 1e6), "the latest update, with the server's phases");
   const headline = timing.locator("[data-verso-debug-headline]");
-  assert.match(await headline.textContent(), / · \d+\.\d kB$/, "the payload sits beside the total");
-  assert.match(await headline.locator("span").last().getAttribute("title"), /^payload \d+\.\d kB$/);
+  assert.doesNotMatch(await headline.textContent(), / kB/);
   assert.match(await headline.textContent(), /server only/);
   assert.match(await headline.locator("span").first().getAttribute("title"), /Only the phases measured by the server/);
   await timing.locator("summary").click();
