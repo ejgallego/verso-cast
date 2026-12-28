@@ -978,9 +978,10 @@ over services when creating it, or provide them through the host's own React
 context around the rendered document. Per-page values, such as a Verso Run
 page and whether it matches the editor, belong in that context.
 
-An edit can replace the page while a placement keeps the same reset key.
-The boundary signal then stays live. Give each effect its own cleanup so
-the previous page's task stops when React replaces the effect. Here the
+An edit invalidates the displayed selection before React renders the new
+page. A placement with the same reset key keeps its boundary, and a change
+to its description can restart the effect on the same page. Stop work on
+the first of these three events. Here `page` is `state.lastGood`, and the
 host supplies `startTask`, which stops work when its signal aborts.
 
 ```js
@@ -990,9 +991,10 @@ function RunPlacement({ description, attributes }) {
   const { page, matchesSelection } = React.useContext(RunPageContext);
   const parent = useBoundarySignal();
   React.useEffect(() => {
-    if (!matchesSelection || !page || !parent || parent.aborted) return;
+    if (!matchesSelection || !page || !parent) return;
     const task = new AbortController();
-    const signal = AbortSignal.any([parent, task.signal]);
+    const signal = AbortSignal.any([parent, page.selection.signal, task.signal]);
+    if (signal.aborted) return;
     startTask(page, description, signal);
     return () => task.abort();
   }, [page, matchesSelection, description, parent]);
@@ -1000,9 +1002,10 @@ function RunPlacement({ description, attributes }) {
 }
 ```
 
-For asynchronous results, check that the request still belongs to the
-current page before publishing it. A reply can already be queued when
-React begins replacing the effect.
+Check the combined signal again immediately before publishing an asynchronous
+result. For a live user action, check both `matchesSelection` and the displayed
+page's selection signal. An event handler can still see the previous render's
+flag after the editor has aborted the selection.
 
 ## Identities and retained state
 
