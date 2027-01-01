@@ -108,7 +108,7 @@ Each named test below runs with `npm run <name>`.
 | `test:snippet` | Embedding, token markup, exports, keyboard and pointer hovers, accessible descriptions and release after unmount on React 19 and `preact/compat` |
 | `test:host` | Host components and their boundary on React 19 and `preact/compat` (from `tests/host-runtimes`): SSR fallbacks, hydration, crash containment, retry, resets and signals |
 | `test:debug` | Debug timing panel: last update, trend, auto range, fixed scales, markup and Chromium widths |
-| `test:reference-setup` | Reference-manual patching, edit-protection preflight, idempotent recovery and benchmark statistics |
+| `test:reference-setup` | Reference-manual patching, edit-protection preflight, idempotent recovery, benchmark statistics and Lean server failure handling |
 | `test:preview-server` | Embedded Infoview Wasm, Lean LSP/RPC references, version guards, same-version worker restart and error admission |
 | `test:preview-client` | Compiled Lean preview in React 19 StrictMode and production, default and custom panels, URI changes, stale replies, RPC failures, batched editor progress, Suspense, runtime replacement and disposal |
 | `test:reference-manual` | Six real Manual pages and a hover tour, generated-codec rendering parity, consumer extensions and widget lifecycle |
@@ -172,8 +172,10 @@ re-elaboration or simulate shifts in later source ranges.
 Two mounted React roots share each decoded snapshot. The preview caches
 nodes for cursor tracking and finds changes when highlighting is on. The
 full renderer receives the expected changed path and rebuilds on every
-update. Both roots render the edit and then move the cursor. After **each
-phase** we check the text, focus and change markers, then compare the DOM
+update. Both roots render the edit and then move the cursor. From the
+second version onward, the edit phase also returns the focus marker from
+the previous heading to the edited title or paragraph. After **each phase**
+we check the text, focus and change markers, then compare the DOM
 subtrees outside the timed commits. This checks structure, attributes and
 text. Event handlers, browser focus and paint require separate checks.
 
