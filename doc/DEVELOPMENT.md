@@ -70,6 +70,9 @@ Slides-subdirectory consumption and the optional Preview API in temporary Git
 checkouts. Core and Slides need only Node, Git and Lean. The Preview consumer
 explicitly runs its own locked `npm ci`: VIR's optional Infoview bundle needs
 esbuild. It cannot accidentally use tooling from the source checkout.
+The Preview test changes a privately imported renderer implementation in the
+temporary checkout. It checks that an incremental build changes the retained
+widget fingerprint, reverting restores it and a no-op rebuild preserves it.
 Dependency pins are checked and temporary directories removed on success or failure.
 The JS package test separately extracts an npm tarball and imports its KaTeX
 helper from an external consumer, reusing installed test dependencies.
@@ -403,8 +406,8 @@ To test a separate installation, pass `npm run test:vscode -- --extensions-dir D
 where `DIR` contains the unpacked `leanprover.lean4-<version>` folder.
 
 Fixtures and the Lake patch live in [tests/reference-manual](../tests/reference-manual).
-Changes to captured renderer bodies must invalidate the widget package; its
-`meta import all` declarations establish those dependencies. Screenshots and
+The [widget imports](RENDERING.md#infoview-widget) track renderer changes,
+including private helpers. Screenshots and
 the extension/fallback inventory are written to `_out/reference-manual/`.
 
 ## Source layout

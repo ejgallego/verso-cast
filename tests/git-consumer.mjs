@@ -46,6 +46,32 @@ async function checkLock(directory, dependency, manifest = "lake-manifest.json")
   return lock;
 }
 
+// Use the disposable Git consumer so the edit cannot touch a developer's
+// checkout. Observe the program retained at widget elaboration, not an mtime.
+async function checkWidgetRebuild(directory) {
+  const helper = resolve(directory, ".lake/packages/verso-cast/VersoCast/Renderer/Identity.lean");
+  const original = await readFile(helper, "utf8");
+  const edited = original.replace('s!"fp-{', 's!"test-fp-{');
+  assert.notEqual(edited, original, "private renderer dependency still contains the test marker");
+
+  const fingerprint = resolve(directory, "fingerprint.txt");
+  const widget = committed("examples/VersoCastDemo.lean");
+  await mkdir(resolve(directory, "PreviewConsumer"), { recursive: true });
+  await writeFile(resolve(directory, "PreviewConsumer/Widget.lean"),
+    widget + '\n#eval IO.FS.writeFile "fingerprint.txt" VersoCastDemo.irPackage.fingerprint\n');
+  async function build() {
+    lake(directory, "build", "+PreviewConsumer.Widget:olean");
+    return readFile(fingerprint, "utf8");
+  }
+
+  const before = await build();
+  await writeFile(helper, edited);
+  assert.notEqual(await build(), before, "private renderer edit must invalidate the captured program");
+  await writeFile(helper, original);
+  assert.equal(await build(), before, "reverting the edit restores the widget fingerprint");
+  assert.equal(await build(), before, "a no-op rebuild preserves the widget fingerprint");
+}
+
 try {
   console.log(`Clean Git consumers: committed Cast ${revision} (not working-tree edits)`);
   const gitSource = `from git ${JSON.stringify(sourceUrl)} @ ${JSON.stringify(revision)}`;
@@ -82,6 +108,7 @@ try {
   execFileSync("npm", ["ci"], { cwd: preview, stdio: "inherit" });
   lake(preview, "build", "PreviewConsumer");
   await checkLock(preview, "«verso-cast»");
+  await checkWidgetRebuild(preview);
   console.log("Optional Preview Git consumer: explicit locked bundle tooling and public APIs PASS");
 } finally {
   // Only the directory created by this invocation, including failed builds.

@@ -6,24 +6,12 @@ public import VersoCast.Manual.Codec
 public import VersoCast.Debug
 public import CastManualPreview.Extensions
 public import Vir.Infoview
--- Widget elaboration snapshots the imported runtime implementations. Ordinary
--- opaque imports alone do not invalidate that snapshot when bodies change.
-meta import all CastManualPreview.Extensions
-meta import all VersoCast.Manual
-meta import all VersoCast.Manual.Preview
-meta import all VersoCast.Manual.Preview.Client
-meta import all VersoCast.Manual.Preview.Panel
-meta import all VersoCast.Manual.Preview.Policy
-meta import all VersoCast.Manual.Preview.State
-meta import all VersoCast.Manual.Preview.Timing
-meta import all VersoCast.Manual.Preview.TimingView
-meta import all VersoCast.Highlighting
-meta import all VersoCast.Renderer
-meta import all VersoCast.Renderer.Style
-meta import all VersoCast.Renderer.Table
-meta import all VersoCast.JsStrings
-meta import all VersoCast.Debug
-meta import all VersoCast.Debug.Types
+-- The widget captures implementation bodies. Plain meta imports of each
+-- application root track private, transitive changes on Lean 4.37.1.
+meta import VersoCast.Manual.Preview
+meta import VersoCast.Manual.Codec
+meta import VersoCast.Debug
+meta import CastManualPreview.Extensions
 meta import Vir.Attributes
 
 public section

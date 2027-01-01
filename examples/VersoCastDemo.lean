@@ -5,6 +5,8 @@ module
 public import VersoCast
 public import VersoCast.Manual
 public import Vir.Infoview
+meta import VersoCast
+meta import VersoCast.Manual
 meta import Vir.Attributes
 
 public section
