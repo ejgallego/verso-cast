@@ -258,11 +258,12 @@ The [Lean panel](../VersoCast/Manual/Preview/Panel.lean) keeps settings across
 refreshes and retries. A new document or runtime gets fresh settings. The
 native frame measures the sticky header, scrolls the focused block into view
 and forwards double-clicks to the editor. Rebuild the Lean widget and the
-JavaScript host together when adopting this panel. If your widget lists
-runtime dependencies with `meta import all`, include
-`VersoCast.Manual.Preview.Panel` and `VersoCast.Manual.Preview.TimingView`
-alongside State and Timing so edits to either component invalidate the
-embedded program. See the [reference widget](../tests/reference-manual/CastManualPreview.lean).
+JavaScript host together when adopting this panel. For each application module
+whose code the widget captures, pair the ordinary import with a plain
+`meta import`, for example `meta import VersoCast.Manual.Preview`. Lake
+then tracks the implementations behind the imported API. On Lean 4.37.1,
+`meta import all` can miss a change to a privately imported helper.
+See the [reference widget](../tests/reference-manual/CastManualPreview.lean).
 
 For custom controls use `createInfoviewWidget(VirShell, Panel)`. The panel
 receives `state`, `position`, `processing`, `reveal(range)` and a `retry`

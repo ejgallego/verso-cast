@@ -3,6 +3,7 @@ Author: Emilio J. Gallego Arias -/
 module
 public import VersoCast
 public import Vir.Infoview
+meta import VersoCast
 meta import Vir.Attributes
 
 public section
