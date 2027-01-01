@@ -404,7 +404,10 @@ If the RPC call throws before returning a Promise, Cast handles the thrown
 value as a rejection of that request. A replayed effect can therefore retire
 the failure before it reaches the panel or triggers a retry. The request
 signal stays live until cleanup, as it does for an asynchronous rejection.
-Other setup errors propagate to React.
+Other setup errors propagate to React. For example, an adapter that
+returns `undefined` instead of a Promise reaches the nearest React error
+boundary. Return a rejected Promise to report a request failure in the
+preview panel.
 
 Do not wrap reply delivery in `React.startTransition`. When React replays a
 low-priority update after a later edit has retired the selection, the preview

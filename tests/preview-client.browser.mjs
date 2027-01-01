@@ -385,6 +385,19 @@ async function checkReplies(createPage) {
     fatal = Error("panel failed");
     await deliver(previewReply(uri, 4));
     check(caught === fatal && calls.at(-1).abortSignal.aborted, "the error boundary unmounts the request");
+
+    // A malformed adapter fails during setup, before React receives a cleanup.
+    await settle(() => root.render(null));
+    fatal = caught = null;
+    const invalidRequests = [];
+    session.call = (_method, _params, { abortSignal }) => {
+      invalidRequests.push(abortSignal);
+      return undefined;
+    };
+    await settle(replace);
+    check(caught && container.textContent === "failed", "a non-Promise result reaches the error boundary");
+    check(invalidRequests.length && invalidRequests.every(signal => signal.aborted) && !selection.signal.aborted,
+      "failed setup releases every request without retiring the host selection");
   } finally {
     await settle(() => root.unmount());
     controller?.abort();
