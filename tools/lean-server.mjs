@@ -23,35 +23,55 @@ export async function withLeanServer(root, run, timeoutMs = 120000) {
   });
   const connection = createMessageConnection(new StreamMessageReader(child.stdout), new StreamMessageWriter(input));
   connection.onNotification(() => {});
+  // Disposal rejects requests, but notifications wait for their writes.
+  // Drain buffered data locally if the child has stopped reading.
+  connection.onDispose(() => {
+    input.unpipe(child.stdin);
+    input.resume();
+  });
   connection.listen();
   // JSON-RPC keeps pending requests alive after stream closure. Dispose the
   // connection to reject them, including initialize and shutdown.
-  let failure, stopping = false;
+  let failure, stopping = false, terminated = false;
   function fail(error) {
     failure ??= error;
     connection.dispose();
   }
   const closed = new Promise(resolve => {
+    let drain;
+    function recordExit(code, signal) {
+      if (!stopping) failure ??= Error(`Lean server exited (${signal ?? code})\n${stderr}`);
+    }
+    child.once("exit", (code, signal) => {
+      clearTimeout(deadline);
+      // Allow the last diagnostics to drain. Descendants can hold the
+      // pipes open after Lake exits, even for the full benchmark timeout.
+      drain = setTimeout(() => {
+        recordExit(code, signal);
+        terminate();
+      }, 100);
+    });
     child.on("error", fail);
     child.once("close", (code, signal) => {
-      if (!stopping) failure ??= Error(`Lean server exited (${signal ?? code})\n${stderr}`);
+      clearTimeout(drain);
+      recordExit(code, signal);
       connection.dispose();
       resolve();
     });
   });
   function terminate() {
-    // Dispose even during a stuck shutdown. A worker can inherit the pipes
-    // and delay "close" after lake exits, so stop waiting for EOF as well.
+    if (terminated) return;
+    terminated = true;
     connection.dispose();
     child.stdin.destroy();
     child.stdout.destroy();
     child.stderr.destroy();
-    if (child.exitCode !== null || child.signalCode !== null) return;
+    // The process group can still have workers after its leader exits.
     if (ownGroup) {
       try { process.kill(-child.pid, "SIGKILL"); return; }
       catch { /* Fall back to the immediate child. */ }
     }
-    child.kill("SIGKILL");
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
   }
   const deadline = setTimeout(() => {
     failure ??= Error(`Lean server timed out after ${timeoutMs} ms\n${stderr}`);
